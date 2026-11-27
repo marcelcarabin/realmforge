@@ -1,5 +1,6 @@
 //! Renders the battle screen. Reads state only; all input is handled elsewhere.
 
+use super::walls;
 use super::anim::{Tone, FLOAT_SECONDS};
 use super::ground;
 use super::hud;
@@ -290,6 +291,9 @@ fn standing(view: &View) {
     let acting = view.battle.active().filter(|_| view.idle);
     for (_, thing) in &all {
         match thing {
+            Standing::Rock(hex) if view.battle.walls().contains(hex) => {
+                walls::draw(view.theme, layout, view.battle.walls(), *hex);
+            }
             Standing::Rock(hex) => ground::obstacle(view.pictures, view.theme, layout, *hex),
             Standing::Creature(stack, pose) => {
                 let is_acting = acting == Some(stack.id);
@@ -461,6 +465,7 @@ pub fn battlefield(view: &View) {
             side,
             &view.sides[side.index()],
             view.battle.focus(side),
+            view.battle.fort_bonus(side),
         );
     }
     grid(&screen.hex, &marks(view.theme));

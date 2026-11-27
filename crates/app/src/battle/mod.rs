@@ -21,6 +21,7 @@ mod text;
 mod theme;
 mod token;
 mod turns;
+mod walls;
 
 use crate::app::{App, Screen};
 use crate::audio::{cue, Sfx};

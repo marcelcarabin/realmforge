@@ -26,10 +26,34 @@ pub fn snap(r: Rect) -> Rect {
     Rect::new(r.x.round(), r.y.round(), r.w.round(), r.h.round())
 }
 
+/// Splits `text` into at most two lines of at most `width` pixels where words allow.
+pub fn two_lines(ui: &Ui, text: &str, size: f32, width: f32) -> (String, String) {
+    let mut first = String::new();
+    let mut rest = String::new();
+    for word in text.split_whitespace() {
+        let joined = if first.is_empty() { word.to_string() } else { format!("{first} {word}") };
+        if rest.is_empty() && (first.is_empty() || ui.width_of(&joined, size) <= width) {
+            first = joined;
+        } else {
+            if !rest.is_empty() {
+                rest.push(' ');
+            }
+            rest.push_str(word);
+        }
+    }
+    (first, rest)
+}
+
 #[derive(Clone, Copy)]
 enum Face {
     Body,
     Title,
+}
+
+/// The pointer set aside while a dialog covers the screen.
+pub struct Pointer {
+    mouse: Vec2,
+    click: bool,
 }
 
 /// This frame's input, the layout scale and the art.
@@ -93,6 +117,20 @@ impl<'a> Ui<'a> {
         let left = (screen_width() - self.s(DESIGN_W)) / 2.0;
         let top = (screen_height() - self.s(DESIGN_H)) / 2.0;
         snap(Rect::new(left + self.s(x), top + self.s(y), self.s(w), self.s(h)))
+    }
+
+    /// Hides the pointer and its click from whatever is drawn until [`Ui::unshield`], so
+    /// that nothing under a dialog responds.
+    pub fn shield(&mut self) -> Pointer {
+        let held = Pointer { mouse: self.mouse, click: self.click };
+        self.mouse = vec2(-10_000.0, -10_000.0);
+        self.click = false;
+        held
+    }
+
+    pub fn unshield(&mut self, pointer: Pointer) {
+        self.mouse = pointer.mouse;
+        self.click = pointer.click;
     }
 
     pub fn hovered(&self, r: Rect) -> bool {

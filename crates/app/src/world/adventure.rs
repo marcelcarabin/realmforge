@@ -6,7 +6,7 @@ use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
 use super::fog::{self, FogLayer};
 use super::widgets::{layout_scale, snap, Ui, BODY, HEADING, TINY};
-use super::{flow, format, go, map_draw, paint, route, saves, terrain, Game};
+use super::{flow, format, go, map_draw, paint, route, saves, spells, terrain, Game};
 use crate::style::{self, CREAM, TAN};
 use crate::app::{save_dir, Screen};
 use crate::audio::{cue, Sfx};
@@ -48,6 +48,8 @@ pub struct AdventureState {
     plan: Option<(Tile, Path)>,
     /// Set by the first press of the Menu button.
     pub leaving: bool,
+    /// The chosen hero's spellbook is open over the map.
+    reading: bool,
 }
 
 impl AdventureState {
@@ -552,6 +554,27 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     }
 }
 
+/// The map at rest with the chosen hero's spellbook over it. Nothing beneath answers, and
+/// neither do the map's keys.
+fn read_spellbook(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
+    let pointer = ui.shield();
+    let view = map_view(ui.scale);
+    let px = state.camera.tile_px(ui.scale);
+    draw_map(ui, session, state, view, px);
+    draw_veil(session, state, view, px);
+    draw_surround(ui, session, state, view, px);
+    adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y));
+    ui.unshield(pointer);
+    let close = match state.selected.and_then(|id| session.world.hero(id)) {
+        Some(hero) => spells::spellbook(ui, &session.content, hero, &session.hero_name(hero.id)),
+        None => true,
+    };
+    if close {
+        state.reading = false;
+        cue(Sfx::Page);
+    }
+}
+
 pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     let Some(session) = &mut *app.session else {
         go(app, Screen::MainMenu);
@@ -577,6 +600,10 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     }
     state.sync(session);
 
+    if state.reading {
+        read_spellbook(ui, session, state);
+        return;
+    }
     let view = map_view(ui.scale);
     minimap_input(ui, state, minimap_of(session));
     let clicked = map_input(ui, state, view, state.camera.tile_px(ui.scale));
@@ -610,6 +637,10 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         Some(PanelAction::EndTurn) => end_turn(app, state),
         Some(PanelAction::Save) => save_game(app),
         Some(PanelAction::OpenTown(id)) => go(app, Screen::Town(id)),
+        Some(PanelAction::Spellbook) => {
+            state.reading = true;
+            cue(Sfx::Page);
+        }
         Some(PanelAction::Menu) if state.leaving => {
             *app.session = None;
             *app.notice = None;

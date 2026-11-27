@@ -63,6 +63,12 @@ pub fn action_buttons(
         .collect()
 }
 
+/// A row of the spell list. Only the first nine have a number key.
+fn spell_label(index: usize, name: &str, focus: i32) -> String {
+    let number = if index < 9 { format!("{}. ", index + 1) } else { String::new() };
+    format!("{number}{name}  ({focus} focus)")
+}
+
 /// A dialog of full-width rows centred over the field.
 fn column(
     screen: &ScreenLayout,
@@ -123,7 +129,7 @@ pub fn dialog(
                 .map(|(i, spell)| {
                     (
                         Command::PickSpell(i),
-                        format!("{}. {}  ({} focus)", i + 1, spell.name, spell.focus_cost),
+                        spell_label(i, &spell.name, spell.focus_cost),
                         spell.description.clone(),
                         can_cast(legal, &spell.id),
                     )
@@ -260,6 +266,20 @@ mod tests {
         b.apply(Action::Retreat).expect("retreat");
         let buttons = action_buttons(&screen, &b, &b.legal_actions(), false);
         assert_eq!(enabled(&buttons), []);
+    }
+
+    #[test]
+    fn a_full_spellbook_stays_on_screen_and_numbers_only_what_has_a_key() {
+        assert_eq!(spell_label(0, "Zap", 5), "1. Zap  (5 focus)");
+        assert_eq!(spell_label(8, "Zap", 5), "9. Zap  (5 focus)");
+        assert_eq!(spell_label(9, "Zap", 5), "Zap  (5 focus)");
+        // Every spell there is, and the cancel row.
+        let rows = vec![(Command::Cancel, String::new(), String::new(), true); 13];
+        for (w, h) in [(1280.0, 800.0), (1440.0, 900.0), (1728.0, 1000.0)] {
+            let screen = ScreenLayout::new(w, h);
+            let dialog = column(&screen, "Spells", rows.clone());
+            assert!(dialog.rect.y >= 0.0 && dialog.rect.bottom() <= h, "{w}x{h}: {:?}", dialog.rect);
+        }
     }
 
     #[test]
