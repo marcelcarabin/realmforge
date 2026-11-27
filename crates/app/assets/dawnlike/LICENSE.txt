@@ -1,0 +1,6 @@
+DawnLike 16x16 Universal Rogue-like tileset
+Author: DragonDePlatino. Palette: DawnBringer (DB16).
+Licence: CC-BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Verified on: https://opengameart.org/content/dawnlike-16x16-universal-rogue-like-tileset-v181
+Attribution instructions (from page): "If you use this tileset you must accredit DawnBringer."
+Credit line: "DawnLike tileset by DragonDePlatino, palette by DawnBringer (CC-BY 4.0)"
