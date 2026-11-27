@@ -228,3 +228,26 @@ fn ignores_a_prize_under_a_hero_that_cannot_be_fought() {
         s.log
     );
 }
+
+/// A friendly hero blocks its tile, so an idle one left on a town gate would keep the army
+/// from ever collecting that town's garrison.
+#[test]
+fn a_second_hero_does_not_stay_on_the_town_gate() {
+    let mut s = game([Controller::Computer; 2], 11);
+    s.world
+        .objects
+        .retain(|_, o| matches!(o, MapObject::Town(_)));
+    let town = s
+        .towns
+        .iter()
+        .find(|t| t.owner == Some(PlayerId(0)))
+        .unwrap()
+        .clone();
+    s.world.players[0].resources.gold = 3000;
+    s.build(town.id, &BuildingId::new("common.tavern")).unwrap();
+    s.world.players[0].resources.gold = 3000;
+    let second = s.hire_hero(town.id).unwrap();
+    s.world.hero_mut(second).unwrap().movement = 1500;
+    play_turn(&mut s);
+    assert_ne!(s.world.hero(second).unwrap().position, town.position);
+}

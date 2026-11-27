@@ -51,6 +51,7 @@ pub fn play_turn(session: &mut GameSession) -> AiStatus {
         }
     }
     towns::manage_all(session);
+    heroes::clear_gates(session);
     // Ending a turn is only refused while a battle is pending, and none is here.
     match session.end_turn() {
         Ok(_) => AiStatus::TurnEnded,
