@@ -103,6 +103,9 @@ fn notice_rect(ui: &Ui, text: &str) -> Rect {
 
 /// Switches screens. A notice never follows the seat to another player.
 fn go(app: &mut Game, screen: Screen) {
+    if matches!(screen, Screen::Town(_)) {
+        crate::audio::cue(crate::audio::Sfx::Page);
+    }
     if matches!(screen, Screen::Handover(_)) {
         *app.notice = None;
     }

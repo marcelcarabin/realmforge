@@ -2,6 +2,7 @@
 
 mod app;
 mod art;
+mod audio;
 mod battle;
 mod sprites;
 mod style;
@@ -41,6 +42,8 @@ async fn main() {
             Screen::Battle => battle::frame(&mut app),
             _ => world::frame(&mut app),
         }
+        sound(&mut app);
+        app.audio.update(get_frame_time()).await;
         frames += 1;
         if let Some(path) = &shot {
             if frames == 120 {
@@ -49,6 +52,34 @@ async fn main() {
             }
         }
         next_frame().await;
+    }
+}
+
+/// Follows the screen with the music; M mutes.
+fn sound(app: &mut App) {
+    use audio::{Sfx, Track};
+    if is_key_pressed(KeyCode::M) {
+        let muted = app.audio.toggle_mute();
+        app.notice = Some(if muted { "Sound off (M)" } else { "Sound on (M)" }.to_owned());
+    }
+    let computer_won = |player| {
+        app.session
+            .as_ref()
+            .and_then(|s| s.world.player(player))
+            .is_some_and(|p| p.controller == realm_core::Controller::Computer)
+    };
+    match app.screen {
+        Screen::MainMenu | Screen::NewGame => app.audio.set_music(Track::Menu),
+        Screen::Adventure | Screen::Town(_) | Screen::Handover(_) => app.audio.set_music(Track::Adventure),
+        Screen::Battle => app.audio.set_music(Track::Battle),
+        Screen::Victory(player) if computer_won(player) => {
+            // The music stops once, as the lost game's last screen appears.
+            if app.audio.music() .is_some() {
+                audio::cue(Sfx::Defeat);
+                app.audio.stop_music();
+            }
+        }
+        Screen::Victory(_) => app.audio.set_music(Track::Victory),
     }
 }
 

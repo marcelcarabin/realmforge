@@ -5,6 +5,7 @@ use realm_core::{PlayerId, TownId};
 use realm_game::GameSession;
 
 use crate::art::Art;
+use crate::audio::Audio;
 use crate::sprites::Sprites;
 
 /// Which screen is showing. Each frame `main` hands control to the module owning the screen.
@@ -37,12 +38,14 @@ pub struct App {
     pub sprites: Sprites,
     /// Painted art, read from disk as it is first drawn; `sprites` covers what is missing.
     pub art: Art,
+    /// Sound and music; updated once a frame by the main loop.
+    pub audio: Audio,
 }
 
 impl App {
     /// Call after the window exists: loading the art creates GPU textures.
     pub fn new() -> Self {
-        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false, sprites: Sprites::load(), art: Art::load() }
+        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false, sprites: Sprites::load(), art: Art::load(), audio: Audio::load() }
     }
 
     /// Where to go after a battle finishes (the battle module calls this).
