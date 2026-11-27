@@ -21,3 +21,5 @@ serde_json.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
 macroquad = "0.4"
+# Not used directly: switches JPEG decoding on in the `image` crate macroquad loads art with.
+image = { version = "0.24", default-features = false, features = ["jpeg"] }
