@@ -1,1 +1,37 @@
-//! realm-combat: see .agents/project.md and CLAUDE.md. Owned by the `combat` worker.
+//! realm-combat: the pure, deterministic hex battle engine and battle AI.
+//!
+//! A [`Battle`] is built from two [`SideSetup`]s and a seed, then driven by feeding it
+//! [`Action`]s for the [`Battle::active`] stack. Every change is reported as a [`BattleEvent`]
+//! so a UI can animate it. The same setup, seed and actions always give the same events.
+//! No rendering, no I/O. [`choose_action`] plays either side.
+
+mod actions;
+mod ai;
+mod damage;
+mod event;
+pub mod field;
+mod movement;
+mod setup;
+mod spells;
+mod state;
+mod turns;
+
+#[cfg(test)]
+mod tests;
+
+use realm_core::{UnitId, UnitStats};
+
+pub use actions::{Action, ActionError, CastTarget};
+pub use ai::choose_action;
+pub use event::{AttackKind, BattleEvent};
+pub use setup::{HeroSetup, SetupError, SideSetup};
+pub use state::{
+    Battle, BattleOutcome, BattleStack, Buff, BuffKind, Ending, Side, StackId, REGENERATION_ROUNDS,
+    ROUND_LIMIT,
+};
+
+/// Source of creature stats, so this crate does not depend on the content crate.
+pub trait UnitLookup {
+    /// Stats for `id`, or `None` if there is no such unit.
+    fn unit(&self, id: &UnitId) -> Option<&UnitStats>;
+}

@@ -1,0 +1,266 @@
+//! Battle state and read-only queries.
+
+use rand_chacha::ChaCha8Rng;
+use realm_core::{Ability, Army, Attributes, Hex, SpellDef, SpellId, UnitStats};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+
+/// A battle still undecided after this many rounds ends with the defender winning.
+pub const ROUND_LIMIT: u32 = 200;
+
+/// `Regenerate` works up to and including this round.
+pub const REGENERATION_ROUNDS: u32 = 30;
+
+/// Which army a stack or hero belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Side {
+    Attacker,
+    Defender,
+}
+
+impl Side {
+    /// 0 for the attacker, 1 for the defender; indexes per-side arrays.
+    pub fn index(self) -> usize {
+        match self {
+            Side::Attacker => 0,
+            Side::Defender => 1,
+        }
+    }
+
+    /// The other side.
+    pub fn opponent(self) -> Side {
+        match self {
+            Side::Attacker => Side::Defender,
+            Side::Defender => Side::Attacker,
+        }
+    }
+}
+
+/// Identifies a stack for the length of one battle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct StackId(pub usize);
+
+/// Which number a timed spell bonus changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BuffKind {
+    Attack,
+    Defense,
+    Speed,
+}
+
+/// A timed spell bonus (negative `amount` is a penalty).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Buff {
+    /// Recasting the same spell replaces its buff; different spells add up.
+    pub spell: SpellId,
+    pub kind: BuffKind,
+    pub amount: i32,
+    /// Rounds left, counting the current one.
+    pub rounds_left: u32,
+}
+
+/// One creature stack on the battlefield.
+#[derive(Clone, Debug)]
+pub struct BattleStack {
+    pub id: StackId,
+    pub side: Side,
+    /// Army slot the stack came from.
+    pub slot: usize,
+    pub stats: UnitStats,
+    /// Living creatures; 0 once the stack is destroyed.
+    pub count: u32,
+    pub initial_count: u32,
+    /// Remaining hit points of the top (wounded) creature.
+    pub top_hp: i32,
+    /// Front hex. See [`BattleStack::footprint_at`] for large creatures.
+    pub position: Hex,
+    pub shots_left: i32,
+    pub buffs: Vec<Buff>,
+    /// Will skip its next turn.
+    pub stunned: bool,
+    pub defending: bool,
+    pub waited: bool,
+    pub retaliated: bool,
+    pub(crate) regenerated: bool,
+}
+
+impl BattleStack {
+    /// True while at least one creature lives.
+    pub fn alive(&self) -> bool {
+        self.count > 0
+    }
+
+    /// Hexes covered when the front is at `front`. Large creatures also cover the hex behind
+    /// them: west of the front for the attacker, east for the defender. They never turn round.
+    pub fn footprint_at(&self, front: Hex) -> impl Iterator<Item = Hex> {
+        let tail = self.stats.has(Ability::Large).then(|| {
+            let step = match self.side {
+                Side::Attacker => -1,
+                Side::Defender => 1,
+            };
+            Hex::new(front.q + step, front.r)
+        });
+        std::iter::once(front).chain(tail)
+    }
+
+    /// Hexes currently covered.
+    pub fn footprint(&self) -> impl Iterator<Item = Hex> {
+        self.footprint_at(self.position)
+    }
+
+    /// True if standing at `front` would put this stack next to `other`.
+    pub(crate) fn adjacent_from(&self, front: Hex, other: &BattleStack) -> bool {
+        self.footprint_at(front)
+            .any(|a| other.footprint().any(|b| a.distance(b) == 1))
+    }
+
+    /// Hit points of all living creatures together.
+    pub fn total_hp(&self) -> i64 {
+        if self.alive() {
+            i64::from(self.count - 1) * i64::from(self.stats.hit_points) + i64::from(self.top_hp)
+        } else {
+            0
+        }
+    }
+
+    fn buff_total(&self, kind: BuffKind) -> i32 {
+        self.buffs
+            .iter()
+            .filter(|b| b.kind == kind)
+            .fold(0, |sum, b| sum.saturating_add(b.amount))
+    }
+
+    /// Current speed including buffs, never below 1.
+    pub fn speed(&self) -> i32 {
+        self.stats
+            .speed
+            .saturating_add(self.buff_total(BuffKind::Speed))
+            .max(1)
+    }
+
+    pub(crate) fn attack_bonus(&self) -> i32 {
+        self.buff_total(BuffKind::Attack)
+    }
+
+    pub(crate) fn defense_bonus(&self) -> i32 {
+        self.buff_total(BuffKind::Defense)
+    }
+
+    /// True if the stack has the ability and ammunition to shoot.
+    pub fn can_shoot(&self) -> bool {
+        self.stats.has(Ability::Ranged) && self.shots_left > 0
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct HeroState {
+    pub attributes: Attributes,
+    pub focus: i32,
+    pub spells: Vec<SpellDef>,
+    pub has_cast: bool,
+}
+
+/// Why a battle ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Ending {
+    /// The losing side has no creatures left.
+    Eliminated,
+    /// The losing side's hero fled and survives. What happens to the creatures listed as that
+    /// side's survivors is the caller's decision.
+    Retreated,
+    /// [`ROUND_LIMIT`] passed; the defender held.
+    RoundLimit,
+}
+
+/// The result of a finished battle.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleOutcome {
+    pub winner: Side,
+    pub ending: Ending,
+    /// Living creatures per side ([`Side::index`]), in their original army slots.
+    pub survivors: [Army; 2],
+    /// For the winner: total hit points of the loser's creatures that died.
+    pub experience: u64,
+    /// Focus each hero has left; `None` for a side without a hero.
+    pub focus_left: [Option<i32>; 2],
+}
+
+/// A battle in progress. Cloning it (for look-ahead) also clones the random generator.
+#[derive(Clone, Debug)]
+pub struct Battle {
+    pub(crate) stacks: Vec<BattleStack>,
+    pub(crate) obstacles: Vec<Hex>,
+    pub(crate) heroes: [Option<HeroState>; 2],
+    pub(crate) round: u32,
+    pub(crate) queue: VecDeque<StackId>,
+    pub(crate) waiting: VecDeque<StackId>,
+    pub(crate) active: Option<StackId>,
+    pub(crate) outcome: Option<BattleOutcome>,
+    pub(crate) rng: ChaCha8Rng,
+}
+
+impl Battle {
+    /// All stacks, destroyed ones included; `StackId(n)` is element `n`.
+    pub fn stacks(&self) -> &[BattleStack] {
+        &self.stacks
+    }
+
+    /// The stack with this id.
+    pub fn stack(&self, id: StackId) -> Option<&BattleStack> {
+        self.stacks.get(id.0)
+    }
+
+    /// The living stack covering `hex`.
+    pub fn stack_at(&self, hex: Hex) -> Option<&BattleStack> {
+        self.stacks
+            .iter()
+            .find(|s| s.alive() && s.footprint().any(|h| h == hex))
+    }
+
+    /// Impassable hexes.
+    pub fn obstacles(&self) -> &[Hex] {
+        &self.obstacles
+    }
+
+    /// Current round, starting at 1.
+    pub fn round(&self) -> u32 {
+        self.round
+    }
+
+    /// The stack that must act now; `None` once the battle is over.
+    pub fn active(&self) -> Option<StackId> {
+        self.active
+    }
+
+    /// The result, once the battle is over.
+    pub fn outcome(&self) -> Option<&BattleOutcome> {
+        self.outcome.as_ref()
+    }
+
+    /// Remaining focus of a side's hero.
+    pub fn focus(&self, side: Side) -> Option<i32> {
+        self.heroes[side.index()].as_ref().map(|h| h.focus)
+    }
+
+    /// Spells known by a side's hero (empty without one).
+    pub fn spells(&self, side: Side) -> &[SpellDef] {
+        self.heroes[side.index()]
+            .as_ref()
+            .map_or(&[], |h| h.spells.as_slice())
+    }
+
+    pub(crate) fn active_stack(&self) -> Option<&BattleStack> {
+        self.active.and_then(|id| self.stack(id))
+    }
+
+    pub(crate) fn living(&self, side: Side) -> impl Iterator<Item = &BattleStack> {
+        self.stacks
+            .iter()
+            .filter(move |s| s.side == side && s.alive())
+    }
+
+    pub(crate) fn has_adjacent_enemy(&self, stack: &BattleStack) -> bool {
+        self.living(stack.side.opponent())
+            .any(|e| stack.adjacent_from(stack.position, e))
+    }
+}
