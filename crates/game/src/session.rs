@@ -463,6 +463,29 @@ impl GameSession {
         Ok(id)
     }
 
+    /// Moves the garrison of the town the hero stands in into the hero's army, as far as
+    /// slots allow; what does not fit stays in the garrison.
+    pub fn take_garrison(&mut self, hero: HeroId) -> Result<(), GameError> {
+        let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;
+        if h.owner != self.world.current_player {
+            return Err(GameError::NotYourTurn);
+        }
+        let (position, owner) = (h.position, h.owner);
+        let index = self
+            .towns
+            .iter()
+            .position(|t| t.position == position && t.owner == Some(owner))
+            .ok_or(GameError::UnknownTown)?;
+        let garrison = std::mem::take(&mut self.towns[index].garrison);
+        let h = self.world.hero_mut(hero).ok_or(GameError::UnknownHero)?;
+        for slot in garrison.slots.into_iter().flatten() {
+            if !h.army.add(&slot.unit, slot.count) {
+                self.towns[index].garrison.add(&slot.unit, slot.count);
+            }
+        }
+        Ok(())
+    }
+
     fn owned_town_check(&self, town: TownId) -> Result<PlayerId, GameError> {
         let t = self.town(town).ok_or(GameError::UnknownTown)?;
         match t.owner {
@@ -547,11 +570,12 @@ impl GameSession {
                 Some(MapObject::Guard { unit, count }) => {
                     let mut army = Army::default();
                     // Large guard groups split into several stacks.
+                    // Every creature fights: the remainder goes to the first stacks.
                     let stacks = (*count).clamp(1, 3);
-                    let per = (*count / stacks).max(1);
-                    for _ in 0..stacks {
+                    for i in 0..stacks {
+                        let share = *count / stacks + u32::from(i < *count % stacks);
                         if let Some(slot) = army.slots.iter_mut().find(|s| s.is_none()) {
-                            *slot = Some(realm_core::Stack { unit: unit.clone(), count: per });
+                            *slot = Some(realm_core::Stack { unit: unit.clone(), count: share.max(1) });
                         }
                     }
                     (SideSetup { army, hero: None }, None)
@@ -560,6 +584,15 @@ impl GameSession {
             },
             Opponent::Hero(id) => {
                 let foe = self.world.hero(id).ok_or(GameError::UnknownHero)?.clone();
+                if foe.army.is_empty() {
+                    // A hero with no creatures cannot fight: it is captured without a battle.
+                    let name = self.hero_name(id);
+                    self.world.remove_hero(id);
+                    self.log(format!("{name} surrenders without an army."));
+                    let towns = self.towns.clone();
+                    self.world.update_defeats(|t| owner_of(&towns, t));
+                    return Ok(());
+                }
                 (self.hero_side(&foe), Some(foe.owner))
             }
             Opponent::Town(id) => {
@@ -813,6 +846,22 @@ mod tests {
         }
         assert!(fought, "hero reached a guard within 20 days");
         assert!(s.battle.is_none());
+    }
+
+    #[test]
+    fn take_garrison_moves_troops_to_hero() {
+        let mut s = two_player([Controller::Human, Controller::Human]);
+        let town = s.towns.iter().find(|t| t.owner == Some(PlayerId(0))).unwrap().clone();
+        let hero = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap().id;
+        let (unit, _) = town.available[0].clone();
+        s.recruit(town.id, &unit, 1).unwrap();
+        assert!(!s.town(town.id).unwrap().garrison.is_empty(), "no hero in town: recruits garrison");
+        s.world.hero_mut(hero).unwrap().position = town.position;
+        let before: u32 = s.world.hero(hero).unwrap().army.stacks().map(|x| x.count).sum();
+        s.take_garrison(hero).unwrap();
+        let after: u32 = s.world.hero(hero).unwrap().army.stacks().map(|x| x.count).sum();
+        assert_eq!(after, before + 1);
+        assert!(s.town(town.id).unwrap().garrison.is_empty());
     }
 
     #[test]

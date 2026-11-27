@@ -30,6 +30,17 @@ pub(crate) fn manage(session: &mut GameSession, town: TownId) {
     build(session, town);
     hire(session, town);
     recruit(session, town);
+    collect_garrison(session, town);
+}
+
+/// A hero standing in the town takes the garrison with it.
+fn collect_garrison(session: &mut GameSession, town: TownId) {
+    let Some(position) = session.town(town).map(|t| t.position) else { return };
+    let player = session.world.current_player;
+    let visitor = session.world.heroes.iter().find(|h| h.position == position && h.owner == player).map(|h| h.id);
+    if let Some(hero) = visitor {
+        let _ = session.take_garrison(hero);
+    }
 }
 
 /// Lower sorts first: dwellings up the tiers, income, fort, tavern, guilds, then the rest.
