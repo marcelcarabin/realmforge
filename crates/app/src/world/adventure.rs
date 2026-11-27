@@ -344,7 +344,11 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
             None if painted => {
                 let mut props = map_draw::scenery(&world.map, tile);
                 let above = Tile::new(tile.x, tile.y - 1);
-                if seen(above) && (world.objects.contains_key(&above) || world.hero_at(above).is_some()) {
+                let taken = |t: Tile| seen(t) && (world.objects.contains_key(&t) || world.hero_at(t).is_some());
+                if (-1..=1).any(|dy| (-1..=1).any(|dx| taken(Tile::new(tile.x + dx, tile.y + dy)))) {
+                    props = map_draw::give_room(props);
+                }
+                if taken(above) {
                     props = map_draw::clear_view(props);
                 }
                 for prop in props {
