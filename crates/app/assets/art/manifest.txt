@@ -1,5 +1,20 @@
 # id file width height anchor_x anchor_y (written by post.py)
+object/chest object/chest.png 512 467 222.0 456.0
+object/mine.aether object/mine.aether.png 512 416 255.0 405.0
+object/mine.brimsalt object/mine.brimsalt.png 512 429 263.5 418.0
+object/mine.glimmer object/mine.glimmer.png 512 473 251.5 463.0
+object/mine.gold object/mine.gold.png 512 393 269.5 382.0
+object/mine.stone object/mine.stone.png 512 433 239.5 422.0
+object/mine.timber object/mine.timber.png 512 354 259.0 344.0
+object/pile.aether object/pile.aether.png 327 512 163.5 501.0
+object/pile.brimsalt object/pile.brimsalt.png 512 434 263.0 423.0
+object/pile.glimmer object/pile.glimmer.png 431 512 221.5 501.0
+object/pile.gold object/pile.gold.png 512 325 246.5 314.0
+object/pile.stone object/pile.stone.png 512 374 261.5 363.0
+object/pile.timber object/pile.timber.png 512 363 275.0 353.0
+object/shrine object/shrine.png 512 420 258.0 410.0
 object/town.emberkin object/town.emberkin.png 512 433 257.5 422.0
+object/town.thornfolk object/town.thornfolk.png 512 492 266.0 481.0
 object/town.tidewardens object/town.tidewardens.png 512 443 253.5 432.0
 portrait/brinn_wickhollow portrait/brinn_wickhollow.png 384 384 192.0 384.0
 portrait/dorran_slagwell portrait/dorran_slagwell.png 384 384 192.0 384.0

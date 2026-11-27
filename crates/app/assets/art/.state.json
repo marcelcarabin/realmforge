@@ -1,4 +1,144 @@
 {
+ "object/chest": {
+  "file": "object/chest.png",
+  "width": 512,
+  "height": 467,
+  "anchor": [
+   222.0,
+   456.0
+  ],
+  "source": "4:True:isnet-general-use:8c74583762624b1697958dae89526a8f1cf7b7df"
+ },
+ "object/mine.aether": {
+  "file": "object/mine.aether.png",
+  "width": 512,
+  "height": 416,
+  "anchor": [
+   255.0,
+   405.0
+  ],
+  "source": "4:True:isnet-general-use:57f389e52823f95a2e3ca3084a64df8a29bcd7d3"
+ },
+ "object/mine.brimsalt": {
+  "file": "object/mine.brimsalt.png",
+  "width": 512,
+  "height": 429,
+  "anchor": [
+   263.5,
+   418.0
+  ],
+  "source": "4:True:isnet-general-use:460d6725e1ec6322cf36eaa065ba8f836481d5c6"
+ },
+ "object/mine.glimmer": {
+  "file": "object/mine.glimmer.png",
+  "width": 512,
+  "height": 473,
+  "anchor": [
+   251.5,
+   463.0
+  ],
+  "source": "4:True:isnet-general-use:7d9790842fc2f8b9a24321681dffb265b61d26a8"
+ },
+ "object/mine.gold": {
+  "file": "object/mine.gold.png",
+  "width": 512,
+  "height": 393,
+  "anchor": [
+   269.5,
+   382.0
+  ],
+  "source": "4:True:isnet-general-use:fd490de588d57c1d879b88c4a773fc6d180c3641"
+ },
+ "object/mine.stone": {
+  "file": "object/mine.stone.png",
+  "width": 512,
+  "height": 433,
+  "anchor": [
+   239.5,
+   422.0
+  ],
+  "source": "4:True:isnet-general-use:cc71fd69e50ef50d7d59b4bbf7a292c492c494ab"
+ },
+ "object/mine.timber": {
+  "file": "object/mine.timber.png",
+  "width": 512,
+  "height": 354,
+  "anchor": [
+   259.0,
+   344.0
+  ],
+  "source": "4:True:isnet-general-use:0a60984684e80a74bd7d67cf7a457a037ed8aa40"
+ },
+ "object/pile.aether": {
+  "file": "object/pile.aether.png",
+  "width": 327,
+  "height": 512,
+  "anchor": [
+   163.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:e4419f403bd5945e28b024199d20dffd2ca70d38"
+ },
+ "object/pile.brimsalt": {
+  "file": "object/pile.brimsalt.png",
+  "width": 512,
+  "height": 434,
+  "anchor": [
+   263.0,
+   423.0
+  ],
+  "source": "4:True:isnet-general-use:b09e2924ecc4c26db364c310e8f5b2054fd6147e"
+ },
+ "object/pile.glimmer": {
+  "file": "object/pile.glimmer.png",
+  "width": 431,
+  "height": 512,
+  "anchor": [
+   221.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:7bbcaa9fc0e302d14671055f40ea67402a7d0dc2"
+ },
+ "object/pile.gold": {
+  "file": "object/pile.gold.png",
+  "width": 512,
+  "height": 325,
+  "anchor": [
+   246.5,
+   314.0
+  ],
+  "source": "4:True:isnet-general-use:465aa7d8039db036a5bc0d59c066db511a61a58c"
+ },
+ "object/pile.stone": {
+  "file": "object/pile.stone.png",
+  "width": 512,
+  "height": 374,
+  "anchor": [
+   261.5,
+   363.0
+  ],
+  "source": "4:True:isnet-general-use:cbd9caf0a95296cfb3f17ac40c31bca3aa76172a"
+ },
+ "object/pile.timber": {
+  "file": "object/pile.timber.png",
+  "width": 512,
+  "height": 363,
+  "anchor": [
+   275.0,
+   353.0
+  ],
+  "source": "4:True:isnet-general-use:3a6a0d81b085fa2df20bd167e1a10fab73557696"
+ },
+ "object/shrine": {
+  "file": "object/shrine.png",
+  "width": 512,
+  "height": 420,
+  "anchor": [
+   258.0,
+   410.0
+  ],
+  "source": "4:True:isnet-general-use:50a68bc3b8c21261f685f0939f40646718438561"
+ },
  "object/town.emberkin": {
   "file": "object/town.emberkin.png",
   "width": 512,
@@ -8,6 +148,16 @@
    422.0
   ],
   "source": "4:True:isnet-general-use:59498231ea97a7f547151d0c9d1217611f3aedd0"
+ },
+ "object/town.thornfolk": {
+  "file": "object/town.thornfolk.png",
+  "width": 512,
+  "height": 492,
+  "anchor": [
+   266.0,
+   481.0
+  ],
+  "source": "4:True:isnet-general-use:c62a41616dcf51f01d8adfefacfbd11056f57a95"
  },
  "object/town.tidewardens": {
   "file": "object/town.tidewardens.png",
