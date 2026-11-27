@@ -84,6 +84,36 @@ fn mesh(vertices: Vec<Vertex>, indices: Vec<u16>) {
     draw_mesh(&Mesh { vertices, indices, texture: None });
 }
 
+// --- Fonts -----------------------------------------------------------------------------------
+
+/// The game's two faces: Alegreya Sans SC for headings, Alegreya Sans for text. A face that
+/// fails to parse is `None`, and macroquad's own font stands in.
+#[derive(Clone)]
+pub struct Fonts {
+    pub title: Option<Font>,
+    pub body: Option<Font>,
+}
+
+thread_local! {
+    static FONTS: std::cell::OnceCell<Fonts> = const { std::cell::OnceCell::new() };
+}
+
+/// The fonts, loaded on first use: call only once the window exists.
+pub fn fonts() -> Fonts {
+    let load = |bytes: &[u8]| {
+        let mut font = load_ttf_font_from_bytes(bytes).ok()?;
+        font.set_filter(FilterMode::Linear);
+        Some(font)
+    };
+    FONTS.with(|cell| {
+        cell.get_or_init(|| Fonts {
+            title: load(include_bytes!("../assets/font-alegreya/AlegreyaSansSC-Bold.ttf")),
+            body: load(include_bytes!("../assets/font-alegreya/AlegreyaSans-Medium.ttf")),
+        })
+        .clone()
+    })
+}
+
 // --- Gradient primitives ---------------------------------------------------------------------
 
 /// A rectangle shaded from `top` to `bottom`.
@@ -246,7 +276,9 @@ fn scatter(i: u32, salt: u32) -> f32 {
 pub fn wood(r: Rect, s: f32) {
     if let Some(texture) = material(0) {
         tiled(r, &texture, 0.75 * s, WHITE);
-        gradient(r, faded(PANEL_SHADE, 0.42), faded(PANEL_SHADE, 0.72));
+        // A heavy walnut stain: it hides the painting's blotches, and light text reads
+        // evenly over it.
+        gradient(r, faded(WOOD, 0.64), faded(WOOD_DEEP, 0.80));
         return;
     }
     gradient(r, rgb(54, 35, 24), rgb(30, 19, 14));
@@ -271,6 +303,8 @@ pub fn wood(r: Rect, s: f32) {
 pub fn parchment(r: Rect, s: f32) {
     if let Some(texture) = material(1) {
         tiled(r, &texture, 0.8 * s, WHITE);
+        // A pale wash evens out the painting's faint squares.
+        gradient(r, faded(PARCHMENT, 0.42), faded(PARCHMENT, 0.52));
     } else {
         gradient(r, rgb(240, 227, 190), rgb(222, 204, 160));
         let blots = ((r.w * r.h / (s * s).max(0.01)) / 5200.0).min(150.0) as u32;

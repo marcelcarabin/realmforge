@@ -4,7 +4,6 @@ mod app;
 mod art;
 mod audio;
 mod battle;
-mod sprites;
 mod style;
 mod world;
 

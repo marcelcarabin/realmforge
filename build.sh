@@ -12,6 +12,10 @@ cp -R crates/app/assets/art "$APP/Contents/Resources/art"
 rm -f "$APP/Contents/Resources/art/.state.json"
 # Sound and music, loaded at run time (made by tools/audio/synth.py).
 cp -R crates/app/assets/audio "$APP/Contents/Resources/audio"
+# The embedded fonts' licence travels with the app (SIL OFL 1.1).
+cp crates/app/assets/font-alegreya/OFL.txt "$APP/Contents/Resources/Fonts-OFL.txt"
+# App icon (made from the painted Ashmere town by tools/icon.sh).
+[ -f crates/app/assets/Realmforge.icns ] && cp crates/app/assets/Realmforge.icns "$APP/Contents/Resources/Realmforge.icns"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,6 +26,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>com.marcel.realmforge</string>
     <key>CFBundleExecutable</key><string>Realmforge</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>Realmforge</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>

@@ -1,4 +1,13 @@
 # id file width height anchor_x anchor_y (written by post.py)
+backdrop/battle.forest backdrop/battle.forest.jpg 1600 914 800.0 914.0
+backdrop/battle.grass backdrop/battle.grass.jpg 1600 914 800.0 914.0
+backdrop/battle.shore backdrop/battle.shore.jpg 1600 914 800.0 914.0
+backdrop/battle.snow backdrop/battle.snow.jpg 1600 914 800.0 914.0
+backdrop/battle.volcanic backdrop/battle.volcanic.jpg 1600 914 800.0 914.0
+backdrop/menu backdrop/menu.jpg 1600 914 800.0 914.0
+backdrop/town.emberkin backdrop/town.emberkin.jpg 1600 914 800.0 914.0
+backdrop/town.thornfolk backdrop/town.thornfolk.jpg 1600 914 800.0 914.0
+backdrop/town.tidewardens backdrop/town.tidewardens.jpg 1600 914 800.0 914.0
 building/emberkin.dwelling_1 building/emberkin.dwelling_1.png 512 410 239.5 399.0
 building/emberkin.dwelling_2 building/emberkin.dwelling_2.png 512 447 259.5 436.0
 building/emberkin.dwelling_3 building/emberkin.dwelling_3.png 512 427 254.5 416.0
@@ -41,7 +50,7 @@ building/tidewardens.tavern building/tidewardens.tavern.png 512 441 258.0 430.0
 object/chest object/chest.png 512 467 222.0 456.0
 object/hero.emberkin object/hero.emberkin.png 441 512 299.0 497.0
 object/hero.thornfolk object/hero.thornfolk.png 482 477 216.8 467.0
-object/hero.tidewardens object/hero.tidewardens.png 512 278 332.0 265.0
+object/hero.tidewardens object/hero.tidewardens.png 454 508 308.0 497.0
 object/hill.1 object/hill.1.png 512 328 253.5 317.0
 object/mine.aether object/mine.aether.png 512 416 255.0 405.0
 object/mine.brimsalt object/mine.brimsalt.png 512 429 263.5 418.0
@@ -76,6 +85,17 @@ portrait/maren_tidewell portrait/maren_tidewell.png 384 384 192.0 384.0
 portrait/orla_quillmere portrait/orla_quillmere.png 384 384 192.0 384.0
 portrait/peregrin_moss portrait/peregrin_moss.png 384 384 192.0 384.0
 portrait/sylvine_ashgrove portrait/sylvine_ashgrove.png 384 384 192.0 384.0
+texture/forest texture/forest.jpg 512 512 256.0 512.0
+texture/grass texture/grass.jpg 512 512 256.0 512.0
+texture/hills texture/hills.jpg 512 512 256.0 512.0
+texture/mountain texture/mountain.jpg 512 512 256.0 512.0
+texture/parchment texture/parchment.jpg 512 512 256.0 512.0
+texture/road texture/road.jpg 512 512 256.0 512.0
+texture/sand texture/sand.jpg 512 512 256.0 512.0
+texture/snow texture/snow.jpg 512 512 256.0 512.0
+texture/swamp texture/swamp.jpg 512 512 256.0 512.0
+texture/water texture/water.jpg 512 512 256.0 512.0
+texture/wood texture/wood.jpg 512 512 256.0 512.0
 unit/emberkin.anvilguard unit/emberkin.anvilguard.png 394 512 186.5 512.0
 unit/emberkin.cinderling unit/emberkin.cinderling.png 375 512 224.5 511.0
 unit/emberkin.ember_kite unit/emberkin.ember_kite.png 512 449 275.2 449.0
@@ -84,7 +104,7 @@ unit/emberkin.kiln_colossus unit/emberkin.kiln_colossus.png 423 512 231.5 511.0
 unit/emberkin.magma_sovereign unit/emberkin.magma_sovereign.png 512 423 299.0 422.0
 unit/emberkin.slag_hauler unit/emberkin.slag_hauler.png 512 500 306.5 499.0
 unit/thornfolk.bramble_ram unit/thornfolk.bramble_ram.png 477 512 214.5 511.0
-unit/thornfolk.canopy_hawk unit/thornfolk.canopy_hawk.png 512 500 280.0 499.0
+unit/thornfolk.canopy_hawk unit/thornfolk.canopy_hawk.png 512 459 226.0 458.0
 unit/thornfolk.elder_treant unit/thornfolk.elder_treant.png 440 512 222.0 511.0
 unit/thornfolk.hollow_slinger unit/thornfolk.hollow_slinger.png 436 512 214.5 511.0
 unit/thornfolk.sprout unit/thornfolk.sprout.png 512 509 279.5 509.0

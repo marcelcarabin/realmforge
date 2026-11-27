@@ -3,8 +3,7 @@
 
 use crate::art::Art;
 use crate::audio::{cue, Sfx};
-use crate::sprites::Sprites;
-use crate::style::{self, Look, CREAM, GOLD, TAN};
+use crate::style::{self, Fonts, Look, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 
 /// Layouts are authored for this size and scaled to the window.
@@ -37,8 +36,7 @@ enum Face {
 pub struct Ui<'a> {
     /// The painted art.
     pub art: &'a Art,
-    /// The old sprite atlas: fonts, and stand-ins for paintings that are missing.
-    pub old: &'a Sprites,
+    fonts: Fonts,
     pub mouse: Vec2,
     /// An unclaimed left press. The first widget under it consumes it.
     pub click: bool,
@@ -50,7 +48,7 @@ pub struct Ui<'a> {
 }
 
 impl<'a> Ui<'a> {
-    pub fn gather(art: &'a Art, old: &'a Sprites) -> Self {
+    pub fn gather(art: &'a Art) -> Self {
         // Drain every frame so that map keys never pile up in a later text field.
         let mut typed: Vec<char> = std::iter::from_fn(get_char_pressed)
             .filter(|c| !c.is_control())
@@ -60,7 +58,7 @@ impl<'a> Ui<'a> {
         }
         Self {
             art,
-            old,
+            fonts: style::fonts(),
             mouse: mouse_position().into(),
             click: is_mouse_button_pressed(MouseButton::Left),
             down: is_mouse_button_down(MouseButton::Left),
@@ -202,8 +200,8 @@ impl<'a> Ui<'a> {
 
     fn font(&self, face: Face) -> Option<&Font> {
         match face {
-            Face::Body => self.old.body_font(),
-            Face::Title => self.old.title_font(),
+            Face::Body => self.fonts.body.as_ref(),
+            Face::Title => self.fonts.title.as_ref(),
         }
     }
 

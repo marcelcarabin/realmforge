@@ -26,6 +26,7 @@ use crate::app::{App, Screen};
 use crate::audio::{cue, Sfx};
 use anim::Animator;
 use figures::Pictures;
+use ink::Fonts;
 use input::{click_action, command_step, key_command, Command, Mode, Step};
 use layout::ScreenLayout;
 use macroquad::prelude::*;
@@ -196,9 +197,10 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
             cheered: false,
         }),
     };
+    let fonts = Fonts::load();
     let pictures = Pictures {
         art: &app.art,
-        sprites: &app.sprites,
+        fonts: &fonts,
     };
     match fight.run(session, pictures) {
         Some(report) => Some(Stage::Report(report)),
@@ -214,9 +216,10 @@ fn show_report(app: &mut App, report: Report) -> Option<Stage> {
     let confirmed = is_key_pressed(KeyCode::Enter)
         || (is_mouse_button_pressed(MouseButton::Left)
             && command_at(&done.buttons, pointer).is_some());
+    let fonts = Fonts::load();
     let pictures = Pictures {
         art: &app.art,
-        sprites: &app.sprites,
+        fonts: &fonts,
     };
     clear_background(skin::NIGHT);
     ground::backdrop(pictures, report.theme, &screen.full_ground());
@@ -321,7 +324,10 @@ fn hero_of(pending: &PendingBattle, side: Side) -> Option<HeroId> {
 fn event_sound(event: &BattleEvent) -> Option<Sfx> {
     match event {
         BattleEvent::Moved { .. } => Some(Sfx::Step),
-        BattleEvent::Attacked { kind: AttackKind::Shot, .. } => Some(Sfx::Shot),
+        BattleEvent::Attacked {
+            kind: AttackKind::Shot,
+            ..
+        } => Some(Sfx::Shot),
         BattleEvent::Attacked { .. } => Some(Sfx::Melee),
         BattleEvent::SpellCast { .. } => Some(Sfx::Spell),
         BattleEvent::Died { .. } => Some(Sfx::Death),
@@ -420,7 +426,7 @@ fn finish(session: &mut GameSession, names: &Names, theme: Theme) -> Result<Repo
         lines.push("The dust settles.".to_owned());
     }
     Ok(Report {
-        title: format!("{} holds the field", names.side(winner)),
+        title: format!("The field belongs to {}", names.side(winner)),
         lines,
         theme,
     })
@@ -455,7 +461,11 @@ impl Fight {
         }
         if let (false, Some(outcome)) = (self.cheered, pending.battle.outcome()) {
             self.cheered = true;
-            cue(if human_owns(session, pending, outcome.winner) { Sfx::Victory } else { Sfx::Defeat });
+            cue(if human_owns(session, pending, outcome.winner) {
+                Sfx::Victory
+            } else {
+                Sfx::Defeat
+            });
         }
         let (title, lines) = result_text(session, &pending.battle, self);
         let done = continue_dialog(&screen, &title, hud::lines_height(lines.len(), &screen));

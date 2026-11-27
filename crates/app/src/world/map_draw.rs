@@ -2,7 +2,7 @@
 //! the planned path. Sizes are shares of a tile; whatever stands lower on screen is drawn
 //! over what stands behind it.
 
-use super::paint::{self, OldArt};
+use super::paint;
 use super::terrain::{noise, unit_noise, value_noise};
 use super::theme::{banner_pole, player_color};
 use super::widgets::Ui;
@@ -34,6 +34,24 @@ pub fn clear_view(props: Vec<Prop>) -> Vec<Prop> {
         .filter(|p| p.foot.y > 0.62)
         .map(|p| Prop { size: p.size * 0.74, ..p })
         .collect()
+}
+
+/// A tree standing by itself on open ground, sometimes with a smaller one behind it. No
+/// two are quite the same size.
+fn lone_trees(props: &mut Vec<Prop>, tile: Tile, key: &'static str, size: Vec2) {
+    let roll = |salt| unit_noise(tile, salt);
+    let at = |x: f32, y: f32, grown: f32, salt| Prop {
+        key,
+        foot: vec2(x, y),
+        size: size * grown,
+        flip: noise(tile, salt).is_multiple_of(2),
+    };
+    let (x, y) = (0.30 + 0.40 * roll(171), 0.68 + 0.28 * roll(172));
+    if roll(174) < 0.28 {
+        let aside = if x < 0.5 { 0.30 } else { -0.30 };
+        props.push(at(x + aside, y - 0.26, 0.55 + 0.20 * roll(175), 176));
+    }
+    props.push(at(x, y, 0.74 + 0.52 * roll(177), 173));
 }
 
 /// Draws rises of the land back from something standing beside them: only the main one of
@@ -126,22 +144,12 @@ pub fn scenery(map: &Map, tile: Tile) -> Vec<Prop> {
                 add("rock.1", x, y, 0.46, 0.34, 163);
             }
         }
-        Terrain::Snow if roll(170) < 0.34 => {
-            let (x, y) = spot(171);
-            add("tree.snowpine", x, y, 0.62, 0.84, 173);
-        }
-        Terrain::Swamp if roll(170) < 0.38 => {
-            let (x, y) = spot(171);
-            add("tree.dead", x, y, 0.68, 0.80, 173);
-        }
-        Terrain::Sand if roll(170) < 0.09 => {
-            let (x, y) = spot(171);
-            add("tree.palm", x, y, 0.70, 0.88, 173);
-        }
+        Terrain::Snow if roll(170) < 0.34 => lone_trees(&mut props, tile, "tree.snowpine", vec2(0.62, 0.84)),
+        Terrain::Swamp if roll(170) < 0.40 => lone_trees(&mut props, tile, "tree.dead", vec2(0.70, 0.82)),
+        Terrain::Sand if roll(170) < 0.09 => lone_trees(&mut props, tile, "tree.palm", vec2(0.70, 0.88)),
         Terrain::Grass if roll(170) < 0.035 => {
-            let (x, y) = spot(171);
             let key = if snowy { "tree.snowpine" } else { "tree.oak" };
-            add(key, x, y, 0.56, 0.70, 173);
+            lone_trees(&mut props, tile, key, vec2(0.56, 0.70));
         }
         _ => {}
     }
@@ -176,28 +184,17 @@ pub fn prop(ui: &Ui, r: Rect, prop: &Prop) {
     }
 }
 
-/// Without painted scenery, the old sprite for the whole tile stands in.
-pub fn old_scenery(ui: &Ui, map: &Map, tile: Tile, r: Rect) {
-    let Some(kind) = map.terrain(tile) else { return };
-    if map.has_road(tile) {
-        return;
-    }
-    if let Some(sprite) = ui.old.terrain_overlay(kind, noise(tile, 5)) {
-        paint::old_sprite(ui, &sprite, r, WHITE);
-    }
-}
-
 // --- Tokens ----------------------------------------------------------------------------------
 
 /// A contact shadow and a picture standing on it. Sizes are in tiles of width `px`.
-fn token(ui: &Ui, key: &str, old: OldArt, foot: Vec2, size: Vec2, px: f32) {
+fn token(ui: &Ui, key: &str, foot: Vec2, size: Vec2, px: f32) {
     let painted = ui.art.object(key);
     let max = size * px;
     let wide = painted.map_or(max.x * 0.8, |s| {
         paint::fitted_height(s.size(), max.x, max.y) * s.width() / s.height()
     });
     style::ground_shadow(foot - vec2(-0.03 * px, 0.06 * px), wide * 0.48);
-    paint::standing(ui, painted, || old, foot, max, false);
+    paint::standing(ui, painted, key, foot, max, false);
 }
 
 /// A town: much larger than its tile, so that it reads as a landmark.
@@ -208,7 +205,7 @@ pub fn town(ui: &Ui, r: Rect, faction: &FactionId, owner: Option<PlayerId>, time
         let colour = Color { a: 0.55, ..player_color(Some(owner)) };
         style::soft_ellipse(foot - vec2(0.0, 0.30 * r.w), 1.20 * r.w, 0.52 * r.w, colour);
     }
-    token(ui, &format!("town.{faction}"), OldArt::Town(faction.clone()), foot, vec2(2.20, 2.00), r.w);
+    token(ui, &format!("town.{faction}"), foot, vec2(2.20, 2.00), r.w);
     if let Some(owner) = owner {
         let at = foot + vec2(0.88, -0.12) * r.w;
         banner_pole(at, 1.05 * r.w, player_color(Some(owner)), time, 0.4);
@@ -258,35 +255,31 @@ pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
         MapObject::Mine { kind, owner } => {
             let key = format!("mine.{}", paint::resource_key(*kind));
             let low = foot + vec2(0.0, 0.08 * px);
-            token(ui, &key, OldArt::Mine(*kind), low, vec2(1.42, 1.28), px);
-            if ui.art.object(&key).is_none() {
-                // What it yields: the old sprites are hard to tell apart.
-                paint::resource(ui, *kind, low + vec2(0.46, -0.14) * px, 0.36 * px);
-            }
+            token(ui, &key, low, vec2(1.42, 1.28), px);
             if let Some(owner) = owner {
                 banner_pole(low + vec2(-0.55, -0.08) * px, 0.78 * px, player_color(Some(*owner)), time, phase);
             }
         }
         MapObject::Pile { kind, .. } => {
             let key = format!("pile.{}", paint::resource_key(*kind));
-            token(ui, &key, OldArt::Resource(*kind), foot, vec2(0.66, 0.54), px);
+            token(ui, &key, foot, vec2(0.66, 0.54), px);
             let spark = (time * 1.3 + phase).sin();
             if spark > 0.9 {
                 glint(foot + vec2(0.14, -0.40) * px, 0.14 * px, (spark - 0.9) * 10.0);
             }
         }
-        MapObject::Chest { .. } => token(ui, "chest", OldArt::Chest, foot, vec2(0.64, 0.58), px),
+        MapObject::Chest { .. } => token(ui, "chest", foot, vec2(0.64, 0.58), px),
         MapObject::Shrine { .. } => {
             let pulse = 0.5 + 0.5 * (time * 1.8 + phase).sin();
             let glow = Color::new(0.45, 0.85, 1.0, 0.18 + 0.14 * pulse);
             style::soft_ellipse(foot - vec2(0.0, 0.2 * px), 0.65 * px, 0.34 * px, glow);
-            token(ui, "shrine", OldArt::Shrine, foot, vec2(0.96, 1.02), px);
+            token(ui, "shrine", foot, vec2(0.96, 1.02), px);
         }
         MapObject::Portal { .. } => {
             let pulse = 0.5 + 0.5 * (time * 2.4 + phase).sin();
             let glow = Color::new(0.62, 0.40, 1.0, 0.28 + 0.22 * pulse);
             style::soft_ellipse(foot - vec2(0.0, 0.22 * px), 0.80 * px, 0.46 * px, glow);
-            token(ui, "portal", OldArt::Portal, foot, vec2(1.18, 1.05), px);
+            token(ui, "portal", foot, vec2(1.18, 1.05), px);
         }
         MapObject::Guard { unit, .. } => {
             let breathe = 1.0 + 0.012 * (time * 2.2 + phase).sin();
@@ -324,7 +317,7 @@ pub fn hero(ui: &Ui, r: Rect, token: HeroToken<'_>, time: f32) {
     // A standard carried behind the rider, flying clear above the horse.
     banner_pole(foot + vec2(-0.58, -0.14) * px, 1.26 * px, colour, time, token.phase);
     let painted = token.faction.as_ref().and_then(|f| ui.art.object(&format!("hero.{f}")));
-    paint::standing(ui, painted, || OldArt::Hero(token.def.clone()), foot, vec2(1.34, 1.40) * px, false);
+    paint::standing(ui, painted, token.def.as_str(), foot, vec2(1.34, 1.40) * px, false);
 }
 
 /// An oval outline lying on the ground.
@@ -373,11 +366,6 @@ pub fn destination(r: Rect, today: bool, time: f32) {
     banner_pole(foot, 0.72 * px, Color { a: 1.0, ..colour }, time, 0.0);
 }
 
-/// Whether any painted scenery is there at all; without it the old sprites stand in.
-pub fn has_painted_scenery(ui: &Ui) -> bool {
-    ["tree.oak", "tree.pine", "mountain.1"].iter().all(|key| ui.art.object(key).is_some())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,6 +409,21 @@ mod tests {
         let wood = scenery(&Map::filled(3, 3, Terrain::Forest), Tile::new(1, 1));
         assert_eq!(give_room(wood.clone()), wood);
         assert!(give_room(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn lone_trees_differ_in_size_and_some_come_in_pairs() {
+        let bog = Map::filled(12, 12, Terrain::Swamp);
+        let stands: Vec<Vec<Prop>> = (0..144)
+            .map(|i| scenery(&bog, Tile::new(i % 12, i / 12)))
+            .filter(|s| !s.is_empty())
+            .collect();
+        assert!(stands.iter().any(|s| s.len() == 2));
+        let widths: Vec<f32> = stands.iter().filter_map(|s| s.last()).map(|p| p.size.x).collect();
+        let spread = widths.iter().copied().fold(f32::MIN, f32::max) - widths.iter().copied().fold(f32::MAX, f32::min);
+        assert!(spread > 0.25, "{spread}");
+        // The nearer tree is listed last and stands lower.
+        assert!(stands.iter().all(|s| s.windows(2).all(|w| w[0].foot.y < w[1].foot.y)));
     }
 
     #[test]
