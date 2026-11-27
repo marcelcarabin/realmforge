@@ -61,6 +61,9 @@ pub enum GameError {
     Recruit(realm_town::RecruitError),
     /// The battle engine refused an action.
     Battle(String),
+    /// A stack cannot move between a hero and a garrison (empty slot, no room, or it would
+    /// leave the hero with no army).
+    Transfer(&'static str),
 }
 
 impl std::fmt::Display for GameError {
@@ -75,6 +78,7 @@ impl std::fmt::Display for GameError {
             GameError::NoBattle => f.write_str("no battle in progress"),
             GameError::Build(e) => write!(f, "cannot build: {e:?}"),
             GameError::Recruit(e) => write!(f, "cannot recruit: {e:?}"),
+            GameError::Transfer(why) => write!(f, "cannot move troops: {why}"),
             GameError::Battle(e) => write!(f, "battle: {e}"),
         }
     }
@@ -492,6 +496,37 @@ impl GameSession {
                 self.towns[index].garrison.add(&slot.unit, slot.count);
             }
         }
+        Ok(())
+    }
+
+    /// Moves the stack in `slot` of the hero's army into the garrison of the town the hero
+    /// stands in (`to_garrison`), or the garrison's stack in `slot` into the hero's army.
+    /// Stacks of the same creature merge. A hero always keeps at least one stack.
+    pub fn move_stack(&mut self, hero: HeroId, slot: usize, to_garrison: bool) -> Result<(), GameError> {
+        let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;
+        if h.owner != self.world.current_player {
+            return Err(GameError::NotYourTurn);
+        }
+        let (position, owner) = (h.position, h.owner);
+        let index = self
+            .towns
+            .iter()
+            .position(|t| t.position == position && t.owner == Some(owner))
+            .ok_or(GameError::UnknownTown)?;
+        if slot >= realm_core::ARMY_SLOTS {
+            return Err(GameError::Transfer("no such slot"));
+        }
+        let h = self.world.hero_mut(hero).ok_or(GameError::UnknownHero)?;
+        let town = &mut self.towns[index];
+        let (from, to) = if to_garrison { (&mut h.army, &mut town.garrison) } else { (&mut town.garrison, &mut h.army) };
+        let stack = from.slots[slot].clone().ok_or(GameError::Transfer("that slot is empty"))?;
+        if to_garrison && from.stacks().count() == 1 {
+            return Err(GameError::Transfer("a hero must keep at least one stack"));
+        }
+        if !to.add(&stack.unit, stack.count) {
+            return Err(GameError::Transfer("no free slot"));
+        }
+        from.slots[slot] = None;
         Ok(())
     }
 

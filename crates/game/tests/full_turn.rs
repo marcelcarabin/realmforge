@@ -71,3 +71,31 @@ fn move_enter_town_build_recruit_and_fight() {
     assert!(fought, "reached the guard and fought");
     assert!(s.save_json().is_ok(), "saveable after the battle");
 }
+
+#[test]
+fn stacks_move_between_hero_and_garrison() {
+    let mut s = game();
+    let me = PlayerId(0);
+    let hero = s.world.heroes.iter().find(|h| h.owner == me).unwrap().id;
+    let town = s.towns.iter().find(|t| t.owner == Some(me)).unwrap().clone();
+    s.move_hero(hero, town.position).expect("path home");
+    assert_eq!(s.world.hero(hero).unwrap().position, town.position);
+
+    let stacks = |s: &GameSession| s.world.hero(hero).unwrap().army.stacks().count();
+    let start = stacks(&s);
+    let slot = s.world.hero(hero).unwrap().army.slots.iter().position(Option::is_some).unwrap();
+    s.move_stack(hero, slot, true).expect("leave a stack in the garrison");
+    assert_eq!(stacks(&s), start - 1);
+    let g_slot = s.town(town.id).unwrap().garrison.slots.iter().position(Option::is_some).unwrap();
+    s.move_stack(hero, g_slot, false).expect("take it back");
+    assert_eq!(stacks(&s), start);
+    assert!(s.move_stack(hero, 5, false).is_err(), "empty garrison slot");
+
+    // The last stack never leaves the hero.
+    while stacks(&s) > 1 {
+        let slot = s.world.hero(hero).unwrap().army.slots.iter().position(Option::is_some).unwrap();
+        s.move_stack(hero, slot, true).unwrap();
+    }
+    let last = s.world.hero(hero).unwrap().army.slots.iter().position(Option::is_some).unwrap();
+    assert!(s.move_stack(hero, last, true).is_err());
+}
