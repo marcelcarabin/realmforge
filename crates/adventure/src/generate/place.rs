@@ -22,6 +22,41 @@ const CROWDED_FAR_FROM_TOWNS: i32 = NEAR_MINE_LIMIT + 1;
 /// Guards keep this far from towns, so their zones leave the starting mines free.
 const GUARD_FROM_TOWNS: i32 = 9;
 
+/// Piles at least this far from every town are anyone's; nearer ones are dealt out evenly.
+const OPEN_PILES_FROM_TOWNS: i32 = 9;
+/// With at most this many players every seat must get its mines in its own part of the map.
+const MOST_SEATS_DEALT_STRICTLY: u8 = 4;
+
+/// Rough strength of one creature by rank (0 is the weakest seventh of the unit pool),
+/// counted in creatures of the lowest rank.
+const RANK_WEIGHT: [u32; 7] = [1, 3, 13, 28, 70, 135, 310];
+
+/// How strong a guard is: the ranks its creatures come from and the total weight they add
+/// up to.
+struct Watch {
+    ranks: std::ops::RangeInclusive<usize>,
+    weight: std::ops::RangeInclusive<u32>,
+}
+
+/// Guards within reach of an opening army.
+const LIGHT_WATCH: Watch = Watch {
+    ranks: 0..=2,
+    weight: 14..=26,
+};
+/// Guards far from every town.
+const HEAVY_WATCH: Watch = Watch {
+    ranks: 2..=4,
+    weight: 90..=170,
+};
+const RARE_MINE_WATCH: Watch = Watch {
+    ranks: 1..=3,
+    weight: 60..=80,
+};
+const GOLD_MINE_WATCH: Watch = Watch {
+    ranks: 2..=3,
+    weight: 100..=125,
+};
+
 /// Random tries before `pick` scans the map.
 const SAMPLES: u32 = 300;
 
@@ -121,11 +156,12 @@ impl Builder<'_> {
     }
 
     fn near_mines(&mut self) -> Option<()> {
-        for town in self.towns.clone() {
+        for (seat, town) in self.towns.clone().into_iter().enumerate() {
             for kind in [ResourceKind::Timber, ResourceKind::Stone] {
                 let at = self.pick(|b, at| {
                     NEAR_MINE.contains(&chebyshev(at, town))
                         && b.town_distance(at) >= *NEAR_MINE.start()
+                        && b.sector(at) == Some(seat)
                 })?;
                 self.objects
                     .insert(at, MapObject::Mine { kind, owner: None });
@@ -134,54 +170,78 @@ impl Builder<'_> {
         Some(())
     }
 
-    /// Guarded rare and gold mines, dealt round the players' parts of the map.
+    /// Guarded rare and gold mines in each player's part of the map. Every seat gets as
+    /// many as the others, behind identical guards.
     fn far_mines(&mut self, players: u8) -> Option<()> {
         use ResourceKind::*;
-        let players = usize::from(players);
-        let rare = [Aether, Glimmer, Brimsalt]
-            .into_iter()
-            .cycle()
-            .take(players.max(3));
-        let gold = std::iter::repeat_n(Gold, (players / 2).max(1));
-        for (i, kind) in rare.chain(gold).enumerate() {
-            let at = self.far_site(i % players)?;
-            self.objects
-                .insert(at, MapObject::Mine { kind, owner: None });
-            if !self.guard_beside(at) {
-                return None;
+        const RARE: [ResourceKind; 3] = [Aether, Glimmer, Brimsalt];
+        let seats = usize::from(players);
+        // Enough for all three rare kinds to be on the map.
+        let rare_each = RARE.len().div_ceil(seats);
+        for slot in 0..=rare_each {
+            let watch = if slot < rare_each {
+                &RARE_MINE_WATCH
+            } else {
+                &GOLD_MINE_WATCH
+            };
+            let guard = self.guard_of(watch);
+            for seat in 0..seats {
+                let kind = if slot < rare_each {
+                    RARE[(slot * seats + seat) % RARE.len()]
+                } else {
+                    Gold
+                };
+                let at = self.far_site(seat, players <= MOST_SEATS_DEALT_STRICTLY)?;
+                self.objects
+                    .insert(at, MapObject::Mine { kind, owner: None });
+                if !self.guard_beside(at, guard.clone()) {
+                    return None;
+                }
             }
         }
         Some(())
     }
 
-    /// A site well away from every town, in `player`'s part of the map if there is room.
-    fn far_site(&mut self, player: usize) -> Option<Tile> {
+    /// A site well away from every town, in `player`'s part of the map. Unless `strictly`,
+    /// another part will do when that one has no room.
+    fn far_site(&mut self, player: usize, strictly: bool) -> Option<Tile> {
         (CROWDED_FAR_FROM_TOWNS..=FAR_FROM_TOWNS)
             .rev()
             .find_map(|min| {
                 let far =
                     move |b: &Builder, at: Tile| b.town_distance(at) >= min && b.has_guard_spot(at);
-                self.pick(|b, at| far(b, at) && b.sector(at) == Some(player))
-                    .or_else(|| self.pick(far))
+                let own = self.pick(|b, at| far(b, at) && b.sector(at) == Some(player));
+                match own {
+                    None if !strictly => self.pick(far),
+                    own => own,
+                }
             })
+    }
+
+    /// Creatures drawn from the ranks `watch` names, as many as make up its weight, so that
+    /// a handful of strong creatures and a crowd of weak ones are about as hard to beat.
+    fn guard_of(&mut self, watch: &Watch) -> MapObject {
+        let len = self.pool.len();
+        let ranks = RANK_WEIGHT.len();
+        let first = (watch.ranks.start() * len / ranks).min(len - 1);
+        let end = ((watch.ranks.end() + 1) * len / ranks).clamp(first + 1, len);
+        let index = self.rng.gen_range(first..end);
+        let each = RANK_WEIGHT[index * ranks / len];
+        let weight = self.rng.gen_range(watch.weight.clone());
+        let count = ((weight + each / 2) / each).max(1);
+        MapObject::Guard {
+            unit: self.pool[index].clone(),
+            count,
+        }
     }
 
     /// A guard of a strength that grows with distance from the towns.
     fn new_guard(&mut self, at: Tile) -> MapObject {
-        let remote = self.town_distance(at) >= 2 * FAR_FROM_TOWNS - 4;
-        let half = self.pool.len().div_ceil(2);
-        let tier = if remote {
-            self.pool.len() - half..self.pool.len()
+        if self.town_distance(at) >= 2 * FAR_FROM_TOWNS - 4 {
+            self.guard_of(&HEAVY_WATCH)
         } else {
-            0..half
-        };
-        let unit = self.pool[self.rng.gen_range(tier)].clone();
-        let count = if remote {
-            self.rng.gen_range(14..=32)
-        } else {
-            self.rng.gen_range(7..=18)
-        };
-        MapObject::Guard { unit, count }
+            self.guard_of(&LIGHT_WATCH)
+        }
     }
 
     fn guard_fits(&self, at: Tile, treasure: Option<Tile>) -> bool {
@@ -204,13 +264,12 @@ impl Builder<'_> {
         !self.guard_spots(treasure).is_empty()
     }
 
-    /// Posts a guard next to `treasure`, so that its zone covers it.
-    fn guard_beside(&mut self, treasure: Tile) -> bool {
+    /// Posts `guard` next to `treasure`, so that its zone covers it.
+    fn guard_beside(&mut self, treasure: Tile, guard: MapObject) -> bool {
         let spots = self.guard_spots(treasure);
         let Some(&at) = spots.choose(self.rng) else {
             return false;
         };
-        let guard = self.new_guard(at);
         self.objects.insert(at, guard);
         true
     }
@@ -252,14 +311,16 @@ impl Builder<'_> {
     /// Piles, chests and shrines. Fails if not even one of each fits.
     fn treasures(&mut self, area: usize) -> Option<()> {
         const KINDS: [ResourceKind; 6] = ResourceKind::ALL;
-        // Two easy piles beside every town.
-        for town in self.towns.clone() {
-            for _ in 0..2 {
-                if let Some(at) = self.pick(|_, at| (3..=8).contains(&chebyshev(at, town))) {
-                    let kind = KINDS[self.rng.gen_range(0..3)];
-                    let pile = self.new_pile(kind);
-                    self.objects.insert(at, pile);
-                }
+        // Two easy piles beside every town, the same for each.
+        for _ in 0..2 {
+            let kind = KINDS[self.rng.gen_range(0..3)];
+            let pile = self.new_pile(kind);
+            for (seat, town) in self.towns.clone().into_iter().enumerate() {
+                let at = self.pick(|b, at| {
+                    (3..OPEN_PILES_FROM_TOWNS).contains(&chebyshev(at, town))
+                        && b.sector(at) == Some(seat)
+                })?;
+                self.objects.insert(at, pile.clone());
             }
         }
         let shrines = (area / 450).max(2);
@@ -289,18 +350,20 @@ impl Builder<'_> {
             let gold = 250 * self.rng.gen_range(2..=6);
             self.objects.insert(at, MapObject::Chest { gold });
             if self.rng.gen_bool(0.5) {
-                self.guard_beside(at);
+                let guard = self.new_guard(at);
+                self.guard_beside(at, guard);
             }
         }
         for _ in 0..area / 100 {
-            let Some(at) = self.pick(|b, at| b.town_distance(at) >= 6) else {
+            let Some(at) = self.pick(|b, at| b.town_distance(at) >= OPEN_PILES_FROM_TOWNS) else {
                 break;
             };
             let kind = KINDS[self.rng.gen_range(0..KINDS.len())];
             let pile = self.new_pile(kind);
             self.objects.insert(at, pile);
             if self.rng.gen_bool(0.2) {
-                self.guard_beside(at);
+                let guard = self.new_guard(at);
+                self.guard_beside(at, guard);
             }
         }
         let has = |f: fn(&MapObject) -> bool| self.objects.values().any(f);

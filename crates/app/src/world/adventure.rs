@@ -9,6 +9,7 @@ use super::widgets::{layout_scale, snap, Ui, BODY, HEADING, TINY};
 use super::{flow, format, go, map_draw, paint, route, saves, terrain, Game};
 use crate::style::{self, CREAM, TAN};
 use crate::app::{save_dir, Screen};
+use crate::audio::{cue, Sfx};
 use macroquad::prelude::*;
 use realm_adventure::{AdventureEvent, MapObject, Path};
 use realm_core::{Hero, HeroId, PlayerId, Tile};
@@ -104,6 +105,7 @@ fn save_game(app: &mut Game) {
         .save_json()
         .map_err(|e| e.to_string())
         .and_then(|json| saves::write_save(&save_dir(), &stem, &json).map_err(|e| e.to_string()));
+    cue(if saved.is_ok() { Sfx::Page } else { Sfx::Error });
     *app.notice = Some(match saved {
         Ok(path) => format!("Saved as {}", path.file_name().unwrap_or_default().to_string_lossy()),
         Err(e) => format!("Could not save: {e}"),
@@ -114,12 +116,16 @@ fn end_turn(app: &mut Game, state: &mut AdventureState) {
     let Some(session) = &mut *app.session else { return };
     match flow::end_turn(session) {
         Ok(screen) => {
+            cue(Sfx::EndTurn);
             state.sync(session);
             state.replan(session);
             *app.notice = None;
             go(app, screen);
         }
-        Err(e) => *app.notice = Some(format::error_text(&session.content, &e)),
+        Err(e) => {
+            cue(Sfx::Error);
+            *app.notice = Some(format::error_text(&session.content, &e));
+        }
     }
 }
 
@@ -129,6 +135,7 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
     let events = match session.move_hero(hero, to) {
         Ok(events) => events,
         Err(e) => {
+            cue(Sfx::Error);
             *app.notice = Some(format::error_text(&session.content, &e));
             return;
         }
@@ -141,7 +148,22 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
             AdventureEvent::Moved { .. } | AdventureEvent::OutOfMovement { .. }
         )
     });
+    if moved {
+        cue(Sfx::Step);
+    }
     for event in &events {
+        match event {
+            AdventureEvent::PileCollected { .. }
+            | AdventureEvent::ChestOpened { .. }
+            | AdventureEvent::MineClaimed { .. } => cue(Sfx::Gold),
+            AdventureEvent::ShrineVisited { .. } | AdventureEvent::Teleported { .. } => cue(Sfx::Spell),
+            _ => {}
+        }
+        if matches!(event, AdventureEvent::Blocked { .. } | AdventureEvent::ShrineAlreadyVisited { .. })
+            || (!moved && matches!(event, AdventureEvent::OutOfMovement { .. }))
+        {
+            cue(Sfx::Error);
+        }
         match event {
             AdventureEvent::OutOfMovement { .. } if !moved => {
                 *app.notice = Some("Not enough movement left for that step today.".into());
@@ -250,6 +272,7 @@ fn click_tile(app: &mut Game, state: &mut AdventureState, tile: Tile) {
         state.plan_to(session, tile);
         if state.plan.is_none() {
             *app.notice = Some("There is no path there.".into());
+            cue(Sfx::Error);
         }
     }
 }

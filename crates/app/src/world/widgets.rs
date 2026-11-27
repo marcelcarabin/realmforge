@@ -2,6 +2,7 @@
 //! through [`super::paint`].
 
 use crate::art::Art;
+use crate::audio::{cue, Sfx};
 use crate::sprites::Sprites;
 use crate::style::{self, Look, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
@@ -158,20 +159,30 @@ impl<'a> Ui<'a> {
     /// A button that only responds while `enabled`.
     pub fn button(&mut self, r: Rect, label: &str, enabled: bool) -> bool {
         self.draw_button(r, label, enabled, false, self.label_size(r));
-        enabled && self.take_click(r)
+        let pressed = enabled && self.take_click(r);
+        self.clicked(pressed)
+    }
+
+    fn clicked(&self, pressed: bool) -> bool {
+        if pressed {
+            cue(Sfx::Click);
+        }
+        pressed
     }
 
     /// A button that looks unavailable when not `ready` but still responds, so that the rules
     /// can say why.
     pub fn soft_button(&mut self, r: Rect, label: &str, ready: bool) -> bool {
         self.draw_button(r, label, ready, false, self.label_size(r));
-        self.take_click(r)
+        let pressed = self.take_click(r);
+        self.clicked(pressed)
     }
 
     /// One option of a group.
     pub fn choice(&mut self, r: Rect, label: &str, selected: bool) -> bool {
         self.draw_button(r, label, true, selected, self.label_size(r));
-        self.take_click(r)
+        let pressed = self.take_click(r);
+        self.clicked(pressed)
     }
 
     /// A list entry: a button carrying a picture and a left-aligned name. `picture` draws into
@@ -183,7 +194,8 @@ impl<'a> Ui<'a> {
         picture(self, square);
         let x = square.right() + self.s(7.0);
         self.text_fit(label, x, r.y + r.h / 2.0 + self.s(6.0) + sink, SMALL, ink, r.right() - x - self.s(6.0));
-        self.take_click(r)
+        let pressed = self.take_click(r);
+        self.clicked(pressed)
     }
 
     // --- Text ------------------------------------------------------------------------------

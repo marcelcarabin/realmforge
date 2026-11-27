@@ -6,6 +6,7 @@ use super::theme::{cost_row, resource_strip};
 use super::widgets::{snap, Ui, BODY, SMALL, TINY};
 use super::{go, paint, town_scene, transfer, Game, State};
 use crate::app::Screen;
+use crate::audio::{cue, Sfx};
 use crate::style::{self, BAD, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_content::{BuildingDef, BuildingEffect, Content};
@@ -92,6 +93,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     if let Some(tier) = town_scene::draw(ui, &session.content, town, picture) {
         state.town.tab = Tab::Recruit;
         state.town.picked = Some(tier);
+        cue(Sfx::Page);
     }
     let moved = armies(ui, session, town, parts.armies);
 
@@ -126,6 +128,12 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
 
 fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
     let Some(session) = &mut *app.session else { return };
+    let sound = match &command {
+        Command::Build(_) => Sfx::Build,
+        Command::Recruit(..) | Command::Hire => Sfx::Recruit,
+        Command::Explain(_) => Sfx::Error,
+        _ => Sfx::Click,
+    };
     let result = match command {
         Command::Build(building) => session.build(town, &building).map(|()| None),
         Command::Recruit(unit, count) => session.recruit(town, &unit, count).map(|()| {
@@ -141,6 +149,7 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
         Command::LeaveAllButOne(hero) => transfer::leave_all_but_one(session, hero).map(|()| None),
         Command::Explain(why) => Ok(Some(why.to_string())),
     };
+    cue(if result.is_ok() { sound } else { Sfx::Error });
     *app.notice = match result {
         Ok(message) => message,
         Err(e) => Some(error_text(&session.content, &e)),

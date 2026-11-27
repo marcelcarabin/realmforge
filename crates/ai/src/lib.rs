@@ -42,13 +42,16 @@ pub fn play_turn(session: &mut GameSession) -> AiStatus {
         .filter(|h| h.owner == player)
         .map(|h| h.id)
         .collect();
-    heroes.sort();
+    // The army's carrier moves first, so it gets the first pick of the prizes.
+    let main = targets::main_hero(session, player);
+    heroes.sort_by_key(|&h| (Some(h) != main, h));
     for hero in heroes {
         if !heroes::play_hero(session, hero) {
             return AiStatus::NeedsHumanBattle;
         }
     }
     towns::manage_all(session);
+    heroes::clear_gates(session);
     // Ending a turn is only refused while a battle is pending, and none is here.
     match session.end_turn() {
         Ok(_) => AiStatus::TurnEnded,

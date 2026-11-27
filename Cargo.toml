@@ -14,3 +14,9 @@ ron = "0.8"
 rand = { version = "0.8", features = ["small_rng"] }
 rand_chacha = "0.3"
 realm-core = { path = "crates/core" }
+
+# Decode music fast in dev builds too (first play of a track decodes on the main thread).
+[profile.dev.package.lewton]
+opt-level = 3
+[profile.dev.package.ogg]
+opt-level = 3
