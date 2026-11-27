@@ -1,8 +1,9 @@
-//! Immediate-mode buttons, panels, text and sprites, dressed by the sprite atlas and
-//! [`crate::style`].
+//! Immediate-mode buttons, panels and text, dressed by [`crate::style`]. Pictures are drawn
+//! through [`super::paint`].
 
-use crate::sprites::{ButtonState, SpriteRef, Sprites};
-use crate::style::{self, CREAM, GOLD, INK};
+use crate::art::Art;
+use crate::sprites::Sprites;
+use crate::style::{self, Look, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 
 /// Layouts are authored for this size and scaled to the window.
@@ -10,6 +11,7 @@ pub const DESIGN_W: f32 = 1440.0;
 pub const DESIGN_H: f32 = 900.0;
 
 /// Text sizes in design units (Alegreya Sans for text, its small caps for headings).
+pub const TINY: f32 = 16.0;
 pub const SMALL: f32 = 19.0;
 pub const BODY: f32 = 23.0;
 pub const HEADING: f32 = 30.0;
@@ -28,12 +30,14 @@ pub fn snap(r: Rect) -> Rect {
 enum Face {
     Body,
     Title,
-    Display,
 }
 
 /// This frame's input, the layout scale and the art.
 pub struct Ui<'a> {
-    pub art: &'a Sprites,
+    /// The painted art.
+    pub art: &'a Art,
+    /// The old sprite atlas: fonts, and stand-ins for paintings that are missing.
+    pub old: &'a Sprites,
     pub mouse: Vec2,
     /// An unclaimed left press. The first widget under it consumes it.
     pub click: bool,
@@ -45,7 +49,7 @@ pub struct Ui<'a> {
 }
 
 impl<'a> Ui<'a> {
-    pub fn gather(art: &'a Sprites) -> Self {
+    pub fn gather(art: &'a Art, old: &'a Sprites) -> Self {
         // Drain every frame so that map keys never pile up in a later text field.
         let mut typed: Vec<char> = std::iter::from_fn(get_char_pressed)
             .filter(|c| !c.is_control())
@@ -55,6 +59,7 @@ impl<'a> Ui<'a> {
         }
         Self {
             art,
+            old,
             mouse: mouse_position().into(),
             click: is_mouse_button_pressed(MouseButton::Left),
             down: is_mouse_button_down(MouseButton::Left),
@@ -68,9 +73,20 @@ impl<'a> Ui<'a> {
         length * self.scale
     }
 
-    /// The whole-number sprite scale nearest to `design` screen pixels per art pixel.
-    pub fn art_scale(&self, design: f32) -> f32 {
+    /// `design` units as a whole number of screen pixels, at least one: for fine lines.
+    pub fn line(&self, design: f32) -> f32 {
         (design * self.scale).round().max(1.0)
+    }
+
+    /// The window's size in design units: at least the design frame, larger along one axis
+    /// when the window has another shape.
+    pub fn window(&self) -> Vec2 {
+        vec2(screen_width(), screen_height()) / self.scale
+    }
+
+    /// A rectangle given in design units from the window's top-left corner.
+    pub fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        snap(Rect::new(self.s(x), self.s(y), self.s(w), self.s(h)))
     }
 
     /// A rectangle in the design frame, which is centred in the window.
@@ -93,47 +109,16 @@ impl<'a> Ui<'a> {
         hit
     }
 
-    // --- Sprites ---------------------------------------------------------------------------
-
-    /// A sprite with its top-left corner at `at`, snapped to whole pixels.
-    pub fn sprite(&self, sprite: &SpriteRef<'_>, at: Vec2, scale: f32, time: f32, tint: Color) {
-        self.art.draw_sprite(sprite, at.x.round(), at.y.round(), scale, time, tint);
-    }
-
-    /// A sprite centred on `centre`, at `scale` design pixels per art pixel.
-    pub fn icon(&self, sprite: &SpriteRef<'_>, centre: Vec2, scale: f32, time: f32) {
-        let scale = self.art_scale(scale);
-        self.sprite(sprite, centre - sprite.size * scale / 2.0, scale, time, WHITE);
-    }
-
-    /// A sprite standing with the middle of its foot at `foot`, over its own flat shadow.
-    pub fn standing(&self, sprite: &SpriteRef<'_>, foot: Vec2, scale: f32, time: f32) {
-        let scale = self.art_scale(scale);
-        let size = sprite.size * scale;
-        self.shadow(foot - vec2(0.0, scale), size.x * 0.42);
-        self.sprite(sprite, foot - vec2(size.x / 2.0, size.y), scale, time, WHITE);
-    }
-
-    /// A soft oval on the ground.
-    pub fn shadow(&self, centre: Vec2, radius: f32) {
-        style::ground_shadow(centre.round(), radius);
-    }
-
     // --- Surfaces --------------------------------------------------------------------------
 
-    /// A wooden panel.
+    /// A framed walnut panel.
     pub fn panel(&self, r: Rect) {
-        let r = snap(r);
-        self.art.draw_panel(r);
-        let edge = 6.0;
-        if r.w > 2.0 * edge && r.h > 2.0 * edge {
-            draw_rectangle(r.x + edge, r.y + edge, r.w - 2.0 * edge, r.h - 2.0 * edge, style::PANEL_SHADE);
-        }
+        style::wood_panel(snap(r), self.scale);
     }
 
     /// A box recessed into a panel.
     pub fn row(&self, r: Rect) {
-        style::well(snap(r), self.art_scale(2.0));
+        style::well(snap(r), self.line(2.0));
     }
 
     // --- Buttons ---------------------------------------------------------------------------
@@ -141,37 +126,33 @@ impl<'a> Ui<'a> {
     /// A button's face without a label; returns the colour its label should have and how
     /// far the label sinks.
     fn face(&self, r: Rect, lit: bool, selected: bool) -> (Color, f32) {
-        let r = snap(r);
         let hover = lit && self.hovered(r);
         let held = hover && self.down;
-        let state = match (held, hover) {
-            (true, _) => ButtonState::Pressed,
-            (false, true) => ButtonState::Hover,
-            _ => ButtonState::Normal,
-        };
-        self.art.draw_button(r, state);
+        let look = style::button_look(lit, hover, held, selected);
+        style::plaque(snap(r), look, self.scale);
         let sink = if held { self.s(2.0).round() } else { 0.0 };
-        if !lit {
-            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.20, 0.12, 0.09, 0.66));
-            return (Color::new(0.80, 0.72, 0.60, 0.75), sink);
-        }
-        if selected {
-            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.99, 0.72, 0.18, 0.42));
-            style::gold_edge(r, self.art_scale(2.0));
-        } else if hover {
-            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(1.0, 0.80, 0.30, 0.20));
-        }
-        (INK, sink)
+        let ink = match look {
+            Look::Dull => Color { a: 0.55, ..TAN },
+            Look::Hover | Look::Chosen => Color::new(1.0, 0.97, 0.86, 1.0),
+            _ => CREAM,
+        };
+        (ink, sink)
     }
 
     fn draw_button(&self, r: Rect, label: &str, lit: bool, selected: bool, size: f32) {
         let (ink, sink) = self.face(r, lit, selected);
         let face = Rect::new(r.x + self.s(6.0), r.y + sink - self.s(1.0), r.w - self.s(12.0), r.h);
-        self.centered(label, face, size, ink, false);
+        self.centered(label, face, size, ink, true);
     }
 
     fn label_size(&self, r: Rect) -> f32 {
-        if r.h < self.s(34.0) { SMALL } else { BODY }
+        if r.h < self.s(30.0) {
+            TINY
+        } else if r.h < self.s(42.0) {
+            SMALL
+        } else {
+            BODY
+        }
     }
 
     /// A button that only responds while `enabled`.
@@ -193,14 +174,15 @@ impl<'a> Ui<'a> {
         self.take_click(r)
     }
 
-    /// A list entry: a button carrying a sprite and a left-aligned name.
-    pub fn entry(&mut self, r: Rect, sprite: &SpriteRef<'_>, label: &str, selected: bool) -> bool {
+    /// A list entry: a button carrying a picture and a left-aligned name. `picture` draws into
+    /// the square it is given.
+    pub fn entry(&mut self, r: Rect, label: &str, selected: bool, picture: impl FnOnce(&Ui, Rect)) -> bool {
         let (ink, sink) = self.face(r, true, selected);
-        let icon = self.art_scale(2.0);
-        let at = vec2(r.x + self.s(4.0), r.y + (r.h - sprite.size.y * icon) / 2.0 + sink);
-        self.sprite(sprite, at, icon, 0.0, WHITE);
-        let x = at.x + sprite.size.x * icon + self.s(4.0);
-        self.text_fit(label, x, r.y + r.h / 2.0 + self.s(5.0) + sink, SMALL, ink, r.x + r.w - x - self.s(5.0));
+        let side = r.h - self.s(8.0);
+        let square = Rect::new(r.x + self.s(5.0), r.y + self.s(4.0) + sink, side, side);
+        picture(self, square);
+        let x = square.right() + self.s(7.0);
+        self.text_fit(label, x, r.y + r.h / 2.0 + self.s(6.0) + sink, SMALL, ink, r.right() - x - self.s(6.0));
         self.take_click(r)
     }
 
@@ -208,9 +190,8 @@ impl<'a> Ui<'a> {
 
     fn font(&self, face: Face) -> Option<&Font> {
         match face {
-            Face::Body => self.art.body_font(),
-            Face::Title => self.art.title_font(),
-            Face::Display => self.art.display_font(),
+            Face::Body => self.old.body_font(),
+            Face::Title => self.old.title_font(),
         }
     }
 
@@ -228,7 +209,7 @@ impl<'a> Ui<'a> {
         draw_text_ex(text, x.round(), y.round(), params());
     }
 
-    /// Light text gets a hard drop shadow; dark text is left clean.
+    /// Light text gets a drop shadow; dark text is left clean.
     fn shadowed(&self, face: Face, text: &str, x: f32, y: f32, size: f32, color: Color) {
         if color.r + color.g + color.b > 1.4 {
             let drop = self.s((size / 20.0).round().max(1.0));
@@ -270,6 +251,17 @@ impl<'a> Ui<'a> {
         self.text(text, right - self.width_of(text, size), y, size, color);
     }
 
+    pub fn title_width(&self, text: &str, size: f32) -> f32 {
+        self.measure(Face::Title, text, size)
+    }
+
+    /// Heading-face text centred in `r`, in any colour.
+    pub fn title_centered(&self, text: &str, r: Rect, size: f32, color: Color) {
+        let text = self.shortened(Face::Title, text, size, r.w);
+        let x = r.x + (r.w - self.measure(Face::Title, &text, size)) / 2.0;
+        self.shadowed(Face::Title, &text, x, r.y + r.h / 2.0 + self.s(size) * 0.32, size, color);
+    }
+
     fn centered(&self, text: &str, r: Rect, size: f32, color: Color, shadow: bool) {
         let text = self.shortened(Face::Body, text, size, r.w);
         let x = r.x + (r.w - self.width_of(&text, size)) / 2.0;
@@ -291,17 +283,54 @@ impl<'a> Ui<'a> {
         self.shadowed(Face::Title, &text, x, y, size, GOLD);
     }
 
-    /// Large centred lettering in the title face over a thick shadow.
+    /// Large centred lettering in the title face over a dark outline.
     pub fn display(&self, text: &str, r: Rect, size: f32, color: Color) {
-        let text = self.shortened(Face::Display, text, size, r.w);
-        let x = r.x + (r.w - self.measure(Face::Display, &text, size)) / 2.0;
+        let text = self.shortened(Face::Title, text, size, r.w);
+        let x = r.x + (r.w - self.measure(Face::Title, &text, size)) / 2.0;
         let y = r.y + r.h / 2.0 + self.s(size) * 0.28;
-        let drop = self.s((size / 21.0).max(1.5)).round();
-        let outline = Color::new(0.08, 0.04, 0.05, 1.0);
-        for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (1.0, 1.0), (0.0, 2.0)] {
-            self.put(Face::Display, &text, x + dx * drop, y + dy * drop, size, outline);
+        let drop = self.s((size / 36.0).max(1.2));
+        let outline = Color::new(0.08, 0.04, 0.03, 1.0);
+        for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.8, 0.8), (-0.8, 0.8), (0.0, 1.8)] {
+            self.put(Face::Title, &text, x + dx * drop, y + dy * drop, size, outline);
         }
-        self.put(Face::Display, &text, x, y, size, color);
+        self.put(Face::Title, &text, x, y, size, color);
+    }
+
+    /// Gilt lettering for the game's name and other great occasions: widely spaced capitals
+    /// of the heading face, lit from above, on a deep outline over a soft shadow.
+    pub fn logo(&self, text: &str, r: Rect, size: f32) {
+        let tracking = self.s(size * 0.035);
+        let extra = tracking * text.chars().count().saturating_sub(1) as f32;
+        let x = r.x + (r.w - self.measure(Face::Title, text, size) - extra) / 2.0;
+        let y = r.y + r.h / 2.0 + self.s(size) * 0.28;
+        let step = self.s(size / 56.0).max(1.0);
+        let rgb = |r, g, b| Color::from_rgba(r, g, b, 255);
+        for (reach, alpha) in [(4.2, 0.07), (3.0, 0.10), (2.0, 0.16)] {
+            self.ringed(text, vec2(x, y + step * 2.4), size, tracking, step * reach, Color::new(0.0, 0.0, 0.0, alpha));
+        }
+        self.ringed(text, vec2(x, y + step * 0.6), size, tracking, step * 1.9, rgb(36, 15, 6));
+        self.ringed(text, vec2(x, y + step * 0.4), size, tracking, step * 0.9, rgb(122, 76, 24));
+        // The bevel: a lit upper edge and a shaded lower one around the gold.
+        self.spaced(text, vec2(x, y + step * 0.9), size, tracking, rgb(176, 112, 34));
+        self.spaced(text, vec2(x, y - step * 0.7), size, tracking, rgb(255, 247, 208));
+        self.spaced(text, vec2(x, y), size, tracking, rgb(244, 196, 90));
+    }
+
+    fn spaced(&self, text: &str, at: Vec2, size: f32, tracking: f32, color: Color) {
+        let mut x = at.x;
+        let mut buffer = [0u8; 4];
+        for letter in text.chars() {
+            let letter: &str = letter.encode_utf8(&mut buffer);
+            self.put(Face::Title, letter, x, at.y, size, color);
+            x += self.measure(Face::Title, letter, size) + tracking;
+        }
+    }
+
+    fn ringed(&self, text: &str, at: Vec2, size: f32, tracking: f32, reach: f32, color: Color) {
+        for i in 0..16 {
+            let angle = i as f32 / 16.0 * std::f32::consts::TAU;
+            self.spaced(text, at + vec2(angle.cos(), angle.sin()) * reach, size, tracking, color);
+        }
     }
 
     /// A small label beside the pointer, kept inside `bounds`.
@@ -313,8 +342,9 @@ impl<'a> Ui<'a> {
         let x = (self.mouse.x + self.s(16.0)).min(bounds.right() - w).max(bounds.x);
         let y = (self.mouse.y + self.s(18.0)).min(bounds.bottom() - h).max(bounds.y);
         let r = snap(Rect::new(x, y, w, h));
-        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.10, 0.06, 0.06, 0.95));
-        style::gold_edge(r, self.art_scale(1.0));
+        style::drop_shadow(r, self.s(6.0), self.s(8.0), 0.45);
+        style::round_rect(r, self.s(6.0), Color::new(0.14, 0.09, 0.06, 0.97), Color::new(0.07, 0.045, 0.035, 0.97));
+        style::round_ring(r, self.s(6.0), self.line(1.6), style::BRASS, style::BRASS_DARK);
         for (i, line) in lines.iter().enumerate() {
             let color = if i == 0 { CREAM } else { style::TAN };
             self.text(line, r.x + self.s(12.0), r.y + self.s(22.0 + 20.0 * i as f32), SMALL, color);

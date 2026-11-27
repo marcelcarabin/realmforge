@@ -1,173 +1,111 @@
-//! The scenery behind the menus: a little country composed from the map's own tiles.
+//! Full-screen scenery: the painted backdrops, and a code-painted country of ridges under an
+//! evening sky wherever a backdrop is missing.
 
-use super::map_draw;
-use super::terrain::{self, noise};
+use super::terrain::value_noise;
 use super::widgets::Ui;
+use crate::art::draw_cover;
+use crate::style::{self, mix};
 use macroquad::prelude::*;
-use realm_adventure::{Map, MapObject, Terrain};
-use realm_core::{FactionId, HeroDefId, PlayerId, ResourceKind, Tile, UnitId};
 
-/// The country, in tiles. The design frame shows 22.5 by 14 of them.
-const WIDTH: i32 = 26;
-const HEIGHT: i32 = 16;
-
-/// The row the river's left bank is on, per column, from the top down.
-fn river(y: i32) -> i32 {
-    [19, 19, 19, 18, 18, 18, 19, 19, 20, 20, 20, 19, 19, 18, 18, 18]
-        [y.clamp(0, HEIGHT - 1) as usize]
+/// The colours of a code-painted country.
+#[derive(Clone, Copy)]
+pub struct Palette {
+    sky_top: Color,
+    sky_low: Color,
+    sun: Color,
+    far: Color,
+    near: Color,
+    ground: Color,
 }
 
-/// The row the road runs along, per column.
-fn road_row(x: i32) -> i32 {
-    match x {
-        ..=5 => 11,
-        6..=9 => 12,
-        10..=15 => 13,
-        16..=19 => 12,
-        _ => 11,
+const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0)
+}
+
+/// The colours that suit a backdrop key: `menu` or `town.<faction>`.
+pub fn palette(key: &str) -> Palette {
+    match key {
+        "town.emberkin" => Palette {
+            sky_top: rgb(38, 20, 34),
+            sky_low: rgb(196, 88, 42),
+            sun: rgb(255, 168, 72),
+            far: rgb(112, 52, 50),
+            near: rgb(40, 24, 26),
+            ground: rgb(74, 52, 46),
+        },
+        "town.tidewardens" => Palette {
+            sky_top: rgb(60, 118, 178),
+            sky_low: rgb(190, 222, 226),
+            sun: rgb(255, 244, 208),
+            far: rgb(112, 156, 176),
+            near: rgb(40, 96, 112),
+            ground: rgb(176, 158, 112),
+        },
+        "town.thornfolk" => Palette {
+            sky_top: rgb(46, 84, 78),
+            sky_low: rgb(208, 214, 146),
+            sun: rgb(255, 238, 168),
+            far: rgb(82, 118, 80),
+            near: rgb(28, 58, 38),
+            ground: rgb(78, 104, 50),
+        },
+        _ => Palette {
+            sky_top: rgb(28, 34, 66),
+            sky_low: rgb(226, 138, 88),
+            sun: rgb(255, 214, 138),
+            far: rgb(112, 86, 112),
+            near: rgb(34, 34, 46),
+            ground: rgb(48, 58, 44),
+        },
     }
 }
 
-fn country() -> Map {
-    let mut map = Map::filled(WIDTH as u32, HEIGHT as u32, Terrain::Grass);
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            let tile = Tile::new(x, y);
-            let dice = noise(tile, 71) % 100;
-            let bank = river(y);
-            // Woods gather in the corners and along the top.
-            let woods = (x < 5 && y > 1) || (x > 21 && y > 2) || (y > 13 && !(8..18).contains(&x));
-            let kind = if x == bank || x == bank + 1 {
-                Terrain::Water
-            } else if y == 0 || (y == 1 && dice < 60) || (y == 2 && dice < 15) {
-                Terrain::Mountain
-            } else if y <= 3 && dice < 45 {
-                Terrain::Hills
-            } else if x == bank - 1 || x == bank + 2 {
-                Terrain::Sand
-            } else if (woods && dice < 80) || dice < 7 {
-                Terrain::Forest
-            } else if dice > 96 {
-                Terrain::Hills
-            } else {
-                Terrain::Grass
-            };
-            map.set_terrain(tile, kind);
-        }
-    }
-    for x in 0..WIDTH {
-        let row = road_row(x);
-        map.set_road(Tile::new(x, row), true);
-        let before = road_row(x - 1);
-        for y in before.min(row)..=before.max(row) {
-            map.set_road(Tile::new(x, y), true);
-        }
-    }
-    map
-}
-
-/// Towns, mines and wanderers: where each stands.
-fn sights() -> Vec<(Tile, Sight)> {
-    let object = |o| Sight::Object(o);
-    let guard = |unit: &str, count| object(MapObject::Guard { unit: UnitId::new(unit), count });
-    let mut sights = vec![
-        (Tile::new(3, 4), Sight::Town("thornfolk", 0)),
-        (Tile::new(22, 5), Sight::Town("tidewardens", 1)),
-        (Tile::new(4, 9), Sight::Town("emberkin", 2)),
-        (Tile::new(7, 12), Sight::Hero("kestra_vael", 0)),
-        (Tile::new(21, 11), Sight::Hero("maren_tidewell", 1)),
-        (Tile::new(2, 7), object(MapObject::Mine { kind: ResourceKind::Gold, owner: None })),
-        (Tile::new(23, 9), object(MapObject::Mine { kind: ResourceKind::Aether, owner: None })),
-        (Tile::new(6, 7), object(MapObject::Chest { gold: 0 })),
-        (Tile::new(23, 7), object(MapObject::Portal { to: Tile::new(0, 0) })),
-        (Tile::new(6, 3), object(MapObject::Pile { kind: ResourceKind::Gold, amount: 0 })),
-        (Tile::new(2, 13), guard("thornfolk.elder_treant", 0)),
-        (Tile::new(23, 13), guard("emberkin.magma_sovereign", 0)),
-        (Tile::new(16, 4), guard("tidewardens.gull_skirmisher", 0)),
-    ];
-    sights.sort_by_key(|(t, _)| t.y);
-    sights
-}
-
-enum Sight {
-    Town(&'static str, u8),
-    Hero(&'static str, u8),
-    Object(MapObject),
-}
-
-/// Fills the window with the country; `dim` (0..1) darkens it behind busy screens.
-pub fn draw(ui: &Ui, dim: f32) {
-    let scale = ui.art_scale(4.0);
-    let px = 16.0 * scale;
-    let origin = ((vec2(screen_width(), screen_height()) - vec2(WIDTH as f32, HEIGHT as f32) * px) / 2.0).round();
-    let rect = |t: Tile| Rect::new(origin.x + t.x as f32 * px, origin.y + t.y as f32 * px, px, px);
-    let time = get_time() as f32;
-    let map = country();
-    let sights = sights();
-    let tiles = || (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| Tile::new(x, y)));
-    let country: Vec<_> = tiles().map(|t| (t, rect(t))).collect();
-    terrain::ground(ui, &map, &country, time);
-    for tile in tiles() {
-        terrain::road(ui, &map, tile, rect(tile));
-    }
-    for tile in tiles().filter(|t| !sights.iter().any(|(s, _)| s == t)) {
-        terrain::overlay(ui, &map, tile, rect(tile), true);
-    }
-    let mut outlines = map_draw::Outlines::default();
-    for (tile, sight) in &sights {
-        let r = rect(*tile);
-        match sight {
-            Sight::Town(faction, owner) => {
-                map_draw::town(ui, r, &FactionId::new(*faction), Some(PlayerId(*owner)), time);
-            }
-            Sight::Hero(def, owner) => {
-                let def = HeroDefId::new(*def);
-                let token = map_draw::HeroToken { def: &def, owner: PlayerId(*owner), selected: false, phase: f32::from(*owner) * 2.0 };
-                map_draw::hero(ui, r, token, &mut outlines, time);
-            }
-            // Wild creatures stand here without their counts.
-            Sight::Object(MapObject::Guard { unit, .. }) => {
-                let foot = vec2(r.center().x, r.bottom());
-                ui.standing(&ui.art.unit(unit), foot, 4.0, time + tile.x as f32 * 0.3);
-            }
-            Sight::Object(object) => map_draw::object(ui, *tile, r, object, time),
-        }
-    }
-    shade(dim);
-}
-
-/// An evening wash, deeper towards the edges of the window.
-fn shade(dim: f32) {
-    let (w, h) = (screen_width(), screen_height());
-    draw_rectangle(0.0, 0.0, w, h, Color::new(0.07, 0.04, 0.12, dim));
-    const STEPS: usize = 14;
-    let step = (h * 0.018).round();
+/// A ridge line across `r`: its crest wanders around `base` (a share of the height).
+fn ridge(r: Rect, base: f32, swing: f32, roughness: f32, salt: u32, top: Color, bottom: Color) {
+    const STEPS: usize = 96;
+    let crest = |i: usize| {
+        let x = i as f32 / STEPS as f32;
+        let broad = value_noise(vec2(x * roughness, 0.5), salt) - 0.5;
+        let fine = value_noise(vec2(x * roughness * 4.0, 1.5), salt + 1) - 0.5;
+        vec2(r.x + x * r.w, r.y + (base + (broad + fine * 0.28) * swing) * r.h)
+    };
     for i in 0..STEPS {
-        let inset = i as f32 * step;
-        let colour = Color::new(0.05, 0.02, 0.07, 0.085 * (1.0 - i as f32 / STEPS as f32));
-        for depth in [inset + step, inset * 0.5 + step] {
-            draw_rectangle(0.0, 0.0, w, depth, colour);
-            draw_rectangle(0.0, h - depth, w, depth, colour);
-        }
-        draw_rectangle(0.0, 0.0, inset + step, h, colour);
-        draw_rectangle(w - inset - step, 0.0, inset + step, h, colour);
+        let (a, b) = (crest(i), crest(i + 1));
+        style::quad([a, b, vec2(b.x, r.bottom()), vec2(a.x, r.bottom())], [top, top, bottom, bottom]);
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nothing_stands_in_the_river_and_the_road_is_unbroken() {
-        let map = country();
-        for (tile, _) in sights() {
-            assert_ne!(map.terrain(tile), Some(Terrain::Water), "{tile:?}");
-        }
-        for x in 1..WIDTH {
-            let (a, b) = (road_row(x - 1), road_row(x));
-            assert!((a - b).abs() <= 1);
-            assert!(map.has_road(Tile::new(x, a)) && map.has_road(Tile::new(x, b)));
-        }
+/// Sky, sun and three ridges over open ground, filling `r`.
+pub fn landscape(r: Rect, p: Palette) {
+    let horizon = r.y + r.h * 0.56;
+    style::gradient(Rect::new(r.x, r.y, r.w, horizon - r.y), p.sky_top, p.sky_low);
+    style::gradient(Rect::new(r.x, horizon, r.w, r.bottom() - horizon), p.sky_low, p.ground);
+    let sun = vec2(r.x + r.w * 0.68, r.y + r.h * 0.38);
+    for (radius, alpha) in [(0.42, 0.28), (0.20, 0.42), (0.075, 0.90)] {
+        style::soft_ellipse(sun, r.h * radius, r.h * radius, style::faded(p.sun, alpha));
     }
+    ridge(r, 0.46, 0.20, 5.0, 11, mix(p.far, p.sky_low, 0.35), mix(p.far, p.sky_low, 0.15));
+    ridge(r, 0.55, 0.16, 4.0, 23, p.far, mix(p.far, p.near, 0.45));
+    ridge(r, 0.64, 0.11, 3.0, 37, mix(p.near, p.ground, 0.25), p.ground);
+    style::gradient(
+        Rect::new(r.x, r.y + r.h * 0.70, r.w, r.h * 0.30),
+        style::faded(p.ground, 0.0),
+        mix(p.ground, style::OUTLINE, 0.45),
+    );
+}
+
+/// The painting `key` filling `r`, or the code-painted country in its colours.
+pub fn scene(ui: &Ui, key: &str, r: Rect) {
+    match ui.art.backdrop(key) {
+        Some(sprite) => draw_cover(sprite, r),
+        None => landscape(r, palette(key)),
+    }
+}
+
+/// Fills the window with the title painting; `dim` (0..1) darkens it behind busy screens.
+pub fn draw(ui: &Ui, dim: f32) {
+    let window = Rect::new(0.0, 0.0, screen_width(), screen_height());
+    scene(ui, "menu", window);
+    draw_rectangle(0.0, 0.0, window.w, window.h, Color::new(0.05, 0.03, 0.07, dim));
+    style::vignette(window, 0.72);
 }

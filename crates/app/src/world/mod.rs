@@ -11,6 +11,7 @@ mod format;
 mod map_draw;
 mod menu;
 mod minimap;
+mod paint;
 mod route;
 mod saves;
 mod terrain;
@@ -55,8 +56,10 @@ pub fn frame(app: &mut App) {
 
 fn draw_frame(app: &mut App, state: &mut State) {
     clear_background(BACKDROP);
-    let App { session, screen, notice, quit, sprites, art: _ } = app;
-    let mut ui = Ui::gather(sprites);
+    let App { session, screen, notice, quit, sprites, art } = app;
+    let material = |key| art.texture(key).map(|sprite| (**sprite).clone());
+    style::set_materials(material("wood"), material("parchment"));
+    let mut ui = Ui::gather(art, sprites);
     let mut game = Game { session, screen, notice, quit };
     let app = &mut game;
 
@@ -84,7 +87,7 @@ fn draw_frame(app: &mut App, state: &mut State) {
     if let Some((r, text)) = notice {
         if app.notice.as_deref() == Some(text.as_str()) {
             ui.panel(r);
-            style::gold_edge(r, ui.art_scale(2.0));
+            style::gold_edge(r, ui.line(2.0));
             ui.text_fit(&text, r.x + ui.s(20.0), r.y + ui.s(29.0), SMALL, CREAM, r.w - ui.s(66.0));
             ui.text("x", r.x + r.w - ui.s(30.0), r.y + ui.s(28.0), SMALL, GOLD);
         }

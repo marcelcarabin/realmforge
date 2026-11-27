@@ -36,7 +36,6 @@ pub struct App {
     /// All art and fonts, loaded once at start-up.
     pub sprites: Sprites,
     /// Painted art, read from disk as it is first drawn; `sprites` covers what is missing.
-    #[allow(dead_code)] // remove once a screen reads it
     pub art: Art,
 }
 

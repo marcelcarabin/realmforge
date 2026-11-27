@@ -1,224 +1,334 @@
-//! The tokens on the adventure map: towns, objects, guards, heroes and the planned path.
-//!
-//! Everything is placed relative to a tile rectangle whose side is a whole multiple of the
-//! sixteen art pixels in a tile.
+//! Everything that stands on the adventure map: scenery, towns, objects, guards, heroes and
+//! the planned path. Sizes are shares of a tile; whatever stands lower on screen is drawn
+//! over what stands behind it.
 
-use super::terrain::noise;
-use super::theme::player_color;
+use super::paint::{self, OldArt};
+use super::terrain::{noise, unit_noise, value_noise};
+use super::theme::{banner_pole, player_color};
 use super::widgets::Ui;
-use crate::sprites::SpriteRef;
-use crate::style::{self, BRASS, CREAM, GOLD, OUTLINE};
+use crate::art::{draw_anchored, Sprite};
+use crate::style::{self, CREAM, GOLD, OUTLINE};
 use macroquad::prelude::*;
-use realm_adventure::MapObject;
+use realm_adventure::{Map, MapObject, Terrain};
 use realm_core::{FactionId, HeroDefId, PlayerId, Tile};
-use std::collections::HashMap;
 
-/// Where the foot of a creature standing on tile `r` goes.
-fn foot(r: Rect, scale: f32) -> Vec2 {
-    vec2(r.x + r.w / 2.0, r.bottom() - scale)
+// --- Scenery ---------------------------------------------------------------------------------
+
+/// One tree, peak or boulder.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Prop {
+    /// The painted object, e.g. `tree.oak`.
+    pub key: &'static str,
+    /// Its foot, in tiles from the tile's top-left corner.
+    pub foot: Vec2,
+    /// The largest width and height, in tiles.
+    pub size: Vec2,
+    pub flip: bool,
 }
 
-/// Draws `sprite` standing on a point, at a whole art scale in screen pixels.
-fn stand(ui: &Ui, sprite: &SpriteRef<'_>, at: Vec2, scale: f32, time: f32, tint: Color) {
-    ui.sprite(sprite, at - vec2(8.0, 16.0) * scale, scale, time, tint);
+/// Leaves room in front of something standing on the tile above: scenery at the back of
+/// this tile is left out, and what stays is kept low.
+pub fn clear_view(props: Vec<Prop>) -> Vec<Prop> {
+    props
+        .into_iter()
+        .filter(|p| p.foot.y > 0.62)
+        .map(|p| Prop { size: p.size * 0.74, ..p })
+        .collect()
 }
 
-/// A flag on a pole planted at `base`, flying in the owner's colour.
-fn flag_pole(ui: &Ui, base: Vec2, owner: PlayerId, pole: f32, scale: f32, time: f32) {
-    let flag = ui.art.flag();
-    // The flag art's pole is its fourth column and reaches the bottom of its cell.
-    let at = base - vec2(3.5 * scale, 16.0 * scale + pole * scale);
-    if pole > 0.0 {
-        let top = base.y - pole * scale - scale;
-        draw_rectangle(at.x + 2.0 * scale, top, 3.0 * scale, pole * scale + scale, OUTLINE);
-        draw_rectangle(at.x + 3.0 * scale, top, scale, pole * scale, Color::from_rgba(117, 113, 97, 255));
+/// The trees, hill or peaks of `tile`. Roads stay clear.
+pub fn scenery(map: &Map, tile: Tile) -> Vec<Prop> {
+    let mut props = Vec::new();
+    let Some(kind) = map.terrain(tile) else { return props };
+    if map.has_road(tile) {
+        return props;
     }
-    ui.sprite(&flag, at, scale, time, player_color(Some(owner)));
+    let roll = |salt| unit_noise(tile, salt);
+    let snowy = (-1..=1).any(|dy| {
+        (-1..=1).any(|dx| map.terrain(Tile::new(tile.x + dx, tile.y + dy)) == Some(Terrain::Snow))
+    });
+    let mut add = |key, x: f32, y: f32, w: f32, h: f32, salt: u32| {
+        props.push(Prop { key, foot: vec2(x, y), size: vec2(w, h), flip: noise(tile, salt).is_multiple_of(2) });
+    };
+    // A single tree or rock somewhere on the tile.
+    let spot = |salt| (0.28 + 0.44 * roll(salt), 0.55 + 0.38 * roll(salt + 1));
+    match kind {
+        Terrain::Forest => {
+            // Each stretch of wood is mostly one kind of tree, with strays.
+            let stand = value_noise(vec2(tile.x as f32, tile.y as f32) * 0.27, 61);
+            for (i, (x, y)) in [(0.24, 0.34), (0.74, 0.46), (0.44, 0.66), (0.18, 0.90), (0.76, 0.96)].into_iter().enumerate() {
+                // Now and then a gap, so that the wood does not look planted.
+                if i == 2 && unit_noise(tile, 99) < 0.5 {
+                    continue;
+                }
+                let i = i as u32;
+                let stray = unit_noise(tile, 100 + i) < 0.18;
+                let key = if snowy {
+                    "tree.snowpine"
+                } else if (stand > 0.52) != stray {
+                    "tree.pine"
+                } else {
+                    "tree.oak"
+                };
+                let grown = 0.82 + 0.30 * unit_noise(tile, 110 + i);
+                let jitter = vec2((unit_noise(tile, 120 + i) - 0.5) * 0.36, (unit_noise(tile, 130 + i) - 0.5) * 0.22);
+                add(key, x + jitter.x, (y + jitter.y).min(1.05), 0.66 * grown, 0.84 * grown, 140 + i);
+            }
+        }
+        Terrain::Mountain => {
+            let key = if roll(150) < 0.5 { "mountain.1" } else { "mountain.2" };
+            let grown = 0.90 + 0.22 * roll(151);
+            add(key, 0.5 + (roll(152) - 0.5) * 0.24, 0.98 + (roll(153) - 0.5) * 0.14, 1.42 * grown, 1.30 * grown, 154);
+        }
+        Terrain::Hills => {
+            let (x, y) = spot(160);
+            if roll(162) < 0.50 {
+                add("hill.1", 0.5 + (x - 0.5) * 0.4, y, 1.06, 0.70, 163);
+            } else if roll(162) < 0.68 {
+                add("rock.1", x, y, 0.52, 0.40, 163);
+            }
+        }
+        Terrain::Snow if roll(170) < 0.34 => {
+            let (x, y) = spot(171);
+            add("tree.snowpine", x, y, 0.62, 0.84, 173);
+        }
+        Terrain::Swamp if roll(170) < 0.38 => {
+            let (x, y) = spot(171);
+            add("tree.dead", x, y, 0.68, 0.80, 173);
+        }
+        Terrain::Sand if roll(170) < 0.09 => {
+            let (x, y) = spot(171);
+            add("tree.palm", x, y, 0.70, 0.88, 173);
+        }
+        Terrain::Grass if roll(170) < 0.035 => {
+            let (x, y) = spot(171);
+            let key = if snowy { "tree.snowpine" } else { "tree.oak" };
+            add(key, x, y, 0.56, 0.70, 173);
+        }
+        _ => {}
+    }
+    props
 }
 
-/// A town: larger than its tile, so that it reads as a landmark.
+/// The painting of a piece of scenery on a tile at `r`, with its foot point and height.
+fn placed<'a>(ui: &Ui<'a>, r: Rect, prop: &Prop) -> Option<(&'a Sprite, Vec2, f32)> {
+    let sprite = ui.art.object(prop.key)?;
+    let max = prop.size * r.w;
+    Some((sprite, r.point() + prop.foot * r.w, paint::fitted_height(sprite.size(), max.x, max.y)))
+}
+
+/// The contact shadow of a piece of scenery.
+pub fn prop_shadow(ui: &Ui, r: Rect, prop: &Prop) {
+    if let Some((sprite, foot, height)) = placed(ui, r, prop) {
+        let wide = height * sprite.width() / sprite.height();
+        style::ground_shadow(foot - vec2(-0.04 * r.w, 0.04 * r.w), wide * 0.38);
+    }
+}
+
+/// Draws one piece of scenery on a tile at `r`.
+pub fn prop(ui: &Ui, r: Rect, prop: &Prop) {
+    if let Some((sprite, foot, height)) = placed(ui, r, prop) {
+        draw_anchored(sprite, foot, height, prop.flip);
+    }
+}
+
+/// Without painted scenery, the old sprite for the whole tile stands in.
+pub fn old_scenery(ui: &Ui, map: &Map, tile: Tile, r: Rect) {
+    let Some(kind) = map.terrain(tile) else { return };
+    if map.has_road(tile) {
+        return;
+    }
+    if let Some(sprite) = ui.old.terrain_overlay(kind, noise(tile, 5)) {
+        paint::old_sprite(ui, &sprite, r, WHITE);
+    }
+}
+
+// --- Tokens ----------------------------------------------------------------------------------
+
+/// A contact shadow and a picture standing on it. Sizes are in tiles of width `px`.
+fn token(ui: &Ui, key: &str, old: OldArt, foot: Vec2, size: Vec2, px: f32) {
+    let painted = ui.art.object(key);
+    let max = size * px;
+    let wide = painted.map_or(max.x * 0.8, |s| {
+        paint::fitted_height(s.size(), max.x, max.y) * s.width() / s.height()
+    });
+    style::ground_shadow(foot - vec2(-0.03 * px, 0.06 * px), wide * 0.48);
+    paint::standing(ui, painted, || old, foot, max, false);
+}
+
+/// A town: much larger than its tile, so that it reads as a landmark.
 pub fn town(ui: &Ui, r: Rect, faction: &FactionId, owner: Option<PlayerId>, time: f32) {
-    let scale = r.w / 16.0;
-    let big = scale + (scale / 2.0).ceil();
-    let base = vec2(r.x + r.w / 2.0, r.bottom());
-    ui.shadow(base - vec2(0.0, 2.0 * big), 8.0 * big);
+    let foot = vec2(r.center().x, r.bottom() + 0.10 * r.w);
     if let Some(owner) = owner {
-        flag_pole(ui, base + vec2(6.5 * big, -9.0 * big), owner, 0.0, scale, time);
+        // A ring of the owner's colour on the ground.
+        let colour = Color { a: 0.55, ..player_color(Some(owner)) };
+        style::soft_ellipse(foot - vec2(0.0, 0.30 * r.w), 1.20 * r.w, 0.52 * r.w, colour);
     }
-    stand(ui, &ui.art.town(faction), base, big, 0.0, WHITE);
+    token(ui, &format!("town.{faction}"), OldArt::Town(faction.clone()), foot, vec2(2.20, 2.00), r.w);
+    if let Some(owner) = owner {
+        let at = foot + vec2(0.88, -0.12) * r.w;
+        banner_pole(at, 1.05 * r.w, player_color(Some(owner)), time, 0.4);
+    }
 }
 
-/// A small dark plate with a number, hung on the lower right of a tile.
-fn count_plaque(ui: &Ui, r: Rect, count: u32) {
-    let scale = r.w / 16.0;
+/// A dark plate with a number, hung under a creature.
+fn count_plaque(ui: &Ui, centre: Vec2, count: u32, px: f32) {
     // The text grows with the zoom, within what stays legible.
-    let size = (5.5 * scale).clamp(14.0, 28.0) / ui.scale;
+    let size = (px * 0.19 / ui.scale).clamp(15.0, 24.0);
     let label = count.to_string();
-    let w = ui.width_of(&label, size) + 3.0 * scale;
-    let h = ui.s(size) * 0.78 + scale;
-    let plate = Rect::new((r.right() - w + scale).round(), (r.bottom() - h + scale).round(), w.round(), h.round());
-    let px = (scale / 2.0).floor().max(1.0);
-    draw_rectangle(plate.x - px, plate.y - px, plate.w + 2.0 * px, plate.h + 2.0 * px, OUTLINE);
-    draw_rectangle(plate.x, plate.y, plate.w, plate.h, BRASS);
-    draw_rectangle(plate.x + px, plate.y + px, plate.w - 2.0 * px, plate.h - 2.0 * px, Color::new(0.13, 0.07, 0.07, 1.0));
+    let h = ui.s(size + 3.0);
+    let w = (ui.width_of(&label, size) + ui.s(14.0)).max(h * 1.5);
+    let plate = Rect::new((centre.x - w / 2.0).round(), (centre.y - h / 2.0).round(), w.round(), h.round());
+    style::drop_shadow(plate, h * 0.35, ui.s(4.0), 0.45);
+    style::round_rect(plate, h * 0.35, Color::new(0.17, 0.09, 0.07, 0.96), Color::new(0.06, 0.035, 0.03, 0.96));
+    style::round_ring(plate, h * 0.35, ui.line(1.6), style::GOLD, style::BRASS_DARK);
     ui.text_centered(&label, plate, size, CREAM);
 }
 
-/// Any object other than a town.
+/// How many stand guard on the tile at `r`. Drawn after everything that stands, so that
+/// no tree hides it.
+pub fn guard_count(ui: &Ui, r: Rect, count: u32) {
+    count_plaque(ui, vec2(r.center().x + 0.26 * r.w, r.bottom() - 0.05 * r.w), count, r.w);
+}
+
+/// A passing four-pointed glint.
+fn glint(at: Vec2, size: f32, strength: f32) {
+    let colour = Color::new(1.0, 0.97, 0.82, strength);
+    style::soft_ellipse(at, size * 0.7, size * 0.7, Color { a: strength * 0.5, ..colour });
+    for (dx, dy) in [(1.0, 0.0), (0.0, 1.0)] {
+        let along = vec2(dx, dy) * size;
+        let across = vec2(dy, dx) * size * 0.10;
+        draw_triangle(at - along, at + across, at - across, colour);
+        draw_triangle(at + along, at + across, at - across, colour);
+    }
+}
+
+/// Any object other than a town, on the tile at `r`.
 pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
-    let scale = r.w / 16.0;
-    let small = (scale - 1.0).max(1.0);
-    let phase = (noise(tile, 7) % 1000) as f32 / 1000.0;
-    let ground = foot(r, scale);
-    let lay = |sprite: SpriteRef<'_>, radius: f32, time: f32| {
-        ui.shadow(ground - vec2(0.0, 2.0 * scale), radius * scale);
-        stand(ui, &sprite, ground, scale, time, WHITE);
-    };
+    let px = r.w;
+    let phase = unit_noise(tile, 7) * std::f32::consts::TAU;
+    let foot = vec2(r.center().x, r.bottom() - 0.08 * px);
     match object {
         // Towns need their faction: see [`town`].
         MapObject::Town(_) => {}
         MapObject::Mine { kind, owner } => {
-            lay(ui.art.mine(*kind), 8.0, 0.0);
+            let key = format!("mine.{}", paint::resource_key(*kind));
+            let low = foot + vec2(0.0, 0.08 * px);
+            token(ui, &key, OldArt::Mine(*kind), low, vec2(1.42, 1.28), px);
+            // What it yields, so that mines can be told apart at a glance.
+            paint::resource(ui, *kind, low + vec2(0.46, -0.14) * px, 0.36 * px);
             if let Some(owner) = owner {
-                flag_pole(ui, vec2(r.right() - 4.0 * scale, r.y + 12.0 * scale), *owner, 0.0, small, time);
+                banner_pole(low + vec2(-0.55, -0.08) * px, 0.78 * px, player_color(Some(*owner)), time, phase);
             }
         }
         MapObject::Pile { kind, .. } => {
-            lay(ui.art.pile(*kind), 6.0, 0.0);
-            // A passing glint, so that loose treasure catches the eye.
-            let spark = (time * 1.3 + phase * std::f32::consts::TAU).sin();
-            if spark > 0.93 {
-                let at = (r.point() + vec2(11.0, 4.0) * scale).round();
-                draw_rectangle(at.x - scale, at.y, 3.0 * scale, scale, WHITE);
-                draw_rectangle(at.x, at.y - scale, scale, 3.0 * scale, WHITE);
+            let key = format!("pile.{}", paint::resource_key(*kind));
+            token(ui, &key, OldArt::Resource(*kind), foot, vec2(0.68, 0.62), px);
+            let spark = (time * 1.3 + phase).sin();
+            if spark > 0.9 {
+                glint(foot + vec2(0.14, -0.40) * px, 0.14 * px, (spark - 0.9) * 10.0);
             }
         }
-        MapObject::Chest { .. } => lay(ui.art.chest(), 6.0, 0.0),
+        MapObject::Chest { .. } => token(ui, "chest", OldArt::Chest, foot, vec2(0.72, 0.68), px),
         MapObject::Shrine { .. } => {
-            lay(ui.art.shrine(), 6.0, time + phase);
-            if noise(tile, 8).is_multiple_of(3) {
-                let at = vec2(r.right() - 2.0 * scale, r.bottom());
-                stand(ui, &ui.art.shrine_guardian(), at, small, time + phase, WHITE);
-            }
-        }
-        MapObject::Guard { unit, count } => {
-            ui.shadow(ground - vec2(0.0, scale), 6.0 * scale);
-            stand(ui, &ui.art.unit(unit), ground - vec2(scale, 0.0), scale, time + phase, WHITE);
-            count_plaque(ui, r, *count);
+            let pulse = 0.5 + 0.5 * (time * 1.8 + phase).sin();
+            let glow = Color::new(0.45, 0.85, 1.0, 0.18 + 0.14 * pulse);
+            style::soft_ellipse(foot - vec2(0.0, 0.2 * px), 0.65 * px, 0.34 * px, glow);
+            token(ui, "shrine", OldArt::Shrine, foot, vec2(0.96, 1.02), px);
         }
         MapObject::Portal { .. } => {
-            let pulse = 0.5 + 0.5 * (time * 2.4 + phase * 6.0).sin();
-            let centre = r.center();
-            draw_circle(centre.x, centre.y, (6.0 + 2.0 * pulse) * scale, Color::new(0.55, 0.35, 1.0, 0.22));
-            lay(ui.art.portal(), 6.0, time + phase);
+            let pulse = 0.5 + 0.5 * (time * 2.4 + phase).sin();
+            let glow = Color::new(0.62, 0.40, 1.0, 0.28 + 0.22 * pulse);
+            style::soft_ellipse(foot - vec2(0.0, 0.22 * px), 0.80 * px, 0.46 * px, glow);
+            token(ui, "portal", OldArt::Portal, foot, vec2(1.18, 1.05), px);
         }
-    }
-}
-
-/// Gold one-pixel outlines of hero sprites, made on first use from the sprite's own pixels.
-#[derive(Default)]
-pub struct Outlines(HashMap<String, [Texture2D; 2]>);
-
-/// An 18x18 picture holding only the pixels just outside the shape in `frame` of `sheet`.
-fn outline_of(sheet: &Image, frame: Rect) -> Image {
-    let solid = |x: i32, y: i32| {
-        (0..16).contains(&x)
-            && (0..16).contains(&y)
-            && sheet.get_pixel(frame.x as u32 + x as u32, frame.y as u32 + y as u32).a > 0.5
-    };
-    let mut out = Image::gen_image_color(18, 18, BLANK);
-    for y in -1..17 {
-        for x in -1..17 {
-            let beside = [(0, 1), (1, 0), (0, -1), (-1, 0)].iter().any(|(dx, dy)| solid(x + dx, y + dy));
-            if !solid(x, y) && beside {
-                out.set_pixel((x + 1) as u32, (y + 1) as u32, WHITE);
-            }
+        MapObject::Guard { unit, .. } => {
+            let breathe = 1.0 + 0.012 * (time * 2.2 + phase).sin();
+            style::soft_ellipse(foot - vec2(0.0, 0.05 * px), 0.52 * px, 0.20 * px, Color::new(0.75, 0.08, 0.02, 0.45));
+            style::ground_shadow(foot - vec2(0.0, 0.05 * px), 0.36 * px);
+            // Facing left, towards whoever comes down the road.
+            paint::unit_standing(ui, unit, foot, vec2(1.18, 1.16 * breathe) * px, true);
         }
-    }
-    out
-}
-
-impl Outlines {
-    fn get(&mut self, def: &HeroDefId, sprite: &SpriteRef<'_>) -> &[Texture2D; 2] {
-        self.0.entry(def.to_string()).or_insert_with(|| {
-            let sheet = sprite.texture.get_texture_data();
-            sprite.frames.map(|frame| {
-                let texture = Texture2D::from_image(&outline_of(&sheet, frame));
-                texture.set_filter(FilterMode::Nearest);
-                texture
-            })
-        })
     }
 }
 
 /// A hero on the map.
 pub struct HeroToken<'a> {
     pub def: &'a HeroDefId,
+    pub faction: Option<FactionId>,
     pub owner: PlayerId,
     pub selected: bool,
     /// Keeps neighbouring heroes out of step.
     pub phase: f32,
 }
 
-/// A hero standing in `r`, their owner's flag behind them; the chosen one glows gold.
-pub fn hero(ui: &Ui, r: Rect, token: HeroToken<'_>, outlines: &mut Outlines, time: f32) {
-    let scale = (r.w / 16.0).round().max(1.0);
-    let ground = foot(r, scale);
+/// A mounted hero standing in `r` under their owner's banner; the chosen one glows gold.
+pub fn hero(ui: &Ui, r: Rect, token: HeroToken<'_>, time: f32) {
+    let px = r.w;
+    let foot = vec2(r.center().x, r.bottom() - 0.08 * px);
     let colour = player_color(Some(token.owner));
+    let ground = foot - vec2(0.0, 0.06 * px);
+    style::soft_ellipse(ground, 0.62 * px, 0.27 * px, Color { a: 0.75, ..colour });
     if token.selected {
-        let breath = 1.0 + 0.07 * (time * 3.2).sin();
-        for (radius, alpha) in [(12.5, 0.14), (10.5, 0.20), (8.5, 0.30)] {
-            let radius = radius * scale * breath;
-            draw_ellipse(ground.x, ground.y - 2.0 * scale, radius, radius * 0.5, 0.0, Color { a: alpha, ..GOLD });
-        }
+        let breath = 1.0 + 0.06 * (time * 3.2).sin();
+        style::soft_ellipse(ground, 0.86 * px * breath, 0.40 * px * breath, Color { a: 0.70, ..GOLD });
+        ground_ring(ground, vec2(0.58, 0.25) * px * breath, ui.line(2.6), GOLD);
     }
-    ui.shadow(ground - vec2(0.0, scale), 7.0 * scale);
-    draw_ellipse(ground.x, ground.y - scale, 6.0 * scale, 2.4 * scale, 0.0, Color { a: 0.75, ..colour });
-    flag_pole(ui, ground + vec2(-8.0 * scale, -scale), token.owner, 9.0, scale, time + token.phase);
+    style::ground_shadow(ground, 0.40 * px);
+    banner_pole(foot + vec2(-0.40, -0.10) * px, 1.34 * px, colour, time, token.phase);
+    let painted = token.faction.as_ref().and_then(|f| ui.art.object(&format!("hero.{f}")));
+    paint::standing(ui, painted, || OldArt::Hero(token.def.clone()), foot, vec2(1.30, 1.36) * px, false);
+}
 
-    // The idle bob lifts by exactly one art pixel.
-    let lift = if style::bob(time, token.phase) > 0.35 { scale } else { 0.0 };
-    let sprite = ui.art.hero(token.def);
-    let at = (ground - vec2(8.0 * scale - scale, 16.0 * scale + lift)).round();
-    ui.sprite(&sprite, at, scale, time + token.phase, WHITE);
-    if token.selected {
-        let frame = ((time + token.phase).max(0.0) / 0.5) as usize % 2;
-        let outline = &outlines.get(token.def, &sprite)[frame];
-        let params = DrawTextureParams { dest_size: Some(Vec2::splat(18.0 * scale)), ..Default::default() };
-        draw_texture_ex(outline, at.x - scale, at.y - scale, GOLD, params);
+/// An oval outline lying on the ground.
+fn ground_ring(centre: Vec2, radius: Vec2, width: f32, colour: Color) {
+    const PIECES: usize = 40;
+    let at = |i: usize| {
+        let angle = i as f32 / PIECES as f32 * std::f32::consts::TAU;
+        centre + vec2(angle.cos(), angle.sin()) * radius
+    };
+    for i in 0..PIECES {
+        let (a, b) = (at(i), at(i + 1));
+        draw_line(a.x, a.y, b.x, b.y, width, colour);
     }
 }
 
-const REACHABLE: Color = Color::new(0.72, 1.0, 0.34, 1.0);
-const LATER: Color = Color::new(0.86, 0.82, 0.74, 0.62);
+const REACHABLE: Color = Color::new(0.80, 1.0, 0.36, 1.0);
+const LATER: Color = Color::new(0.90, 0.86, 0.78, 0.70);
 
-/// A pair of footprints on a step of the planned path, walking in direction `heading`.
+/// Marks on a step of the planned path, walking in direction `heading`.
 pub fn footsteps(r: Rect, heading: Vec2, today: bool) {
-    let scale = r.w / 16.0;
+    let px = r.w;
     let colour = if today { REACHABLE } else { LATER };
     let along = heading.normalize_or_zero();
     let across = vec2(-along.y, along.x);
-    for (forward, side) in [(-2.2, -1.7), (2.2, 1.7)] {
-        let at = r.center() + (along * forward + across * side) * scale;
-        // Snapped to the art grid of the tile.
-        let snapped = r.point() + ((at - r.point()) / scale).round() * scale;
-        let (x, y) = (snapped.x - scale, snapped.y - scale);
-        let ink = Color { a: colour.a * 0.9, ..OUTLINE };
-        draw_rectangle(x - scale, y, 4.0 * scale, 2.0 * scale, ink);
-        draw_rectangle(x, y - scale, 2.0 * scale, 4.0 * scale, ink);
-        draw_rectangle(x, y, 2.0 * scale, 2.0 * scale, colour);
+    let centre = r.center() + vec2(0.0, 0.12 * px);
+    style::soft_ellipse(centre, 0.20 * px, 0.20 * px, Color::new(0.0, 0.0, 0.0, 0.45 * colour.a));
+    // A chevron pointing the way.
+    for (grow, ink) in [(1.45, Color { a: colour.a * 0.9, ..OUTLINE }), (1.0, colour)] {
+        let tip = centre + along * 0.12 * px * grow;
+        for side in [-1.0, 1.0] {
+            let wing = centre + (across * side * 0.11 - along * 0.07) * px * grow;
+            let notch = centre - along * 0.005 * px * grow;
+            draw_triangle(tip, wing, notch, ink);
+        }
     }
 }
 
 /// The flag planted where the planned walk ends.
-pub fn destination(ui: &Ui, r: Rect, today: bool, time: f32) {
-    let scale = r.w / 16.0;
-    let ground = foot(r, scale);
-    ui.shadow(ground - vec2(0.0, scale), 5.0 * scale);
+pub fn destination(r: Rect, today: bool, time: f32) {
+    let px = r.w;
+    let foot = vec2(r.center().x, r.bottom() - 0.18 * px);
     let colour = if today { REACHABLE } else { LATER };
-    let lift = if style::bob(time * 1.6, 0.0) > 0.0 { scale } else { 0.0 };
-    let flag = ui.art.flag();
-    ui.sprite(&flag, ground - vec2(5.0 * scale, 16.0 * scale + lift), scale, time, colour);
+    let breath = 1.0 + 0.10 * (time * 4.0).sin();
+    style::soft_ellipse(foot, 0.46 * px * breath, 0.22 * px * breath, Color { a: 0.55, ..colour });
+    ground_ring(foot, vec2(0.34, 0.15) * px * breath, (0.035 * px).max(2.0), colour);
+    banner_pole(foot, 0.72 * px, Color { a: 1.0, ..colour }, time, 0.0);
+}
+
+/// Whether any painted scenery is there at all; without it the old sprites stand in.
+pub fn has_painted_scenery(ui: &Ui) -> bool {
+    ["tree.oak", "tree.pine", "mountain.1"].iter().all(|key| ui.art.object(key).is_some())
 }
 
 #[cfg(test)]
@@ -226,15 +336,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_outline_rings_the_shape_without_covering_it() {
-        let mut sheet = Image::gen_image_color(32, 16, BLANK);
-        sheet.set_pixel(0, 0, RED);
-        let out = outline_of(&sheet, Rect::new(0.0, 0.0, 16.0, 16.0));
-        // The lone pixel sits at (1, 1) of the padded picture.
-        assert_eq!(out.get_pixel(1, 1).a, 0.0);
-        for (x, y) in [(0, 1), (2, 1), (1, 0), (1, 2)] {
-            assert_eq!(out.get_pixel(x, y).a, 1.0, "{x},{y}");
+    fn a_wood_has_several_trees_and_a_road_none() {
+        let mut map = Map::filled(3, 3, Terrain::Forest);
+        let here = Tile::new(1, 1);
+        assert!(scenery(&map, here).len() >= 3);
+        assert_eq!(scenery(&map, here), scenery(&map, here));
+        map.set_road(here, true);
+        assert!(scenery(&map, here).is_empty());
+    }
+
+    #[test]
+    fn a_clear_view_keeps_only_low_scenery_at_the_front() {
+        let map = Map::filled(3, 3, Terrain::Forest);
+        let all = scenery(&map, Tile::new(1, 1));
+        let low = clear_view(all.clone());
+        assert!(!low.is_empty() && low.len() < all.len());
+        assert!(low.iter().all(|p| p.foot.y > 0.62 && p.size.y < 0.8));
+    }
+
+    #[test]
+    fn trees_suit_their_ground_and_stand_on_their_own_tile() {
+        let snow = Map::filled(8, 8, Terrain::Snow);
+        let wood = Map::filled(8, 8, Terrain::Forest);
+        for y in 0..8 {
+            for x in 0..8 {
+                let tile = Tile::new(x, y);
+                assert!(scenery(&snow, tile).iter().all(|p| p.key == "tree.snowpine"));
+                for p in scenery(&wood, tile) {
+                    assert!(p.key == "tree.oak" || p.key == "tree.pine");
+                    assert!((0.0..=1.1).contains(&p.foot.x) && (0.0..=1.1).contains(&p.foot.y), "{p:?}");
+                }
+            }
         }
-        assert_eq!(out.get_pixel(0, 0).a, 0.0);
     }
 }

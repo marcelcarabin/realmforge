@@ -66,7 +66,7 @@ impl Overview {
             let mut image = Image::gen_image_color(
                 u16::try_from(width).ok()?,
                 u16::try_from(height).ok()?,
-                fog::PAPER,
+                fog::MIST,
             );
             for t in tiles().filter(|&t| world.visible(viewer, t)) {
                 let Some(kind) = world.map.terrain(t) else { continue };
@@ -74,7 +74,7 @@ impl Overview {
                 image.set_pixel(t.x as u32, t.y as u32, paint);
             }
             let texture = Texture2D::from_image(&image);
-            texture.set_filter(FilterMode::Nearest);
+            texture.set_filter(FilterMode::Linear);
             self.cache = Some((key, texture));
         }
         self.cache.as_ref().map(|(_, texture)| texture)
@@ -84,7 +84,7 @@ impl Overview {
     pub fn draw(&mut self, session: &GameSession, map: Minimap, dot: f32) {
         let world = &session.world;
         let viewer = world.current_player;
-        draw_rectangle(map.rect.x, map.rect.y, map.rect.w, map.rect.h, fog::PAPER);
+        draw_rectangle(map.rect.x, map.rect.y, map.rect.w, map.rect.h, fog::MIST);
         if let Some(texture) = self.texture(world, viewer) {
             let params = DrawTextureParams { dest_size: Some(map.rect.size()), ..Default::default() };
             draw_texture_ex(texture, map.rect.x, map.rect.y, WHITE, params);
