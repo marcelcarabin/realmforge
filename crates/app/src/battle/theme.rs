@@ -1,0 +1,174 @@
+//! Which ground a battle is fought on, and how big painted things stand on it.
+
+use macroquad::math::{vec2, Vec2};
+use realm_adventure::Terrain;
+use realm_core::{FactionId, Hex};
+
+/// The look of a battlefield.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    #[default]
+    Grass,
+    Volcanic,
+    Shore,
+    Forest,
+    Snow,
+}
+
+impl Theme {
+    /// From the ground the fight started on; if that is unknown, from the defender's faction.
+    pub fn choose(terrain: Option<Terrain>, defender: Option<&FactionId>) -> Theme {
+        match terrain {
+            Some(Terrain::Grass | Terrain::Hills) => Theme::Grass,
+            Some(Terrain::Forest | Terrain::Swamp) => Theme::Forest,
+            Some(Terrain::Sand | Terrain::Water) => Theme::Shore,
+            Some(Terrain::Snow) => Theme::Snow,
+            Some(Terrain::Mountain) => Theme::Volcanic,
+            None => match defender.map(|f| f.0.as_str()) {
+                Some("emberkin") => Theme::Volcanic,
+                Some("tidewardens") => Theme::Shore,
+                Some("thornfolk") => Theme::Forest,
+                _ => Theme::Grass,
+            },
+        }
+    }
+
+    /// The [`crate::art::Art::backdrop`] key.
+    pub fn backdrop_key(self) -> &'static str {
+        match self {
+            Theme::Grass => "battle.grass",
+            Theme::Volcanic => "battle.volcanic",
+            Theme::Shore => "battle.shore",
+            Theme::Forest => "battle.forest",
+            Theme::Snow => "battle.snow",
+        }
+    }
+
+    /// The painted object standing on a blocked hex, picked by where it lies.
+    pub fn obstacle_key(self, hex: Hex) -> &'static str {
+        let choices: &[&str] = match self {
+            Theme::Grass => &["rock.1", "tree.oak", "rock.1", "tree.dead"],
+            Theme::Volcanic => &["rock.1", "tree.dead"],
+            Theme::Shore => &["rock.1", "tree.palm", "rock.1"],
+            Theme::Forest => &["rock.1", "tree.pine", "tree.oak", "tree.dead"],
+            Theme::Snow => &["rock.1", "tree.snowpine"],
+        };
+        let mixed = hex.q.wrapping_mul(7).wrapping_add(hex.r.wrapping_mul(3));
+        choices[mixed.rem_euclid(choices.len() as i32) as usize]
+    }
+}
+
+/// The height to draw a picture of `size` so that it is `tall` high but never wider than
+/// `wide`.
+pub fn boxed_height(size: Vec2, tall: f32, wide: f32) -> f32 {
+    tall.min(wide * size.y / size.x.max(1.0))
+}
+
+/// How tall a creature is drawn on hexes `hex_width` wide. Two-hex creatures are bigger.
+pub fn creature_height(size: Vec2, hex_width: f32, large: bool) -> f32 {
+    let (tall, wide) = if large { (2.35, 2.8) } else { (1.6, 1.75) };
+    boxed_height(size, tall * hex_width, wide * hex_width)
+}
+
+/// Where to stand a creature's picture so that a round window `diameter` across at `centre`
+/// shows its head and shoulders: the foot point and drawn height for `draw_anchored`.
+pub fn head_crop(size: Vec2, anchor: Vec2, centre: Vec2, diameter: f32) -> (Vec2, f32) {
+    // Tall figures are zoomed to the upper body. A wide creature faces right with its head
+    // well forward of its middle, and keeps more of itself.
+    let (zoom, focus) = if size.x > size.y * 0.9 {
+        (1.3, 0.70)
+    } else {
+        (1.6, 0.5)
+    };
+    let scale = (diameter * zoom / size.y.max(1.0)).max(diameter * 1.12 / size.x.max(1.0));
+    let top = centre.y - diameter * 0.46;
+    let left = centre.x - size.x * scale * focus;
+    (
+        vec2(left + anchor.x * scale, top + anchor.y * scale),
+        size.y * scale,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use realm_combat::field::all_hexes;
+
+    fn faction(name: &str) -> FactionId {
+        FactionId::new(name)
+    }
+
+    #[test]
+    fn the_terrain_decides_before_the_defender() {
+        let ember = faction("emberkin");
+        assert_eq!(
+            Theme::choose(Some(Terrain::Snow), Some(&ember)),
+            Theme::Snow
+        );
+        assert_eq!(Theme::choose(Some(Terrain::Sand), None), Theme::Shore);
+        assert_eq!(Theme::choose(Some(Terrain::Swamp), None), Theme::Forest);
+        assert_eq!(Theme::choose(Some(Terrain::Hills), None), Theme::Grass);
+    }
+
+    #[test]
+    fn without_terrain_the_defenders_home_ground_is_used() {
+        for (name, theme) in [
+            ("emberkin", Theme::Volcanic),
+            ("tidewardens", Theme::Shore),
+            ("thornfolk", Theme::Forest),
+            ("strangers", Theme::Grass),
+        ] {
+            assert_eq!(Theme::choose(None, Some(&faction(name))), theme);
+        }
+        assert_eq!(Theme::choose(None, None), Theme::Grass);
+    }
+
+    #[test]
+    fn every_hex_gets_an_obstacle_that_stays_put() {
+        for theme in [Theme::Grass, Theme::Volcanic, Theme::Shore, Theme::Snow] {
+            for hex in all_hexes() {
+                assert_eq!(theme.obstacle_key(hex), theme.obstacle_key(hex));
+            }
+        }
+        assert!(all_hexes().any(|h| Theme::Snow.obstacle_key(h) == "tree.snowpine"));
+    }
+
+    #[test]
+    fn creatures_stand_one_point_six_hexes_tall_and_large_ones_about_two_point_four() {
+        let slim = vec2(300.0, 500.0);
+        assert!((creature_height(slim, 50.0, false) - 80.0).abs() < 0.001);
+        assert!((creature_height(slim, 50.0, true) - 117.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn wide_creatures_are_held_to_their_hexes() {
+        let wide = vec2(500.0, 250.0);
+        let height = creature_height(wide, 50.0, false);
+        assert!((height * 2.0 - 87.5).abs() < 0.001);
+    }
+
+    /// Where the left and top of the cropped picture land.
+    fn corner(size: Vec2) -> (f32, f32, f32) {
+        let anchor = vec2(size.x * 0.3, size.y);
+        let (foot, height) = head_crop(size, anchor, vec2(100.0, 100.0), 50.0);
+        let scale = height / size.y;
+        (foot.x - anchor.x * scale, foot.y - anchor.y * scale, scale)
+    }
+
+    #[test]
+    fn a_head_crop_fills_the_window_from_just_below_its_top() {
+        for size in [vec2(300.0, 512.0), vec2(512.0, 300.0)] {
+            let (_, top, scale) = corner(size);
+            assert!((top - 77.0).abs() < 0.001);
+            assert!(size.x * scale >= 50.0 && size.y * scale >= 50.0);
+        }
+    }
+
+    #[test]
+    fn tall_creatures_are_cropped_about_their_middle_and_wide_ones_towards_the_head() {
+        let (left, _, scale) = corner(vec2(300.0, 512.0));
+        assert!((left + 150.0 * scale - 100.0).abs() < 0.001);
+        let (left, _, scale) = corner(vec2(512.0, 300.0));
+        assert!((left + 0.70 * 512.0 * scale - 100.0).abs() < 0.001);
+    }
+}

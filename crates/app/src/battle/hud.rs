@@ -1,71 +1,83 @@
-//! The wooden interface around the battleground: top bar, turn order, orders, log, tooltips
-//! and dialogs.
+//! The interface around the battleground: top bar, turn order, orders, log, tooltips and
+//! dialogs.
 
-use super::digits;
+use super::figures::{creature_bust, Pictures};
 use super::ink::{Face, Pen};
 use super::input::Mode;
 use super::layout::ScreenLayout;
+use super::paint::{diamond, disc, faded, gradient_v, metal_ring, mix, rgb, shrink, soft_ellipse};
 use super::panels::{Button, Dialog};
+use super::skin::{self, Press};
 use super::text::{buff_word, spell_name, stack_label};
-use super::token::{faded, mirrored, stand};
 use super::turns::{upcoming, Slot};
 use super::View;
-use crate::sprites::{ButtonState, Sprites};
-use crate::style;
 use macroquad::prelude::*;
 use realm_combat::{BattleStack, Side, StackId};
 
-/// A strip of planking with a brass edge.
-fn plank(r: Rect, s: f32) {
-    style::wood(r, s);
-    draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0 * s.max(1.0), style::BRASS_DARK);
+/// An enamel boss in a side's colour, set in brass.
+fn boss(centre: Vec2, radius: f32, color: Color, u: f32) {
+    metal_ring(
+        centre,
+        radius + 3.5 * u,
+        radius,
+        skin::GOLD_PALE,
+        skin::BRASS_DEEP,
+    );
+    disc(
+        centre,
+        radius,
+        mix(color, WHITE, 0.18),
+        mix(color, skin::NIGHT, 0.45),
+    );
+    diamond(
+        centre,
+        Vec2::splat(radius * 0.55),
+        skin::GOLD_PALE,
+        skin::BRASS_DEEP,
+    );
 }
 
 fn header(view: &View) {
     let u = view.screen.unit;
     let area = view.screen.header;
-    plank(area, u);
-    let name_pen = Pen::new(view.sprites, Face::Title, 40.0 * u);
-    let flag_scale = (3.0 * u).round().max(1.0);
+    let pictures = view.pictures;
+    skin::wood(pictures.art, area, u);
+    skin::rail(
+        Rect::new(area.x, area.bottom() - 5.0 * u, area.w, 5.0 * u),
+        u,
+    );
+    let name_pen = Pen::new(pictures.sprites, Face::Title, 32.0 * u);
     for side in [Side::Attacker, Side::Defender] {
-        let art = &view.sides[side.index()];
+        let color = view.sides[side.index()].color;
         let line = view.names.side(side);
         let width = name_pen.width(line);
-        let flag = 16.0 * flag_scale;
-        let (flag_x, name_x) = match side {
-            Side::Attacker => (area.x + 14.0 * u, area.x + 22.0 * u + flag),
-            Side::Defender => (
-                area.right() - 14.0 * u - flag,
-                area.right() - 22.0 * u - flag - width,
-            ),
+        let middle = area.y + area.h * 0.47;
+        let (boss_x, name_x) = match side {
+            Side::Attacker => (area.x + 30.0 * u, area.x + 56.0 * u),
+            Side::Defender => (area.right() - 30.0 * u, area.right() - 56.0 * u - width),
         };
-        stand(
-            view.sprites,
-            &view.sprites.flag(),
-            vec2(flag_x + flag * 0.5, area.y + (area.h + flag) * 0.5),
-            flag_scale,
-            side == Side::Defender,
-            get_time() as f32,
-            art.color,
-        );
-        name_pen.shadowed(line, name_x, area.y + area.h * 0.69, style::CREAM);
+        boss(vec2(boss_x, middle), 14.0 * u, color, u);
+        name_pen.shadowed(line, name_x, middle + 11.0 * u, skin::IVORY);
         if let Some(focus) = view.battle.focus(side) {
-            let pen = Pen::new(view.sprites, Face::Body, 18.0 * u);
+            let pen = Pen::new(pictures.sprites, Face::Body, 18.0 * u);
             let label = format!("Focus {focus}");
+            let w = pen.width(&label) + 36.0 * u;
             let x = match side {
                 Side::Attacker => name_x + width + 18.0 * u,
-                Side::Defender => name_x - 18.0 * u - pen.width(&label),
+                Side::Defender => name_x - 18.0 * u - w,
             };
-            pen.shadowed(&label, x, area.y + area.h * 0.65, style::GOLD);
+            let plate = Rect::new(x, middle - 14.0 * u, w, 28.0 * u);
+            skin::lacquer(plate, 12.0 * u, u, skin::BRASS);
+            diamond(
+                vec2(plate.x + 15.0 * u, middle),
+                vec2(5.0, 7.0) * u,
+                rgb(190, 232, 255),
+                rgb(52, 96, 190),
+            );
+            pen.shadowed(&label, plate.x + 25.0 * u, middle + 6.0 * u, skin::IVORY);
         }
     }
     let middle = area.x + area.w * 0.5;
-    Pen::new(view.sprites, Face::Title, 36.0 * u).centered_shadowed(
-        &format!("Round {}", view.battle.round()),
-        middle,
-        area.y + 28.0 * u,
-        style::GOLD,
-    );
     let turn = match view.active() {
         Some(stack) if view.idle => {
             let name = stack_label(view.battle, stack.id, view.names);
@@ -77,185 +89,205 @@ fn header(view: &View) {
         }
         _ => String::new(),
     };
-    Pen::new(view.sprites, Face::Body, 17.0 * u).centered_shadowed(
-        &turn,
-        middle,
-        area.y + 47.0 * u,
-        style::CREAM,
+    let small = Pen::new(pictures.sprites, Face::Body, 17.0 * u);
+    let wide = (small.width(&turn) + 70.0 * u).max(300.0 * u);
+    let plate = Rect::new(
+        middle - wide * 0.5,
+        area.y + 2.0 * u,
+        wide,
+        area.h - 5.0 * u,
     );
+    skin::lacquer(plate, 11.0 * u, u, skin::GOLD);
+    Pen::new(pictures.sprites, Face::Title, 26.0 * u).centered_shadowed(
+        &format!("Round {}", view.battle.round()),
+        middle,
+        plate.y + if turn.is_empty() { 32.0 } else { 23.0 } * u,
+        skin::GOLD_PALE,
+    );
+    small.centered(&turn, middle, plate.y + 40.0 * u, skin::IVORY);
+    for x in [plate.x + 18.0 * u, plate.right() - 18.0 * u] {
+        diamond(
+            vec2(x, plate.y + 16.0 * u),
+            vec2(5.0, 8.0) * u,
+            skin::GOLD_PALE,
+            skin::BRASS_DEEP,
+        );
+    }
 }
 
-/// One entry of the turn order: the creature, its owner's colour and its count.
-fn turn_card(view: &View, id: StackId, card: Rect, current: bool) {
+/// One entry of the turn order: the creature's head in a ring of its owner's colour, with
+/// its count below.
+fn turn_card(view: &View, id: StackId, centre: Vec2, radius: f32, current: bool) {
     let u = view.screen.unit;
     let Some(stack) = view.battle.stack(id) else {
         return;
     };
     let color = view.sides[stack.side.index()].color;
-    draw_rectangle(
-        card.x - 2.0,
-        card.y - 2.0,
-        card.w + 4.0,
-        card.h + 4.0,
-        style::OUTLINE,
+    if current {
+        soft_ellipse(
+            centre,
+            Vec2::splat(radius * 1.75),
+            0.55,
+            faded(skin::GOLD_PALE, 0.65),
+        );
+    }
+    disc(
+        centre + vec2(0.0, 2.0 * u),
+        radius + 4.5 * u,
+        faded(skin::NIGHT, 0.7),
+        faded(skin::NIGHT, 0.7),
     );
-    style::parchment(card, u);
-    draw_rectangle(card.x, card.y, card.w, card.h, faded(color, 0.22));
-    draw_rectangle(card.x, card.bottom() - 5.0 * u, card.w, 5.0 * u, color);
-    let scale = (card.w / 22.0).floor().max(1.0);
-    stand(
-        view.sprites,
-        &view.sprites.unit(&stack.stats.id),
-        vec2(card.x + card.w * 0.5, card.y + 1.0 * u + 16.0 * scale),
-        scale,
-        mirrored(stack.side),
-        0.0,
-        WHITE,
+    disc(
+        centre,
+        radius,
+        mix(color, rgb(236, 222, 190), 0.45),
+        mix(color, skin::NIGHT, 0.55),
     );
+    creature_bust(view.pictures, &stack.stats.id, stack.side, centre, radius);
+    metal_ring(
+        centre,
+        radius + 3.5 * u,
+        radius - 0.5 * u,
+        mix(color, WHITE, 0.35),
+        mix(color, skin::NIGHT, 0.35),
+    );
+    let (lit, dim) = if current {
+        (skin::GOLD_PALE, skin::GOLD)
+    } else {
+        (skin::GOLD, skin::BRASS_DEEP)
+    };
+    metal_ring(centre, radius + 5.0 * u, radius + 3.0 * u, lit, dim);
+
     let count = view
         .animator
         .view(id)
-        .map_or(i64::from(stack.count), |v| v.count());
-    digits::draw(
-        count,
-        vec2(card.x + card.w * 0.5, card.bottom() - 11.0 * u),
-        (2.0 * u).round().max(1.0),
-        style::INK,
+        .map_or(i64::from(stack.count), |v| v.count())
+        .to_string();
+    let pen = Pen::new(view.pictures.sprites, Face::Title, 15.0 * u);
+    let wide = (pen.width(&count) + 12.0 * u).max(26.0 * u);
+    let plate = Rect::new(
+        centre.x - wide * 0.5,
+        centre.y + radius - 7.0 * u,
+        wide,
+        17.0 * u,
     );
-    let (edge, thick) = if current {
-        (style::GOLD, 3.0)
-    } else {
-        (style::BRASS_DARK, 1.5)
-    };
-    draw_rectangle_lines(
-        card.x,
-        card.y,
-        card.w,
-        card.h,
-        thick * 2.0 * u.max(0.8),
-        edge,
-    );
+    skin::lacquer(plate, 6.0 * u, u, skin::GOLD);
+    pen.centered(&count, centre.x, plate.y + 13.0 * u, skin::GOLD_PALE);
 }
 
 /// The stacks about to act, left to right.
 fn turn_strip(view: &View) {
     let u = view.screen.unit;
     let area = view.screen.turns;
-    plank(area, u);
-    let title = Pen::new(view.sprites, Face::Title, 32.0 * u);
+    let sprites = view.pictures.sprites;
+    skin::wood(view.pictures.art, area, u);
+    skin::rail(Rect::new(area.x, area.y, area.w, 4.0 * u), u);
+    let title = Pen::new(sprites, Face::Title, 24.0 * u);
     title.shadowed(
         "Turn order",
-        area.x + 16.0 * u,
-        area.y + area.h * 0.67,
-        style::GOLD,
+        area.x + 18.0 * u,
+        area.y + area.h * 0.65,
+        skin::GOLD,
     );
+    let mut x = area.x + 42.0 * u + title.width("Turn order");
     if view.battle.outcome().is_some() {
-        Pen::new(view.sprites, Face::Body, 18.0 * u).shadowed(
+        Pen::new(sprites, Face::Body, 19.0 * u).shadowed(
             "The battle is over.",
-            area.x + 40.0 * u + title.width("Turn order"),
-            area.y + area.h * 0.62,
-            style::CREAM,
+            x,
+            area.y + area.h * 0.63,
+            skin::IVORY,
         );
     }
-    let (card_w, gap) = ((48.0 * u).round(), (8.0 * u).round());
-    let mut x = area.x + 40.0 * u + title.width("Turn order");
+    let middle_y = (area.y + area.h * 0.47).round();
     for (i, slot) in upcoming(view.battle, 24).into_iter().enumerate() {
+        let current = i == 0;
+        let radius = if current { 25.0 } else { 22.0 } * u;
         let wide = match slot {
-            Slot::Turn(_) => card_w,
-            Slot::Round(_) => (28.0 * u).round(),
+            Slot::Turn(_) => radius * 2.0 + 10.0 * u,
+            Slot::Round(_) => 32.0 * u,
         };
-        if x + wide > area.right() - 12.0 * u {
+        if x + wide > area.right() - 16.0 * u {
             break;
         }
         match slot {
             Slot::Turn(id) => {
-                let card = Rect::new(
-                    x.round(),
-                    (area.y + 5.0 * u).round(),
-                    card_w,
-                    area.h - (10.0 * u).round(),
-                );
-                turn_card(view, id, card, i == 0);
+                turn_card(view, id, vec2(x + wide * 0.5, middle_y), radius, current);
             }
             Slot::Round(round) => {
-                let middle = (x + wide * 0.5).round();
-                draw_rectangle(middle - 1.0, area.y + 8.0 * u, 2.0, 24.0 * u, style::BRASS);
-                Pen::new(view.sprites, Face::Body, 15.0 * u).centered_shadowed(
+                let at = x + wide * 0.5;
+                diamond(
+                    vec2(at, area.y + area.h * 0.38),
+                    vec2(6.0, 13.0) * u,
+                    skin::GOLD_PALE,
+                    skin::BRASS_DEEP,
+                );
+                Pen::new(sprites, Face::Title, 15.0 * u).centered_shadowed(
                     &format!("R{round}"),
-                    middle,
-                    area.bottom() - 12.0 * u,
-                    style::GOLD,
+                    at,
+                    area.bottom() - 11.0 * u,
+                    skin::GOLD,
                 );
             }
         }
-        x += wide + gap;
+        x += wide + 8.0 * u;
     }
 }
 
-fn button(sprites: &Sprites, b: &Button, unit: f32, pointer: Vec2, live: bool) {
+fn button(pictures: Pictures, b: &Button, unit: f32, pointer: Vec2, live: bool) {
     let enabled = b.enabled && live;
     let hot = enabled && b.rect.contains(pointer);
-    let state = match (hot, is_mouse_button_down(MouseButton::Left)) {
-        (true, true) => ButtonState::Pressed,
-        (true, false) => ButtonState::Hover,
-        _ => ButtonState::Normal,
+    let press = match (enabled, hot, is_mouse_button_down(MouseButton::Left)) {
+        (false, ..) => Press::Off,
+        (true, true, true) => Press::Down,
+        (true, true, false) => Press::Hover,
+        _ => Press::Idle,
     };
     let r = b.rect;
-    sprites.draw_button(r, state);
-    if !enabled {
-        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.16, 0.10, 0.06, 0.45));
-    }
-    if hot {
-        draw_rectangle_lines(r.x, r.y, r.w, r.h, 4.0, style::GOLD);
-    }
-    let sunk = if state == ButtonState::Pressed {
-        1.0
+    let sunk = skin::brass_button(r, press, unit);
+    let (ink, glint) = if enabled {
+        (skin::INK, faded(skin::GOLD_PALE, 0.65))
     } else {
-        0.0
+        (rgb(200, 188, 164), faded(skin::NIGHT, 0.8))
     };
-    let ink = if enabled {
-        style::INK
-    } else {
-        faded(style::INK, 0.65)
-    };
-    let width = r.w - 14.0 * unit;
+    let width = r.w - 28.0 * unit;
     let middle = r.x + r.w * 0.5;
-    let label = Pen::new(sprites, Face::Body, 20.0 * unit);
-    label.centered(
-        &label.fitted(&b.label, width),
-        middle,
-        r.y + r.h * 0.46 + sunk,
+    // Embossed lettering: a glint just under the ink.
+    let write = |pen: Pen, text: &str, y: f32, color: Color| {
+        let text = pen.fitted(text, width);
+        pen.centered(&text, middle, y + (1.2 * unit).max(1.0), glint);
+        pen.centered(&text, middle, y, color);
+    };
+    write(
+        Pen::new(pictures.sprites, Face::Title, 20.0 * unit),
+        &b.label,
+        r.y + r.h * 0.50 + sunk,
         ink,
     );
-    let detail = Pen::new(sprites, Face::Body, 14.0 * unit);
-    detail.centered(
-        &detail.fitted(&b.detail, width),
-        middle,
-        r.y + r.h * 0.76 + sunk,
-        faded(ink, 0.8),
+    write(
+        Pen::new(pictures.sprites, Face::Body, 14.5 * unit),
+        &b.detail,
+        r.y + r.h * 0.80 + sunk,
+        faded(ink, 0.85),
     );
 }
 
-/// The two lines describing a stack.
-fn stack_lines(view: &View, stack: &BattleStack) -> [String; 2] {
+/// A stack's name, its traits and its numbers as label and value pairs.
+fn stack_lines(view: &View, stack: &BattleStack) -> (String, String, Vec<(&'static str, String)>) {
     let s = &stack.stats;
-    let first = format!(
+    let name = format!(
         "{}  x{}",
         stack_label(view.battle, stack.id, view.names),
         stack.count
     );
-    let mut second = format!(
-        "Health {}/{}   Attack {}   Defense {}   Damage {}-{}   Speed {}",
-        stack.top_hp,
-        s.hit_points,
-        s.attack,
-        s.defense,
-        s.damage_min,
-        s.damage_max,
-        stack.speed(),
-    );
+    let mut numbers = vec![
+        ("Health", format!("{}/{}", stack.top_hp, s.hit_points)),
+        ("Attack", s.attack.to_string()),
+        ("Defense", s.defense.to_string()),
+        ("Damage", format!("{}-{}", s.damage_min, s.damage_max)),
+        ("Speed", stack.speed().to_string()),
+    ];
     if s.has(realm_core::Ability::Ranged) {
-        second.push_str(&format!("   Shots {}", stack.shots_left));
+        numbers.push(("Shots", stack.shots_left.to_string()));
     }
     let mut traits: Vec<String> = s.abilities.iter().map(|a| format!("{a:?}")).collect();
     traits.extend(stack.buffs.iter().map(|b| {
@@ -272,11 +304,7 @@ fn stack_lines(view: &View, stack: &BattleStack) -> [String; 2] {
     if stack.stunned {
         traits.push("stunned".to_owned());
     }
-    if traits.is_empty() {
-        [first, second]
-    } else {
-        [format!("{first}   -   {}", traits.join(", ")), second]
-    }
+    (name, traits.join(", "), numbers)
 }
 
 fn hint(view: &View) -> String {
@@ -304,56 +332,92 @@ fn hint(view: &View) -> String {
     }
 }
 
-fn command_panel(view: &View) {
+/// The black card under the buttons describing the stack under the pointer, or the one to
+/// act.
+fn stack_card(view: &View, card: Rect) {
     let u = view.screen.unit;
-    let area = view.screen.actions;
-    view.sprites.draw_panel(area);
-    for b in view.buttons {
-        button(view.sprites, b, u, view.pointer, view.dialog.is_none());
-    }
-    // A parchment slip under the buttons describes a stack.
-    let slip = Rect::new(
-        area.x + 8.0 * u,
-        area.y + 60.0 * u,
-        area.w - 16.0 * u,
-        56.0 * u,
-    );
-    style::parchment(slip, u);
-    draw_rectangle_lines(slip.x, slip.y, slip.w, slip.h, 2.0, style::BRASS_DARK);
+    let sprites = view.pictures.sprites;
     let focus = view
         .hovered
         .and_then(|h| view.battle.stack_at(h))
         .or_else(|| view.active());
-    let width = slip.w - 24.0 * u;
-    if let Some(stack) = focus {
-        let [name, numbers] = stack_lines(view, stack);
-        let color = view.sides[stack.side.index()].color;
-        draw_rectangle(slip.x, slip.y, 6.0 * u, slip.h, color);
-        let pen = Pen::new(view.sprites, Face::Body, 19.0 * u);
-        pen.left(
-            &pen.fitted(&name, width),
-            slip.x + 16.0 * u,
-            slip.y + 24.0 * u,
-            style::RUBRIC,
-        );
-        let pen = Pen::new(view.sprites, Face::Body, 17.0 * u);
-        pen.left(
-            &pen.fitted(&numbers, width),
-            slip.x + 16.0 * u,
-            slip.y + 46.0 * u,
-            style::INK,
-        );
-    }
-    let color = if view.error.is_some() {
-        Color::new(1.0, 0.62, 0.30, 1.0)
-    } else {
-        style::CREAM
+    let Some(stack) = focus else {
+        return;
     };
-    let pen = Pen::new(view.sprites, Face::Body, 16.0 * u);
+    skin::lacquer(card, 8.0 * u, u, skin::BRASS);
+    let color = view.sides[stack.side.index()].color;
+    let radius = card.h * 0.5 - 7.0 * u;
+    let face = vec2(card.x + radius + 11.0 * u, card.y + card.h * 0.5);
+    disc(
+        face,
+        radius,
+        mix(color, rgb(236, 222, 190), 0.4),
+        mix(color, skin::NIGHT, 0.55),
+    );
+    creature_bust(view.pictures, &stack.stats.id, stack.side, face, radius);
+    metal_ring(
+        face,
+        radius + 3.0 * u,
+        radius - 0.5 * u,
+        mix(color, WHITE, 0.35),
+        mix(color, skin::NIGHT, 0.35),
+    );
+    let left = face.x + radius + 14.0 * u;
+    let width = card.right() - left - 12.0 * u;
+    let (name, traits, numbers) = stack_lines(view, stack);
+    let pen = Pen::new(sprites, Face::Title, 21.0 * u);
+    let name = pen.fitted(&name, width);
+    pen.shadowed(&name, left, card.y + 25.0 * u, skin::GOLD_PALE);
+    let after = left + pen.width(&name) + 16.0 * u;
+    let pen = Pen::new(sprites, Face::Body, 16.0 * u);
+    pen.left(
+        &pen.fitted(&traits, (card.right() - 12.0 * u - after).max(0.0)),
+        after,
+        card.y + 24.0 * u,
+        skin::IVORY_DIM,
+    );
+    let label = Pen::new(sprites, Face::Body, 16.0 * u);
+    let value = Pen::new(sprites, Face::Title, 20.0 * u);
+    let mut x = left;
+    for (word, number) in numbers {
+        let wide = label.width(word) + value.width(&number) + 5.0 * u;
+        if x + wide > card.right() - 8.0 * u {
+            break;
+        }
+        let y = card.y + 49.0 * u;
+        label.left(word, x, y, skin::IVORY_DIM);
+        value.shadowed(&number, x + label.width(word) + 5.0 * u, y, skin::IVORY);
+        x += wide + 17.0 * u;
+    }
+}
+
+fn command_panel(view: &View) {
+    let u = view.screen.unit;
+    let area = view.screen.actions;
+    skin::wood(view.pictures.art, area, u);
+    skin::rail(Rect::new(area.x, area.y, area.w, 4.0 * u), u);
+    for b in view.buttons {
+        button(view.pictures, b, u, view.pointer, view.dialog.is_none());
+    }
+    stack_card(
+        view,
+        Rect::new(
+            area.x + 10.0 * u,
+            area.y + 61.0 * u,
+            area.w - 20.0 * u,
+            62.0 * u,
+        ),
+    );
+    let color = if view.error.is_some() {
+        rgb(255, 160, 88)
+    } else {
+        skin::IVORY
+    };
+    let pen = Pen::new(view.pictures.sprites, Face::Body, 17.0 * u);
     pen.shadowed(
-        &pen.fitted(&hint(view), area.w - 28.0 * u),
-        area.x + 16.0 * u,
-        area.y + 137.0 * u,
+        &pen.fitted(&hint(view), area.w - 32.0 * u),
+        area.x + 18.0 * u,
+        area.y + 142.0 * u,
         color,
     );
 }
@@ -361,42 +425,55 @@ fn command_panel(view: &View) {
 fn log_panel(view: &View) {
     let u = view.screen.unit;
     let area = view.screen.log;
-    style::panel(area, u * 1.2);
-    Pen::new(view.sprites, Face::Title, 30.0 * u).left(
-        "Battle log",
-        area.x + 20.0 * u,
-        area.y + 34.0 * u,
-        style::RUBRIC,
+    let sprites = view.pictures.sprites;
+    skin::wood(view.pictures.art, area, u);
+    skin::rail(Rect::new(area.x, area.y, area.w, 4.0 * u), u);
+    let page = Rect::new(
+        area.x + 12.0 * u,
+        area.y + 12.0 * u,
+        area.w - 22.0 * u,
+        area.h - 19.0 * u,
     );
-    let rule = area.y + 42.0 * u;
-    draw_line(
-        area.x + 20.0 * u,
-        rule,
-        area.right() - 20.0 * u,
-        rule,
-        1.5,
-        faded(style::BRASS_DARK, 0.6),
-    );
-    let pen = Pen::new(view.sprites, Face::Body, 16.0 * u);
+    skin::parchment(view.pictures.art, page, u);
+    skin::moulding(shrink(page, -5.0 * u), 5.0 * u);
+    let title = Pen::new(sprites, Face::Title, 22.0 * u);
+    let middle = page.x + page.w * 0.5;
+    title.centered("Battle log", middle, page.y + 22.0 * u, skin::RUBRIC);
+    let half = title.width("Battle log") * 0.5 + 14.0 * u;
+    for (from, to) in [
+        (page.x + 22.0 * u, middle - half),
+        (middle + half, page.right() - 22.0 * u),
+    ] {
+        draw_line(
+            from,
+            page.y + 16.0 * u,
+            to,
+            page.y + 16.0 * u,
+            1.4 * u,
+            faded(skin::BRASS_DEEP, 0.7),
+        );
+    }
+    let pen = Pen::new(sprites, Face::Body, 16.5 * u);
     let lines = view.log.len();
+    let left = page.x + 18.0 * u;
     if lines == 0 {
         pen.left(
             "The armies face each other.",
-            area.x + 20.0 * u,
-            area.y + 59.0 * u,
-            style::INK_FAINT,
+            left,
+            page.y + 48.0 * u,
+            skin::INK_SOFT,
         );
     }
     for (i, line) in view.log.iter().enumerate() {
         let color = if i + 1 == lines {
-            style::INK
+            skin::INK
         } else {
-            style::INK_FAINT
+            skin::INK_SOFT
         };
         pen.left(
-            &pen.fitted(line, area.w - 40.0 * u),
-            area.x + 20.0 * u,
-            area.y + (57.0 + 15.0 * i as f32) * u,
+            &pen.fitted(line, page.w - 34.0 * u),
+            left,
+            page.y + (42.0 + 18.5 * i as f32) * u,
             color,
         );
     }
@@ -408,86 +485,76 @@ fn tooltip(view: &View) {
         return;
     };
     let u = view.screen.unit;
-    let pen = Pen::new(view.sprites, Face::Body, 19.0 * u);
-    let width = pen.width(tip) + 28.0 * u;
+    let pen = Pen::new(view.pictures.sprites, Face::Body, 19.0 * u);
+    let width = pen.width(tip) + 30.0 * u;
     let x = (view.pointer.x + 18.0 * u).min(view.screen.size.x - view.screen.edge - width);
     let y = (view.pointer.y + 22.0 * u).min(view.screen.turns.y - 40.0 * u);
     let r = Rect::new(x.round(), y.round(), width.round(), 36.0 * u);
-    draw_rectangle(
-        r.x + 3.0,
-        r.y + 4.0,
-        r.w,
-        r.h,
-        Color::new(0.0, 0.0, 0.0, 0.35),
-    );
-    style::parchment(r, u);
-    draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, style::BRASS_DARK);
-    pen.left(tip, r.x + 14.0 * u, r.y + 24.0 * u, style::INK);
+    skin::lacquer(r, 8.0 * u, u, skin::GOLD);
+    pen.left(tip, r.x + 15.0 * u, r.y + 24.0 * u, skin::IVORY);
 }
 
-/// Dims the screen and draws a dialog's parchment and heading.
-fn dialog_frame(sprites: &Sprites, screen: &ScreenLayout, dialog: &Dialog) {
+/// Dims the screen and draws a dialog's page and heading.
+fn dialog_frame(pictures: Pictures, screen: &ScreenLayout, dialog: &Dialog) {
     let u = screen.unit;
     draw_rectangle(
         0.0,
         0.0,
         screen.size.x,
         screen.size.y,
-        Color::new(0.03, 0.02, 0.0, 0.45),
+        Color::new(0.03, 0.02, 0.0, 0.55),
     );
     let r = dialog.rect;
-    draw_rectangle(
-        r.x + 7.0 * u,
-        r.y + 9.0 * u,
-        r.w,
-        r.h,
-        Color::new(0.0, 0.0, 0.0, 0.45),
-    );
-    style::panel(r, u * 1.8);
-    let pen = Pen::new(sprites, Face::Title, 38.0 * u);
+    let outer = shrink(r, -12.0 * u);
+    super::paint::rounded_glow(outer, 14.0 * u, 26.0 * u, Color::new(0.0, 0.0, 0.0, 0.6));
+    skin::wood(pictures.art, outer, u);
+    skin::parchment(pictures.art, shrink(r, 4.0 * u), u);
+    skin::moulding(outer, 9.0 * u);
+    skin::filigree(shrink(r, 4.0 * u), u);
+    let pen = Pen::new(pictures.sprites, Face::Title, 34.0 * u);
     pen.centered(
-        &pen.fitted(&dialog.title, r.w - 36.0 * u),
+        &pen.fitted(&dialog.title, r.w - 76.0 * u),
         r.x + r.w * 0.5,
-        r.y + 45.0 * u,
-        style::RUBRIC,
+        r.y + 43.0 * u,
+        skin::RUBRIC,
     );
 }
 
 /// A dialog with lines of text above its buttons. Lines marked `-- like this --` are
 /// sub-headings.
 pub fn message_box(
-    sprites: &Sprites,
+    pictures: Pictures,
     screen: &ScreenLayout,
     dialog: &Dialog,
     lines: &[String],
     pointer: Vec2,
 ) {
-    dialog_frame(sprites, screen, dialog);
+    dialog_frame(pictures, screen, dialog);
     let u = screen.unit;
     let r = dialog.rect;
     for (i, line) in lines.iter().enumerate() {
         let y = r.y + (78.0 + 24.0 * i as f32) * u;
         let heading = line.strip_prefix("-- ").and_then(|l| l.strip_suffix(" --"));
-        let (text, size, color) = match heading {
-            Some(text) => (text, 20.0, style::RUBRIC),
-            None => (line.as_str(), 18.0, style::INK),
+        let (text, face, size, color) = match heading {
+            Some(text) => (text, Face::Title, 21.0, skin::RUBRIC),
+            None => (line.as_str(), Face::Body, 19.0, skin::INK),
         };
-        let pen = Pen::new(sprites, Face::Body, size * u);
+        let pen = Pen::new(pictures.sprites, face, size * u);
         let text = pen.fitted(text, r.w - 40.0 * u);
         pen.centered(&text, r.x + r.w * 0.5, y, color);
         if heading.is_some() {
             let half = pen.width(&text) * 0.5 + 14.0 * u;
             let middle = r.x + r.w * 0.5;
             for (from, to) in [
-                (r.x + 40.0 * u, middle - half),
-                (middle + half, r.right() - 40.0 * u),
+                (r.x + 44.0 * u, middle - half),
+                (middle + half, r.right() - 44.0 * u),
             ] {
-                draw_line(from, y - 6.0 * u, to, y - 6.0 * u, 1.5, style::BRASS);
+                draw_line(from, y - 6.0 * u, to, y - 6.0 * u, 1.5, skin::BRASS);
             }
         }
     }
     for b in &dialog.buttons {
-        button(sprites, b, u, pointer, true);
+        button(pictures, b, u, pointer, true);
     }
 }
 
@@ -497,9 +564,35 @@ pub fn lines_height(lines: usize, screen: &ScreenLayout) -> f32 {
 }
 
 /// The frame around the window.
-pub fn window_frame(screen: &ScreenLayout) {
-    let whole = Rect::new(0.0, 0.0, screen.size.x, screen.size.y);
-    style::frame(whole, screen.edge / 8.0);
+pub fn window_frame(pictures: Pictures, screen: &ScreenLayout) {
+    let (w, h, e) = (screen.size.x, screen.size.y, screen.edge);
+    let u = screen.unit;
+    for strip in [
+        Rect::new(0.0, 0.0, w, e),
+        Rect::new(0.0, h - e, w, e),
+        Rect::new(0.0, e, e, h - 2.0 * e),
+        Rect::new(w - e, e, e, h - 2.0 * e),
+    ] {
+        skin::wood(pictures.art, strip, u);
+    }
+    // Fine gold rules on both sides of the walnut.
+    for (inset, thick, color) in [
+        (0.0, 2.0 * u, skin::NIGHT),
+        (2.0 * u, 1.5 * u, skin::BRASS),
+        (e - 3.0 * u, 2.0 * u, skin::GOLD),
+        (e - u, u.max(1.0), skin::NIGHT),
+    ] {
+        let r = Rect::new(inset, inset, w - 2.0 * inset, h - 2.0 * inset);
+        super::paint::rounded_ring(r, 3.0 * u, thick, color, mix(color, skin::BRASS_DEEP, 0.35));
+    }
+    for x in [e * 0.85, w - e * 0.85] {
+        for y in [e * 0.85, h - e * 0.85] {
+            let at = vec2(x, y);
+            diamond(at, Vec2::splat(e * 1.05), skin::NIGHT, skin::NIGHT);
+            diamond(at, Vec2::splat(e * 0.85), skin::GOLD_PALE, skin::BRASS_DEEP);
+            disc(at, e * 0.27, skin::IVORY, skin::BRASS);
+        }
+    }
 }
 
 /// The bars and panels around the battleground.
@@ -508,7 +601,21 @@ pub fn chrome(view: &View) {
     turn_strip(view);
     command_panel(view);
     log_panel(view);
-    window_frame(view.screen);
+    // A soft shadow cast by the bars onto the field.
+    let ground = view.screen.ground;
+    let u = view.screen.unit;
+    let (dark, clear) = (Color::new(0.0, 0.0, 0.0, 0.45), BLANK);
+    gradient_v(
+        Rect::new(ground.x, ground.y, ground.w, 12.0 * u),
+        dark,
+        clear,
+    );
+    gradient_v(
+        Rect::new(ground.x, ground.bottom() - 12.0 * u, ground.w, 12.0 * u),
+        clear,
+        dark,
+    );
+    window_frame(view.pictures, view.screen);
 }
 
 /// An open dialog, or the tooltip.
@@ -517,8 +624,8 @@ pub fn overlay(view: &View) {
         tooltip(view);
         return;
     };
-    dialog_frame(view.sprites, view.screen, open);
+    dialog_frame(view.pictures, view.screen, open);
     for b in &open.buttons {
-        button(view.sprites, b, view.screen.unit, view.pointer, true);
+        button(view.pictures, b, view.screen.unit, view.pointer, true);
     }
 }
