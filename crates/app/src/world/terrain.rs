@@ -271,6 +271,33 @@ impl Patch {
     }
 }
 
+/// How a kind of ground is painted.
+struct Paint {
+    /// Its texture's key; without one it is flat mottled colour.
+    texture: Option<&'static str>,
+    /// Multiplied into the texture, to keep the ground quieter than what stands on it.
+    tint: Color,
+}
+
+fn paint_of(kind: Terrain) -> Paint {
+    let rgb = |r, g, b| Color::new(r, g, b, 1.0);
+    let tint = match kind {
+        Terrain::Grass => rgb(0.82, 0.83, 0.82),
+        Terrain::Hills => rgb(0.74, 0.76, 0.74),
+        Terrain::Sand => rgb(0.88, 0.87, 0.86),
+        Terrain::Snow => rgb(0.92, 0.93, 0.95),
+        _ => WHITE,
+    };
+    // The mountain painting is squared paving, which reads as a road: bare rock is
+    // mottled colour instead.
+    let texture = (kind != Terrain::Mountain).then(|| terrain_key(kind));
+    Paint { texture, tint }
+}
+
+fn times(a: Color, b: Color) -> Color {
+    Color::new(a.r * b.r, a.g * b.g, a.b * b.b, a.a)
+}
+
 /// Slow changes of light across the land, which also hide the textures' repeats.
 fn daylight(at: Vec2) -> Color {
     let broad = value_noise(at * 0.31, 51);
@@ -304,17 +331,17 @@ fn faded(colour: Color, alpha: f32) -> Color {
 /// each of a patch's grid points; patches where it is nowhere visible are skipped.
 fn layer(
     art: &Art,
-    key: &str,
+    paint: Paint,
     fallback: Color,
     patches: &[&Patch],
     alphas: &[[f32; POINTS]],
 ) {
-    let texture: Option<&Texture2D> = art.texture(key).map(|s| &**s);
+    let texture: Option<&Texture2D> = paint.texture.and_then(|key| art.texture(key)).map(|s| &**s);
     for (patch, alpha) in patches.iter().zip(alphas) {
         patch.paint(texture, REPEAT, |i| {
             let light = patch.ground.light[i];
             let colour = match texture {
-                Some(_) => light,
+                Some(_) => times(light, paint.tint),
                 None => mottled(fallback, patch.ground.at[i], light),
             };
             faded(colour, alpha[i])
@@ -325,9 +352,19 @@ fn layer(
         for (patch, alpha) in patches.iter().zip(alphas) {
             patch.paint(texture, SECOND_REPEAT, |i| {
                 let share = smoothstep(0.35, 0.70, value_noise(patch.ground.at[i] * 0.62, 56)) * 0.62;
-                faded(patch.ground.light[i], alpha[i] * share)
+                faded(times(patch.ground.light[i], paint.tint), alpha[i] * share)
             });
         }
+    }
+}
+
+/// A little gravel and tuft borrowed from the hills painting, greyed, over bare rock.
+fn grain(art: &Art, patches: &[&Patch], alphas: &[[f32; POINTS]]) {
+    let Some(texture) = art.texture("hills") else { return };
+    for (patch, alpha) in patches.iter().zip(alphas) {
+        patch.paint(Some(texture), REPEAT, |i| {
+            faded(times(patch.ground.light[i], Color::new(0.42, 0.50, 0.62, 1.0)), alpha[i] * 0.34)
+        });
     }
 }
 
@@ -382,7 +419,10 @@ pub fn ground(art: &Art, cache: &mut GroundCache, map: &Map, tiles: &[(Tile, Rec
                 alphas.push(alpha);
             }
         }
-        layer(art, terrain_key(kind), color(kind), &shown, &alphas);
+        layer(art, paint_of(kind), color(kind), &shown, &alphas);
+        if kind == Terrain::Mountain {
+            grain(art, &shown, &alphas);
+        }
         if kind == Terrain::Water {
             shimmer(&shown, time);
         }
@@ -420,7 +460,8 @@ fn roads(art: &Art, patches: &[Patch]) {
             tracks.push(*track);
         }
     }
-    layer(art, "road", Color::new(0.60, 0.47, 0.28, 1.0), &shown, &tracks);
+    let paint = Paint { texture: Some("road"), tint: Color::new(0.90, 0.88, 0.86, 1.0) };
+    layer(art, paint, Color::new(0.60, 0.47, 0.28, 1.0), &shown, &tracks);
 }
 
 #[cfg(test)]
@@ -435,6 +476,14 @@ mod tests {
         let distinct: std::collections::HashSet<u32> =
             (0..64).map(|i| noise(Tile::new(i % 8, i / 8), 0) % 16).collect();
         assert!(distinct.len() > 8, "{distinct:?}");
+    }
+
+    #[test]
+    fn every_ground_but_bare_rock_has_its_painting() {
+        for kind in BY_RANK {
+            let expected = (kind != Terrain::Mountain).then(|| terrain_key(kind));
+            assert_eq!(paint_of(kind).texture, expected);
+        }
     }
 
     #[test]

@@ -31,7 +31,7 @@ pub struct MenuState {
 /// The game's name across the sky, over a soft pool of shade.
 fn title(ui: &Ui, line: &str) {
     let centre = ui.frame_rect(720.0, 214.0, 0.0, 0.0).point();
-    style::soft_ellipse(centre, ui.s(560.0), ui.s(180.0), Color::new(0.05, 0.02, 0.04, 0.62));
+    style::soft_ellipse(centre, ui.s(560.0), ui.s(180.0), Color::new(0.05, 0.02, 0.04, 0.46));
     ui.logo("Realmforge", ui.frame_rect(120.0, 100.0, 1200.0, 180.0), LOGO);
     // A brass rule with a gem at its middle.
     let rule = ui.frame_rect(470.0, 288.0, 500.0, 3.0);

@@ -116,7 +116,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     };
 
     let foot = side.bottom() - 58.0;
-    let hire = ui.button(ui.rect(x, foot, half, 44.0), "Hire Hero (2500 gold)", true);
+    let hire = ui.button(ui.rect(x, foot, half, 44.0), "Hire Hero (2500g)", true);
     let back = ui.button(ui.rect(x + half + GAP, foot, half, 44.0), "Back to map", true);
 
     match moved.or(command).or(hire.then_some(Command::Hire)) {

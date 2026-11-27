@@ -96,6 +96,12 @@ fn foot(area: Rect, plot: Plot) -> Vec2 {
     vec2(area.x + plot.x * area.w, area.y + plot.y * area.h)
 }
 
+/// How dark the shadow under a building is: heavy on the volcano's ash, light on the
+/// bright shore and glade, where a heavy one looks like a smudge.
+fn shadow_strength(faction: &str) -> f32 {
+    if faction == "emberkin" { 0.55 } else { 0.32 }
+}
+
 /// The space the building on `plot` takes up on screen.
 fn footprint(ui: &Ui, area: Rect, faction: &FactionId, plot: Plot) -> Rect {
     let foot = foot(area, plot);
@@ -128,7 +134,7 @@ fn building(ui: &Ui, content: &Content, area: Rect, faction: &FactionId, placed:
         foot - vec2(-space.w * 0.04, space.h * 0.07),
         space.w * 0.60,
         (space.w * 0.17).min(space.h * 0.2),
-        Color::new(0.03, 0.02, 0.0, 0.55),
+        Color::new(0.03, 0.02, 0.0, shadow_strength(faction.as_str())),
     );
     match ui.art.building(faction, plot.key) {
         // Into exactly the box that answers the pointer, wherever the picture's foot is.
