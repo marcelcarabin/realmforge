@@ -1,0 +1,12 @@
+[package]
+name = "realm-ai"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+realm-core.workspace = true
+realm-game = { path = "../game" }
+realm-adventure = { path = "../adventure" }
+realm-town = { path = "../town" }
+realm-content = { path = "../content" }

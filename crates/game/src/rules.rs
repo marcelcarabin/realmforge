@@ -2,6 +2,7 @@
 
 use realm_content::{BuildingEffect, Content};
 use realm_core::{BuildingId, Resources, UnitId, UnitStats};
+use realm_combat::UnitLookup;
 use realm_town::TownRules;
 
 /// Read-only view of the game content that the rule crates query.
@@ -58,6 +59,12 @@ impl TownRules for Rules<'_> {
 
     fn unit(&self, u: &UnitId) -> Option<UnitStats> {
         self.content.unit(u).cloned()
+    }
+}
+
+impl UnitLookup for Rules<'_> {
+    fn unit(&self, id: &UnitId) -> Option<&UnitStats> {
+        self.content.unit(id)
     }
 }
 

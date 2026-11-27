@@ -363,6 +363,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "realm-ai"
+version = "0.1.0"
+dependencies = [
+ "realm-adventure",
+ "realm-content",
+ "realm-core",
+ "realm-game",
+ "realm-town",
+]
+
+[[package]]
 name = "realm-combat"
 version = "0.1.0"
 dependencies = [
@@ -389,6 +400,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "realm-game"
+version = "0.1.0"
+dependencies = [
+ "realm-adventure",
+ "realm-combat",
+ "realm-content",
+ "realm-core",
+ "realm-town",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "realm-town"
 version = "0.1.0"
 dependencies = [
@@ -403,8 +427,12 @@ dependencies = [
  "macroquad",
  "rand",
  "rand_chacha",
+ "realm-adventure",
+ "realm-ai",
+ "realm-combat",
  "realm-content",
  "realm-core",
+ "realm-game",
  "realm-town",
  "serde",
  "serde_json",

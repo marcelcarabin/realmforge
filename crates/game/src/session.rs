@@ -1,0 +1,826 @@
+//! A running game: the adventure world, the towns, pending battles and the turn flow.
+//!
+//! This is the one place where the rule crates meet. The UI and the computer players drive
+//! the game only through [`GameSession`]'s methods.
+
+use crate::rules::Rules;
+use realm_adventure::{daily_movement, generate, AdventureEvent, Foe, MapObject, MapParams, World};
+use realm_combat::{choose_action, Battle, BattleEvent, HeroSetup, Side, SideSetup};
+use realm_content::{BuildingEffect, Content};
+use realm_core::{
+    Army, BuildingId, Controller, FactionId, Hero, HeroId, Player, PlayerId, Resources, Tile, TownId,
+    UnitId,
+};
+use realm_town::Town;
+use serde::{Deserialize, Serialize};
+
+/// Map sizes offered when starting a game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MapSize {
+    Small,
+    Medium,
+    Large,
+}
+
+impl MapSize {
+    pub fn tiles(self) -> u32 {
+        match self {
+            MapSize::Small => 36,
+            MapSize::Medium => 72,
+            MapSize::Large => 108,
+        }
+    }
+}
+
+/// One seat at the table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerSetup {
+    pub name: String,
+    pub faction: FactionId,
+    pub controller: Controller,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewGame {
+    pub players: Vec<PlayerSetup>,
+    pub size: MapSize,
+    pub seed: u64,
+}
+
+/// Why a command was refused. A refused command changes nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameError {
+    Setup(String),
+    UnknownHero,
+    UnknownTown,
+    NotYourTurn,
+    NoPath,
+    BattleInProgress,
+    NoBattle,
+    Build(realm_town::BuildError),
+    Recruit(realm_town::RecruitError),
+}
+
+impl std::fmt::Display for GameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GameError::Setup(why) => write!(f, "cannot start game: {why}"),
+            GameError::UnknownHero => f.write_str("no such hero"),
+            GameError::UnknownTown => f.write_str("no such town"),
+            GameError::NotYourTurn => f.write_str("not your turn"),
+            GameError::NoPath => f.write_str("no path there"),
+            GameError::BattleInProgress => f.write_str("a battle is in progress"),
+            GameError::NoBattle => f.write_str("no battle in progress"),
+            GameError::Build(e) => write!(f, "cannot build: {e:?}"),
+            GameError::Recruit(e) => write!(f, "cannot recruit: {e:?}"),
+        }
+    }
+}
+
+impl std::error::Error for GameError {}
+
+/// Who the attacking hero is fighting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Opponent {
+    /// Neutral creatures guarding a tile.
+    Guard(Tile),
+    Hero(HeroId),
+    /// The garrison of an enemy town (the town is captured on victory).
+    Town(TownId),
+}
+
+/// A battle started on the adventure map, waiting to be fought to the end.
+pub struct PendingBattle {
+    pub battle: Battle,
+    pub attacker: HeroId,
+    pub opponent: Opponent,
+    /// Which sides a human plays; the rest are played by [`choose_action`].
+    pub human: [bool; 2],
+}
+
+/// What a finished battle did to the world, for the UI to report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BattleReport {
+    pub attacker_won: bool,
+    pub experience: u64,
+    pub captured_town: Option<TownId>,
+    pub level_ups: u32,
+}
+
+/// Everything in a save file. Content is not saved: it is embedded in the app.
+#[derive(Serialize, Deserialize)]
+struct SaveData {
+    world: World,
+    towns: Vec<Town>,
+    next_hero: u32,
+    seed: u64,
+    log: Vec<String>,
+}
+
+/// Experience needed to go from `level` to `level + 1`.
+pub fn experience_for_level(level: u32) -> u64 {
+    500 * u64::from(level) * u64::from(level + 1)
+}
+
+const STARTING_GOLD: i64 = 7500;
+
+pub struct GameSession {
+    pub content: Content,
+    pub world: World,
+    /// Indexed by `TownId.0`.
+    pub towns: Vec<Town>,
+    pub battle: Option<PendingBattle>,
+    /// Newest last; short lines for the UI's message log.
+    pub log: Vec<String>,
+    next_hero: u32,
+    seed: u64,
+}
+
+impl GameSession {
+    /// Generates a map and seats the players, each with a town, a hero and a small army.
+    pub fn new_game(content: Content, setup: &NewGame) -> Result<GameSession, GameError> {
+        let mut pool: Vec<&realm_core::UnitStats> = content.units.iter().collect();
+        pool.sort_by_key(|u| (u.tier, u.id.clone()));
+        let pool: Vec<UnitId> = pool.into_iter().map(|u| u.id.clone()).collect();
+        let size = setup.size.tiles();
+        let players = u8::try_from(setup.players.len()).map_err(|_| GameError::Setup("too many players".into()))?;
+        let generated = generate(MapParams { width: size, height: size, players, seed: setup.seed }, &pool)
+            .map_err(|e| GameError::Setup(e.to_string()))?;
+
+        let mut seated = Vec::new();
+        for (i, p) in setup.players.iter().enumerate() {
+            if content.faction(&p.faction).is_none() {
+                return Err(GameError::Setup(format!("unknown faction {}", p.faction)));
+            }
+            seated.push(Player {
+                id: PlayerId(i as u8),
+                name: p.name.clone(),
+                faction: p.faction.clone(),
+                controller: p.controller,
+                resources: Resources {
+                    gold: STARTING_GOLD,
+                    timber: 20,
+                    stone: 20,
+                    aether: 5,
+                    glimmer: 5,
+                    brimsalt: 5,
+                },
+                defeated: false,
+            });
+        }
+
+        let mut session = GameSession {
+            world: World::new(generated.map, generated.objects, seated),
+            towns: Vec::new(),
+            battle: None,
+            log: Vec::new(),
+            next_hero: 0,
+            seed: setup.seed,
+            content,
+        };
+
+        for (i, tile) in generated.town_tiles.iter().enumerate() {
+            let player = setup.players.get(i);
+            let faction = player
+                .map(|p| p.faction.clone())
+                .or_else(|| session.content.factions.get(i % session.content.factions.len()).map(|f| f.id.clone()))
+                .ok_or_else(|| GameError::Setup("no factions".into()))?;
+            let name = session.town_name(&faction, i);
+            let owner = player.map(|_| PlayerId(i as u8));
+            let mut town = Town::new(TownId(i as u32), name, faction.clone(), *tile, owner);
+            session.grant_start_buildings(&mut town);
+            if owner.is_none() {
+                // Unowned towns defend themselves with their first week of recruits.
+                for (unit, count) in std::mem::take(&mut town.available) {
+                    town.garrison.add(&unit, count);
+                }
+            }
+            session.towns.push(town);
+        }
+
+        for (i, start) in generated.start_tiles.iter().enumerate() {
+            let player = PlayerId(i as u8);
+            let faction = setup.players[i].faction.clone();
+            session.spawn_hero(player, &faction, *start, true)?;
+        }
+        let towns = session.towns.clone();
+        session.world.reveal_towns(|id| owner_of(&towns, id));
+        session.log("Day 1. The realm awaits.");
+        Ok(session)
+    }
+
+    fn town_name(&self, faction: &FactionId, index: usize) -> String {
+        const NAMES: [&str; 8] = ["Ashmere", "Saltwick", "Brackenholt", "Emberfall", "Gullhaven", "Thornridge", "Cindervale", "Mossbarrow"];
+        let base = NAMES[index % NAMES.len()];
+        match self.content.faction(faction) {
+            Some(f) => format!("{base} ({})", f.name),
+            None => base.to_string(),
+        }
+    }
+
+    /// A town starts with its lesser hall and its first two dwellings, stocked for week one.
+    fn grant_start_buildings(&self, town: &mut Town) {
+        let rules = Rules::new(&self.content);
+        let mut wanted: Vec<BuildingId> = vec![BuildingId::new("common.lesser_hall")];
+        for b in &self.content.buildings {
+            if b.faction.as_ref() == Some(&town.faction)
+                && matches!(b.effect, BuildingEffect::Dwelling { tier } if tier <= 2)
+            {
+                wanted.push(b.id.clone());
+            }
+        }
+        wanted.retain(|b| self.content.building(b).is_some());
+        let free = Resources { gold: i64::MAX / 4, timber: i64::MAX / 4, stone: i64::MAX / 4, aether: i64::MAX / 4, glimmer: i64::MAX / 4, brimsalt: i64::MAX / 4 };
+        for b in wanted {
+            town.built_today = false;
+            let _ = realm_town::build(town, &b, &free, &rules);
+        }
+        town.built_today = false;
+        let _ = rules;
+    }
+
+    /// Places a new hero of `faction` at `tile`; `starter` heroes come with a small army.
+    pub fn spawn_hero(&mut self, owner: PlayerId, faction: &FactionId, tile: Tile, starter: bool) -> Result<HeroId, GameError> {
+        let taken: Vec<_> = self.world.heroes.iter().map(|h| h.def.clone()).collect();
+        let def = self
+            .content
+            .heroes
+            .iter()
+            .filter(|h| &h.faction == faction)
+            .find(|h| !taken.contains(&h.id))
+            .or_else(|| self.content.heroes.iter().find(|h| &h.faction == faction))
+            .ok_or_else(|| GameError::Setup(format!("no heroes for {faction}")))?
+            .clone();
+        let mut army = Army::default();
+        if starter {
+            let mut units: Vec<_> = self.content.units_of(faction).collect();
+            units.sort_by_key(|u| u.tier);
+            if let Some(u) = units.first() {
+                army.add(&u.id, 14);
+            }
+            if let Some(u) = units.get(1) {
+                army.add(&u.id, 6);
+            }
+        }
+        let id = HeroId(self.next_hero);
+        self.next_hero += 1;
+        let mut hero = Hero {
+            id,
+            def: def.id.clone(),
+            owner,
+            position: tile,
+            attributes: def.attributes,
+            level: 1,
+            experience: 0,
+            focus: def.attributes.lore * 10,
+            movement: 0,
+            army,
+            spells: def.starting_spells.clone(),
+        };
+        hero.movement = daily_movement(&hero);
+        if !self.world.add_hero(hero) {
+            return Err(GameError::Setup("hero tile is blocked".into()));
+        }
+        Ok(id)
+    }
+
+    pub fn rules(&self) -> Rules<'_> {
+        Rules::new(&self.content)
+    }
+
+    pub fn log(&mut self, line: impl Into<String>) {
+        self.log.push(line.into());
+        if self.log.len() > 200 {
+            self.log.remove(0);
+        }
+    }
+
+    pub fn current_player(&self) -> &Player {
+        self.world
+            .player(self.world.current_player)
+            .unwrap_or(&self.world.players[0])
+    }
+
+    pub fn is_human_turn(&self) -> bool {
+        self.current_player().controller == Controller::Human
+    }
+
+    pub fn town(&self, id: TownId) -> Option<&Town> {
+        self.towns.get(id.0 as usize)
+    }
+
+    pub fn town_at(&self, tile: Tile) -> Option<&Town> {
+        self.towns.iter().find(|t| t.position == tile)
+    }
+
+    pub fn hero_name(&self, id: HeroId) -> String {
+        self.world
+            .hero(id)
+            .and_then(|h| self.content.hero(&h.def))
+            .map_or_else(|| format!("Hero {}", id.0), |d| d.name.clone())
+    }
+
+    /// The winner, once every other player is defeated.
+    pub fn winner(&self) -> Option<PlayerId> {
+        let alive: Vec<_> = self.world.players.iter().filter(|p| !p.defeated).collect();
+        match alive.as_slice() {
+            [only] if self.world.players.len() > 1 => Some(only.id),
+            _ => None,
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Adventure map
+    // -----------------------------------------------------------------------------------------
+
+    /// Moves a hero of the current player towards `to`, handling whatever it runs into.
+    pub fn move_hero(&mut self, hero: HeroId, to: Tile) -> Result<Vec<AdventureEvent>, GameError> {
+        if self.battle.is_some() {
+            return Err(GameError::BattleInProgress);
+        }
+        let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;
+        if h.owner != self.world.current_player {
+            return Err(GameError::NotYourTurn);
+        }
+        let path = realm_adventure::path(&self.world, h.position, to, hero).ok_or(GameError::NoPath)?;
+        let events = self.world.move_hero(hero, &path);
+        for event in &events {
+            self.handle_event(event);
+        }
+        Ok(events)
+    }
+
+    fn handle_event(&mut self, event: &AdventureEvent) {
+        match event {
+            AdventureEvent::PileCollected { kind, amount, .. } => self.log(format!("Picked up {amount} {kind:?}.")),
+            AdventureEvent::ChestOpened { gold, .. } => self.log(format!("Found a chest with {gold} gold.")),
+            AdventureEvent::MineClaimed { kind, .. } => self.log(format!("Claimed a {kind:?} mine.")),
+            AdventureEvent::ShrineVisited { attribute, amount, .. } => {
+                self.log(format!("A shrine grants +{amount} {attribute:?}."))
+            }
+            AdventureEvent::BattleRequested { attacker, tile, foe } => {
+                let opponent = match foe {
+                    Foe::Guard => Opponent::Guard(*tile),
+                    Foe::Hero(id) => Opponent::Hero(*id),
+                };
+                if let Err(e) = self.start_battle(*attacker, opponent) {
+                    self.log(format!("Battle could not start: {e}"));
+                }
+            }
+            AdventureEvent::EnterTown { hero, town } => self.enter_town(*hero, *town),
+            _ => {}
+        }
+    }
+
+    fn enter_town(&mut self, hero: HeroId, town: TownId) {
+        let Some(owner) = self.world.hero(hero).map(|h| h.owner) else { return };
+        let Some(t) = self.towns.get(town.0 as usize) else { return };
+        if t.owner == Some(owner) {
+            return;
+        }
+        if t.garrison.is_empty() {
+            self.capture_town(town, owner);
+        } else if let Err(e) = self.start_battle(hero, Opponent::Town(town)) {
+            self.log(format!("Siege could not start: {e}"));
+        }
+    }
+
+    fn capture_town(&mut self, town: TownId, owner: PlayerId) {
+        if let Some(t) = self.towns.get_mut(town.0 as usize) {
+            t.owner = Some(owner);
+            let name = t.name.clone();
+            self.log(format!("{name} has been captured."));
+        }
+        let towns = self.towns.clone();
+        self.world.reveal_towns(|id| owner_of(&towns, id));
+        self.world.update_defeats(|id| owner_of(&towns, id));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Towns
+    // -----------------------------------------------------------------------------------------
+
+    pub fn build(&mut self, town: TownId, building: &BuildingId) -> Result<(), GameError> {
+        let owner = self.owned_town_check(town)?;
+        let stock = self.world.player(owner).map(|p| p.resources).unwrap_or_default();
+        let rules = Rules::new(&self.content);
+        let t = self.towns.get_mut(town.0 as usize).ok_or(GameError::UnknownTown)?;
+        let left = realm_town::build(t, building, &stock, &rules).map_err(GameError::Build)?;
+        if let Some(p) = self.world.player_mut(owner) {
+            p.resources = left;
+        }
+        let name = self.content.building(building).map_or_else(|| building.to_string(), |b| b.name.clone());
+        self.log(format!("Built {name}."));
+        Ok(())
+    }
+
+    /// Recruits into the hero standing in the town, or into the garrison when none is there.
+    pub fn recruit(&mut self, town: TownId, unit: &UnitId, count: u32) -> Result<(), GameError> {
+        let owner = self.owned_town_check(town)?;
+        let position = self.town(town).ok_or(GameError::UnknownTown)?.position;
+        let visitor = self.world.heroes.iter().position(|h| h.position == position && h.owner == owner);
+        let mut stock = self.world.player(owner).map(|p| p.resources).unwrap_or_default();
+        let rules = Rules::new(&self.content);
+        let t = self.towns.get_mut(town.0 as usize).ok_or(GameError::UnknownTown)?;
+        match visitor {
+            Some(i) => realm_town::recruit(t, unit, count, &mut stock, &mut self.world.heroes[i].army, &rules),
+            None => {
+                let mut garrison = std::mem::take(&mut t.garrison);
+                let r = realm_town::recruit(t, unit, count, &mut stock, &mut garrison, &rules);
+                t.garrison = garrison;
+                r
+            }
+        }
+        .map_err(GameError::Recruit)?;
+        if let Some(p) = self.world.player_mut(owner) {
+            p.resources = stock;
+        }
+        Ok(())
+    }
+
+    /// Hires a new hero at a town with a tavern, for 2500 gold.
+    pub fn hire_hero(&mut self, town: TownId) -> Result<HeroId, GameError> {
+        const HERO_COST: i64 = 2500;
+        let owner = self.owned_town_check(town)?;
+        let t = self.town(town).ok_or(GameError::UnknownTown)?;
+        let (position, faction) = (t.position, t.faction.clone());
+        let has_tavern = t.built.iter().any(|b| matches!(self.content.building(b).map(|d| d.effect), Some(BuildingEffect::Tavern)));
+        if !has_tavern {
+            return Err(GameError::Build(realm_town::BuildError::MissingRequirement(BuildingId::new("common.tavern"))));
+        }
+        if self.world.player(owner).map_or(0, |p| p.resources.gold) < HERO_COST {
+            return Err(GameError::Recruit(realm_town::RecruitError::CannotAfford));
+        }
+        if self.world.hero_at(position).is_some() {
+            return Err(GameError::Setup("the town gate is occupied".into()));
+        }
+        let id = self.spawn_hero(owner, &faction, position, false)?;
+        if let Some(p) = self.world.player_mut(owner) {
+            p.resources.gold -= HERO_COST;
+        }
+        let name = self.hero_name(id);
+        self.log(format!("{name} joins your cause."));
+        Ok(id)
+    }
+
+    fn owned_town_check(&self, town: TownId) -> Result<PlayerId, GameError> {
+        let t = self.town(town).ok_or(GameError::UnknownTown)?;
+        match t.owner {
+            Some(o) if o == self.world.current_player => Ok(o),
+            _ => Err(GameError::NotYourTurn),
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Turns
+    // -----------------------------------------------------------------------------------------
+
+    /// Ends the current player's turn. Runs the start of the next day and week as needed.
+    pub fn end_turn(&mut self) -> Result<Vec<AdventureEvent>, GameError> {
+        if self.battle.is_some() {
+            return Err(GameError::BattleInProgress);
+        }
+        let towns = self.towns.clone();
+        let events = self.world.end_turn(|id| owner_of(&towns, id));
+        for event in &events {
+            match event {
+                AdventureEvent::DayStarted { date } => {
+                    self.start_day();
+                    self.log(format!("Day {} (week {}).", date.day, date.week()));
+                }
+                AdventureEvent::WeekStarted { week } => {
+                    let rules = Rules::new(&self.content);
+                    for t in &mut self.towns {
+                        realm_town::start_of_week(t, &rules);
+                    }
+                    self.log(format!("Week {week} begins: creatures multiply."));
+                }
+                AdventureEvent::PlayerDefeated { player } => {
+                    let name = self.world.player(*player).map(|p| p.name.clone()).unwrap_or_default();
+                    self.log(format!("{name} has been defeated."));
+                }
+                _ => {}
+            }
+        }
+        Ok(events)
+    }
+
+    fn start_day(&mut self) {
+        let rules = Rules::new(&self.content);
+        let mut income: Vec<(PlayerId, Resources)> = Vec::new();
+        for t in &mut self.towns {
+            realm_town::start_of_day(t);
+            if let Some(owner) = t.owner {
+                income.push((owner, realm_town::daily_income(t, &rules)));
+            }
+        }
+        for (owner, r) in income {
+            if let Some(p) = self.world.player_mut(owner) {
+                p.resources += r;
+            }
+        }
+        for h in &mut self.world.heroes {
+            let max = h.attributes.lore * 10;
+            h.focus = (h.focus + 1 + h.attributes.lore).min(max).max(h.focus.min(max));
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Battles
+    // -----------------------------------------------------------------------------------------
+
+    fn hero_side(&self, hero: &Hero) -> SideSetup {
+        SideSetup {
+            army: hero.army.clone(),
+            hero: Some(HeroSetup {
+                attributes: hero.attributes,
+                focus: hero.focus,
+                spells: hero.spells.iter().filter_map(|s| self.content.spell(s).cloned()).collect(),
+            }),
+        }
+    }
+
+    fn start_battle(&mut self, attacker: HeroId, opponent: Opponent) -> Result<(), GameError> {
+        let hero = self.world.hero(attacker).ok_or(GameError::UnknownHero)?.clone();
+        let (defender, defender_owner) = match opponent {
+            Opponent::Guard(tile) => match self.world.objects.get(&tile) {
+                Some(MapObject::Guard { unit, count }) => {
+                    let mut army = Army::default();
+                    // Large guard groups split into several stacks.
+                    let stacks = (*count).clamp(1, 3);
+                    let per = (*count / stacks).max(1);
+                    for _ in 0..stacks {
+                        if let Some(slot) = army.slots.iter_mut().find(|s| s.is_none()) {
+                            *slot = Some(realm_core::Stack { unit: unit.clone(), count: per });
+                        }
+                    }
+                    (SideSetup { army, hero: None }, None)
+                }
+                _ => return Err(GameError::Setup("no guard there".into())),
+            },
+            Opponent::Hero(id) => {
+                let foe = self.world.hero(id).ok_or(GameError::UnknownHero)?.clone();
+                (self.hero_side(&foe), Some(foe.owner))
+            }
+            Opponent::Town(id) => {
+                let t = self.town(id).ok_or(GameError::UnknownTown)?;
+                (SideSetup { army: t.garrison.clone(), hero: None }, t.owner)
+            }
+        };
+        let attacker_human = self.controller(hero.owner) == Controller::Human;
+        let defender_human = defender_owner.is_some_and(|o| self.controller(o) == Controller::Human);
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let battle = Battle::new(self.hero_side(&hero), defender, &Rules::new(&self.content), self.seed)
+            .map_err(|e| GameError::Setup(e.to_string()))?;
+        let name = self.hero_name(attacker);
+        self.log(format!("{name} enters battle!"));
+        self.battle = Some(PendingBattle { battle, attacker, opponent, human: [attacker_human, defender_human] });
+        Ok(())
+    }
+
+    fn controller(&self, player: PlayerId) -> Controller {
+        self.world.player(player).map_or(Controller::Computer, |p| p.controller)
+    }
+
+    /// True when the battle's active stack belongs to a side a human plays.
+    pub fn battle_wants_human(&self) -> bool {
+        let Some(pending) = &self.battle else { return false };
+        pending
+            .battle
+            .active()
+            .and_then(|id| pending.battle.stack(id))
+            .is_some_and(|s| pending.human[s.side.index()])
+    }
+
+    /// Applies one action in the pending battle.
+    pub fn battle_action(&mut self, action: realm_combat::Action) -> Result<Vec<BattleEvent>, GameError> {
+        let pending = self.battle.as_mut().ok_or(GameError::NoBattle)?;
+        pending.battle.apply(action).map_err(|e| GameError::Setup(format!("{e:?}")))
+    }
+
+    /// Lets the computer play one action for its side.
+    pub fn battle_ai_step(&mut self) -> Result<Vec<BattleEvent>, GameError> {
+        let pending = self.battle.as_mut().ok_or(GameError::NoBattle)?;
+        let action = choose_action(&pending.battle);
+        pending.battle.apply(action).map_err(|e| GameError::Setup(format!("{e:?}")))
+    }
+
+    /// Plays the rest of the battle with the computer for both sides.
+    pub fn auto_resolve(&mut self) -> Result<BattleReport, GameError> {
+        let mut guard = 0;
+        while self.battle.as_ref().is_some_and(|b| b.battle.outcome().is_none()) && guard < 100_000 {
+            self.battle_ai_step()?;
+            guard += 1;
+        }
+        self.finish_battle()
+    }
+
+    /// Once the battle has an outcome, applies it to the world and clears it.
+    pub fn finish_battle(&mut self) -> Result<BattleReport, GameError> {
+        let pending = self.battle.as_ref().ok_or(GameError::NoBattle)?;
+        let outcome = pending.battle.outcome().ok_or(GameError::BattleInProgress)?.clone();
+        let pending = self.battle.take().ok_or(GameError::NoBattle)?;
+        let attacker_won = outcome.winner == Side::Attacker;
+        let mut report = BattleReport { attacker_won, experience: outcome.experience, captured_town: None, level_ups: 0 };
+        let retreated = outcome.ending == realm_combat::Ending::Retreated;
+
+        // Survivors go back to their owners.
+        if let Some(h) = self.world.hero_mut(pending.attacker) {
+            h.army = outcome.survivors[0].clone();
+            if let Some(f) = outcome.focus_left[0] {
+                h.focus = f;
+            }
+        }
+        match pending.opponent {
+            Opponent::Guard(tile) => {
+                if attacker_won {
+                    self.world.remove_guard(tile);
+                } else if let Some(MapObject::Guard { count, .. }) = self.world.objects.get_mut(&tile) {
+                    let left: u32 = outcome.survivors[1].stacks().map(|s| s.count).sum();
+                    *count = left.max(1);
+                }
+            }
+            Opponent::Hero(id) => {
+                if let Some(h) = self.world.hero_mut(id) {
+                    h.army = outcome.survivors[1].clone();
+                    if let Some(f) = outcome.focus_left[1] {
+                        h.focus = f;
+                    }
+                }
+                if attacker_won {
+                    self.world.remove_hero(id);
+                }
+            }
+            Opponent::Town(id) => {
+                if let Some(t) = self.towns.get_mut(id.0 as usize) {
+                    t.garrison = outcome.survivors[1].clone();
+                }
+                if attacker_won {
+                    if let Some(owner) = self.world.hero(pending.attacker).map(|h| h.owner) {
+                        self.capture_town(id, owner);
+                        report.captured_town = Some(id);
+                    }
+                }
+            }
+        }
+
+        let winner_hero = if attacker_won {
+            Some(pending.attacker)
+        } else if let Opponent::Hero(id) = pending.opponent {
+            Some(id)
+        } else {
+            None
+        };
+        if let Some(id) = winner_hero {
+            report.level_ups = self.grant_experience(id, outcome.experience);
+        }
+        // A hero that fled keeps its survivors but is done for the day.
+        if retreated && !attacker_won {
+            if let Some(h) = self.world.hero_mut(pending.attacker) {
+                h.movement = 0;
+            }
+        }
+        // A beaten attacking hero with no army left leaves the map.
+        let attacker_gone = !attacker_won && self.world.hero(pending.attacker).is_none_or(|h| h.army.is_empty());
+        if attacker_gone {
+            let name = self.hero_name(pending.attacker);
+            self.world.remove_hero(pending.attacker);
+            self.log(format!("{name} has fallen."));
+        } else {
+            let name = self.hero_name(pending.attacker);
+            self.log(if attacker_won { format!("{name} is victorious!") } else { format!("{name} was beaten back.") });
+        }
+        let towns = self.towns.clone();
+        self.world.update_defeats(|id| owner_of(&towns, id));
+        Ok(report)
+    }
+
+    /// Adds experience and applies level-ups; returns how many levels were gained.
+    fn grant_experience(&mut self, hero: HeroId, amount: u64) -> u32 {
+        let Some(h) = self.world.hero_mut(hero) else { return 0 };
+        h.experience += amount;
+        let mut gained = 0;
+        while h.experience >= experience_for_level(h.level) {
+            h.level += 1;
+            gained += 1;
+            // Attributes rise in a fixed cycle: might, ward, arcana, lore.
+            match h.level % 4 {
+                0 => h.attributes.might += 1,
+                1 => h.attributes.ward += 1,
+                2 => h.attributes.arcana += 1,
+                _ => h.attributes.lore += 1,
+            }
+        }
+        gained
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Saving
+    // -----------------------------------------------------------------------------------------
+
+    pub fn save_json(&self) -> Result<String, GameError> {
+        if self.battle.is_some() {
+            return Err(GameError::BattleInProgress);
+        }
+        let data = SaveData { world: self.world.clone(), towns: self.towns.clone(), next_hero: self.next_hero, seed: self.seed, log: self.log.clone() };
+        serde_json::to_string(&data).map_err(|e| GameError::Setup(e.to_string()))
+    }
+
+    pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
+        let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
+        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed })
+    }
+}
+
+/// Owner of a town, for the adventure crate's ownership callbacks.
+pub fn owner_of(towns: &[Town], id: TownId) -> Option<PlayerId> {
+    towns.get(id.0 as usize).and_then(|t| t.owner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn two_player(controllers: [Controller; 2]) -> GameSession {
+        let content = Content::load_embedded().expect("content");
+        let factions: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
+        let setup = NewGame {
+            players: vec![
+                PlayerSetup { name: "Red".into(), faction: factions[0].clone(), controller: controllers[0] },
+                PlayerSetup { name: "Blue".into(), faction: factions[1].clone(), controller: controllers[1] },
+            ],
+            size: MapSize::Small,
+            seed: 7,
+        };
+        GameSession::new_game(content, &setup).expect("game starts")
+    }
+
+    #[test]
+    fn new_game_seats_players_with_towns_and_heroes() {
+        let s = two_player([Controller::Human, Controller::Human]);
+        assert_eq!(s.world.players.len(), 2);
+        assert_eq!(s.world.heroes.len(), 2);
+        assert!(s.towns.iter().filter(|t| t.owner.is_some()).count() >= 2);
+        for t in s.towns.iter().filter(|t| t.owner.is_some()) {
+            assert!(!t.available.is_empty(), "{} has recruits", t.name);
+        }
+        assert!(s.world.heroes.iter().all(|h| !h.army.is_empty() && h.movement > 0));
+    }
+
+    #[test]
+    fn build_recruit_and_end_turn() {
+        let mut s = two_player([Controller::Human, Controller::Human]);
+        let town = s.towns.iter().find(|t| t.owner == Some(PlayerId(0))).unwrap().id;
+        s.build(town, &BuildingId::new("common.tavern")).expect("tavern");
+        assert!(s.build(town, &BuildingId::new("common.fort")).is_err(), "one build per day");
+        let (unit, _) = s.town(town).unwrap().available[0].clone();
+        let gold = s.current_player().resources.gold;
+        s.recruit(town, &unit, 2).expect("recruit");
+        assert!(s.current_player().resources.gold < gold);
+        s.end_turn().unwrap();
+        assert_eq!(s.world.current_player, PlayerId(1));
+        s.end_turn().unwrap();
+        assert_eq!(s.world.date.day, 2);
+        assert!(s.build(town, &BuildingId::new("common.fort")).is_ok(), "new day, new build");
+    }
+
+    #[test]
+    fn heroes_walk_and_battles_resolve() {
+        let mut s = two_player([Controller::Computer, Controller::Computer]);
+        let hero = s.world.heroes[0].id;
+        // Walk towards every guard until one battle happens.
+        let guards: Vec<Tile> = s
+            .world
+            .objects
+            .iter()
+            .filter(|(_, o)| matches!(o, MapObject::Guard { .. }))
+            .map(|(t, _)| *t)
+            .collect();
+        let mut fought = false;
+        'outer: for _day in 0..20 {
+            for g in &guards {
+                let _ = s.move_hero(hero, *g);
+                if s.battle.is_some() {
+                    s.auto_resolve().expect("resolves");
+                    fought = true;
+                    break 'outer;
+                }
+            }
+            s.end_turn().unwrap();
+            while s.world.current_player != PlayerId(0) {
+                s.end_turn().unwrap();
+            }
+        }
+        assert!(fought, "hero reached a guard within 20 days");
+        assert!(s.battle.is_none());
+    }
+
+    #[test]
+    fn save_round_trip() {
+        let s = two_player([Controller::Human, Controller::Computer]);
+        let json = s.save_json().unwrap();
+        let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &json).unwrap();
+        assert_eq!(loaded.world, s.world);
+        assert_eq!(loaded.towns, s.towns);
+    }
+}

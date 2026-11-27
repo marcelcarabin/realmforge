@@ -8,7 +8,9 @@ Original turn-based fantasy strategy game for macOS, in Rust. Local play only: s
 - `crates/combat`: hex battle rules and battle AI. Pure logic.
 - `crates/adventure`: adventure map, generation, pathfinding, turns. Pure logic.
 - `crates/town`: buildings, recruitment, growth, income. Pure logic.
-- Later: `crates/ai` (adventure AI), `crates/app` (macroquad UI and `main`).
+- `crates/game` (`realm-game`): `GameSession`, the only place the rule crates meet: new game, move, build, recruit, hire, end turn, battles, saves. Pure logic.
+- `crates/ai` (`realm-ai`): computer player; `play_turn(&mut GameSession) -> AiStatus`.
+- `crates/app` (`realmforge` binary): macroquad UI. `app.rs` holds `App` and the `Screen` state machine; `world/` draws every screen but battles; `battle/` draws battles.
 
 ## Rules
 - Logic crates never render, never touch the filesystem except `content`'s loader, and take an explicit seeded RNG (`rand_chacha::ChaCha8Rng`) so results are reproducible.

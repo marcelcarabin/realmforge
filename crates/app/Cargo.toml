@@ -12,6 +12,10 @@ path = "src/main.rs"
 realm-core.workspace = true
 realm-content = { path = "../content" }
 realm-town = { path = "../town" }
+realm-game = { path = "../game" }
+realm-ai = { path = "../ai" }
+realm-combat = { path = "../combat" }
+realm-adventure = { path = "../adventure" }
 serde.workspace = true
 serde_json.workspace = true
 rand.workspace = true
