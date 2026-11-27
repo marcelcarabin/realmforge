@@ -1,0 +1,2 @@
+# id file width height anchor_x anchor_y (written by post.py)
+unit/emberkin.anvilguard unit/emberkin.anvilguard.png 384 512 203.5 511.0

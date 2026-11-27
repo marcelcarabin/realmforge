@@ -1,0 +1,12 @@
+{
+ "unit/emberkin.anvilguard": {
+  "file": "unit/emberkin.anvilguard.png",
+  "width": 384,
+  "height": 512,
+  "anchor": [
+   203.5,
+   511.0
+  ],
+  "source": "1:True:isnet-general-use:838cadb1539d35c20b29ec17e81e3df5ffeb7276"
+ }
+}

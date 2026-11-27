@@ -7,6 +7,9 @@ APP="$HOME/Applications/Realmforge.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/realmforge "$APP/Contents/MacOS/Realmforge"
+# Painted art, loaded at run time (made by assets-src/gen/post.py).
+cp -R crates/app/assets/art "$APP/Contents/Resources/art"
+rm -f "$APP/Contents/Resources/art/.state.json"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
