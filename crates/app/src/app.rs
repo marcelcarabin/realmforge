@@ -1,7 +1,5 @@
 //! Shared app state and the screen state machine. Owned by the boss; workers read it and may
 //! ask for changes via BLOCKED.
-// Temporary while the screens are stubs; the boss removes this once the UI is wired up.
-#![allow(dead_code)]
 
 use realm_core::{PlayerId, TownId};
 use realm_game::GameSession;

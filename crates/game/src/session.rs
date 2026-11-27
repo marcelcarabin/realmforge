@@ -59,6 +59,8 @@ pub enum GameError {
     NoBattle,
     Build(realm_town::BuildError),
     Recruit(realm_town::RecruitError),
+    /// The battle engine refused an action.
+    Battle(String),
 }
 
 impl std::fmt::Display for GameError {
@@ -73,6 +75,7 @@ impl std::fmt::Display for GameError {
             GameError::NoBattle => f.write_str("no battle in progress"),
             GameError::Build(e) => write!(f, "cannot build: {e:?}"),
             GameError::Recruit(e) => write!(f, "cannot recruit: {e:?}"),
+            GameError::Battle(e) => write!(f, "battle: {e}"),
         }
     }
 }
@@ -634,14 +637,14 @@ impl GameSession {
     /// Applies one action in the pending battle.
     pub fn battle_action(&mut self, action: realm_combat::Action) -> Result<Vec<BattleEvent>, GameError> {
         let pending = self.battle.as_mut().ok_or(GameError::NoBattle)?;
-        pending.battle.apply(action).map_err(|e| GameError::Setup(format!("{e:?}")))
+        pending.battle.apply(action).map_err(|e| GameError::Battle(format!("{e:?}")))
     }
 
     /// Lets the computer play one action for its side.
     pub fn battle_ai_step(&mut self) -> Result<Vec<BattleEvent>, GameError> {
         let pending = self.battle.as_mut().ok_or(GameError::NoBattle)?;
         let action = choose_action(&pending.battle);
-        pending.battle.apply(action).map_err(|e| GameError::Setup(format!("{e:?}")))
+        pending.battle.apply(action).map_err(|e| GameError::Battle(format!("{e:?}")))
     }
 
     /// Plays the rest of the battle with the computer for both sides.
@@ -687,7 +690,10 @@ impl GameSession {
                     }
                 }
                 if attacker_won {
+                    // Beaten or fled, the defending hero leaves the map.
+                    let name = self.hero_name(id);
                     self.world.remove_hero(id);
+                    self.log(if retreated { format!("{name} flees the field.") } else { format!("{name} is lost.") });
                 }
             }
             Opponent::Town(id) => {
