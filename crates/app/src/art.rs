@@ -2,7 +2,7 @@
 //!
 //! The files are made by `assets-src/gen/post.py`, which also writes `manifest.txt`: one line
 //! per picture with its file, size and anchor (foot point). Every accessor returns `None` for
-//! art that is missing or unreadable, so callers can fall back to the old sprites.
+//! art that is missing or unreadable, so callers can fall back to code-drawn shapes.
 //!
 //! A picture is decoded the first time it is asked for. macroquad has no safe way to build GPU
 //! mipmaps, so each [`Sprite`] keeps its own half-size copies and the draw helpers pick the one

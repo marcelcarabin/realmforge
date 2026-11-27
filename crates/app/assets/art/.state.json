@@ -511,13 +511,13 @@
  },
  "object/hero.tidewardens": {
   "file": "object/hero.tidewardens.png",
-  "width": 512,
-  "height": 278,
+  "width": 454,
+  "height": 508,
   "anchor": [
-   332.0,
-   265.0
+   308.0,
+   497.0
   ],
-  "source": "4:True:isnet-general-use:513ad68352b25abbf25b05e09bca3f38d9f79135"
+  "source": "4:True:isnet-general-use:69dedbfef0f77d9f03347ca9449d2680d0563b00"
  },
  "object/hill.1": {
   "file": "object/hill.1.png",
