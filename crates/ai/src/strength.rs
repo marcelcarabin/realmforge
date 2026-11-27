@@ -17,10 +17,20 @@ pub(crate) fn army_strength(content: &Content, army: &Army) -> u64 {
         .sum()
 }
 
+/// The advantage, in percent of the foe's strength, wanted before attacking on `day`. The
+/// computer grows bolder as a game drags on, so that evenly matched games still end.
+pub(crate) fn wanted_percent(day: u32) -> u64 {
+    match day {
+        0..=56 => 150,
+        57..=84 => 125,
+        _ => 100,
+    }
+}
+
 /// Whether an army of strength `own` should attack one of strength `foe`: it must have
-/// creatures and be at least one and a half times as strong.
-pub(crate) fn outmatches(own: u64, foe: u64) -> bool {
-    own > 0 && own.saturating_mul(2) >= foe.saturating_mul(3)
+/// creatures and be at least `percent` as strong.
+pub(crate) fn outmatches(own: u64, foe: u64, percent: u64) -> bool {
+    own > 0 && own.saturating_mul(100) >= foe.saturating_mul(percent)
 }
 
 #[cfg(test)]
@@ -28,9 +38,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn attacks_only_with_a_half_again_advantage() {
-        assert!(outmatches(150, 100));
-        assert!(!outmatches(149, 100));
-        assert!(!outmatches(0, 0), "an empty army starts no fights");
+    fn attacks_only_with_the_wanted_advantage() {
+        assert!(outmatches(150, 100, 150));
+        assert!(!outmatches(149, 100, 150));
+        assert!(!outmatches(0, 0, 100), "an empty army starts no fights");
+    }
+
+    #[test]
+    fn grows_bolder_as_the_game_drags_on() {
+        assert_eq!(wanted_percent(1), 150);
+        assert!(wanted_percent(70) < 150);
+        assert_eq!(wanted_percent(200), 100);
     }
 }
