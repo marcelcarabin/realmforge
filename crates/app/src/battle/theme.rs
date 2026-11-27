@@ -44,14 +44,19 @@ impl Theme {
         }
     }
 
+    /// Ground so light that markings on it must be darker to show.
+    pub fn pale(self) -> bool {
+        matches!(self, Theme::Shore | Theme::Snow)
+    }
+
     /// The painted object standing on a blocked hex, picked by where it lies.
     pub fn obstacle_key(self, hex: Hex) -> &'static str {
         let choices: &[&str] = match self {
             Theme::Grass => &["rock.1", "tree.oak", "rock.1", "tree.dead"],
-            Theme::Volcanic => &["rock.1", "tree.dead"],
+            Theme::Volcanic => &["mountain.2"],
             Theme::Shore => &["rock.1", "tree.palm", "rock.1"],
             Theme::Forest => &["rock.1", "tree.pine", "tree.oak", "tree.dead"],
-            Theme::Snow => &["rock.1", "tree.snowpine"],
+            Theme::Snow => &["mountain.1", "tree.snowpine"],
         };
         let mixed = hex.q.wrapping_mul(7).wrapping_add(hex.r.wrapping_mul(3));
         choices[mixed.rem_euclid(choices.len() as i32) as usize]
@@ -125,6 +130,28 @@ mod tests {
             assert_eq!(Theme::choose(None, Some(&faction(name))), theme);
         }
         assert_eq!(Theme::choose(None, None), Theme::Grass);
+    }
+
+    #[test]
+    fn nothing_green_blocks_the_snow_or_the_ash() {
+        for hex in all_hexes() {
+            let snow = Theme::Snow.obstacle_key(hex);
+            assert!(["mountain.1", "tree.snowpine"].contains(&snow), "{snow}");
+            assert_eq!(Theme::Volcanic.obstacle_key(hex), "mountain.2");
+        }
+    }
+
+    #[test]
+    fn only_sand_and_snow_count_as_pale_ground() {
+        let pale = [
+            Theme::Grass,
+            Theme::Volcanic,
+            Theme::Shore,
+            Theme::Forest,
+            Theme::Snow,
+        ]
+        .map(Theme::pale);
+        assert_eq!(pale, [false, false, true, false, true]);
     }
 
     #[test]

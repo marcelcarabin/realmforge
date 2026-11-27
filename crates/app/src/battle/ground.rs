@@ -86,6 +86,16 @@ pub fn backdrop(pictures: Pictures, theme: Theme, screen: &ScreenLayout) {
         }
         None => plain_ground(theme, area),
     }
+    if theme.pale() {
+        // Pale ground would swallow the grid, the glows and the pale creatures.
+        draw_rectangle(
+            area.x,
+            area.y,
+            area.w,
+            area.h,
+            Color::new(0.05, 0.07, 0.13, 0.18),
+        );
+    }
     let u = screen.unit;
     edge_shade(area, 130.0 * u, Color::new(0.03, 0.02, 0.0, 0.52));
     let shade = Color::new(0.0, 0.0, 0.0, 0.34);
@@ -103,6 +113,7 @@ fn old_obstacle(sprites: &Sprites, key: &str, feet: Vec2, hex_width: f32) {
     let sprite = match key {
         "rock.1" => Some(sprites.pile(ResourceKind::Stone)),
         "tree.dead" => sprites.terrain_overlay(Terrain::Swamp, 3),
+        "mountain.1" | "mountain.2" => sprites.terrain_overlay(Terrain::Mountain, 2),
         _ => sprites.terrain_overlay(Terrain::Forest, 0),
     };
     let sprite = sprite.unwrap_or_else(|| sprites.pile(ResourceKind::Stone));
@@ -136,7 +147,7 @@ pub fn obstacle(pictures: Pictures, theme: Theme, layout: &HexLayout, hex: Hex) 
         return;
     };
     let tree = key.starts_with("tree.");
-    let (tall, across) = if tree { (1.75, 1.35) } else { (1.15, 1.08) };
+    let (tall, across) = if tree { (1.45, 1.1) } else { (1.15, 1.08) };
     let height = boxed_height(picture.size(), tall * wide, across * wide);
     art::draw_anchored(picture, feet, height, (hex.q + hex.r) % 2 != 0);
 }

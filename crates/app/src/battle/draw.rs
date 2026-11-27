@@ -9,6 +9,7 @@ use super::layout::HexLayout;
 use super::paint::{disc, faded, fan, rgb, soft_ellipse};
 use super::skin;
 use super::text::spell_name;
+use super::theme::Theme;
 use super::token::{active_ring, draw_body, draw_plaque, TokenPose};
 use super::View;
 use macroquad::prelude::*;
@@ -41,11 +42,40 @@ fn ring_hex(layout: &HexLayout, hex: Hex, inset: f32, thickness: f32, color: Col
     }
 }
 
+/// The colours of the grid and of reachable hexes on a kind of ground.
+struct Marks {
+    grid: Color,
+    /// Middle, rim and edge line of a reachable hex.
+    reach: [Color; 3],
+}
+
+fn marks(theme: Theme) -> Marks {
+    if theme.pale() {
+        Marks {
+            grid: Color::new(0.10, 0.10, 0.16, 0.24),
+            reach: [
+                Color::new(0.98, 0.68, 0.10, 0.10),
+                Color::new(0.92, 0.56, 0.04, 0.46),
+                Color::new(0.50, 0.28, 0.0, 0.62),
+            ],
+        }
+    } else {
+        Marks {
+            grid: Color::new(1.0, 0.97, 0.86, 0.15),
+            reach: [
+                Color::new(1.0, 0.96, 0.74, 0.05),
+                Color::new(1.0, 0.93, 0.62, 0.30),
+                Color::new(1.0, 0.95, 0.72, 0.40),
+            ],
+        }
+    }
+}
+
 /// Thin faint lines, so that the painted ground shows through.
-fn grid(layout: &HexLayout) {
+fn grid(layout: &HexLayout, marks: &Marks) {
     for hex in all_hexes() {
         ring_hex(layout, hex, 0.015, 1.0, Color::new(0.0, 0.0, 0.0, 0.15));
-        ring_hex(layout, hex, 0.055, 1.0, Color::new(1.0, 0.97, 0.86, 0.15));
+        ring_hex(layout, hex, 0.055, 1.0, marks.grid);
     }
 }
 
@@ -66,21 +96,11 @@ fn highlights(view: &View) {
                 }
             }
         }
+        let [heart, rim, line] = marks(view.theme).reach;
         for (hex, front) in covered {
             let strength = if front { 1.0 } else { 0.45 };
-            glow_hex(
-                layout,
-                hex,
-                Color::new(1.0, 0.96, 0.74, 0.05 * strength),
-                Color::new(1.0, 0.93, 0.62, 0.30 * strength),
-            );
-            ring_hex(
-                layout,
-                hex,
-                0.085,
-                1.0,
-                Color::new(1.0, 0.95, 0.72, 0.40 * strength),
-            );
+            glow_hex(layout, hex, faded(heart, strength), faded(rim, strength));
+            ring_hex(layout, hex, 0.085, 1.0, faded(line, strength));
         }
     }
     if view.idle {
@@ -445,7 +465,7 @@ pub fn battlefield(view: &View) {
             view.battle.focus(side),
         );
     }
-    grid(&screen.hex);
+    grid(&screen.hex, &marks(view.theme));
     highlights(view);
     aim(view);
     standing(view);
