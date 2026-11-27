@@ -1,6 +1,7 @@
 //! Realmforge: macOS app entry point and main loop.
 
 mod app;
+mod art;
 mod battle;
 mod sprites;
 mod style;

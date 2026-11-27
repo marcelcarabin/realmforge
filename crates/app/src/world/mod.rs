@@ -55,7 +55,7 @@ pub fn frame(app: &mut App) {
 
 fn draw_frame(app: &mut App, state: &mut State) {
     clear_background(BACKDROP);
-    let App { session, screen, notice, quit, sprites } = app;
+    let App { session, screen, notice, quit, sprites, art: _ } = app;
     let mut ui = Ui::gather(sprites);
     let mut game = Game { session, screen, notice, quit };
     let app = &mut game;

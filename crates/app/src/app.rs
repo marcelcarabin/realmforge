@@ -4,6 +4,7 @@
 use realm_core::{PlayerId, TownId};
 use realm_game::GameSession;
 
+use crate::art::Art;
 use crate::sprites::Sprites;
 
 /// Which screen is showing. Each frame `main` hands control to the module owning the screen.
@@ -34,12 +35,15 @@ pub struct App {
     pub quit: bool,
     /// All art and fonts, loaded once at start-up.
     pub sprites: Sprites,
+    /// Painted art, read from disk as it is first drawn; `sprites` covers what is missing.
+    #[allow(dead_code)] // remove once a screen reads it
+    pub art: Art,
 }
 
 impl App {
     /// Call after the window exists: loading the art creates GPU textures.
     pub fn new() -> Self {
-        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false, sprites: Sprites::load() }
+        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false, sprites: Sprites::load(), art: Art::load() }
     }
 
     /// Where to go after a battle finishes (the battle module calls this).
