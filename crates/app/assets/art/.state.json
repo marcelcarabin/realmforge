@@ -149,6 +149,56 @@
   ],
   "source": "4:True:isnet-general-use:02b8edaad2f18da6093949ca9f6e379fd5acd7a0"
  },
+ "building/thornfolk.dwelling_3": {
+  "file": "building/thornfolk.dwelling_3.png",
+  "width": 512,
+  "height": 417,
+  "anchor": [
+   259.5,
+   407.0
+  ],
+  "source": "4:True:isnet-general-use:c253527704d73b711614346377a34149322a1785"
+ },
+ "building/thornfolk.dwelling_4": {
+  "file": "building/thornfolk.dwelling_4.png",
+  "width": 495,
+  "height": 512,
+  "anchor": [
+   243.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:c0e5d15c5550719755c0e8c41d0386c6074e1b2f"
+ },
+ "building/thornfolk.dwelling_5": {
+  "file": "building/thornfolk.dwelling_5.png",
+  "width": 512,
+  "height": 485,
+  "anchor": [
+   258.0,
+   474.0
+  ],
+  "source": "4:True:isnet-general-use:2ff05ec5b059c5b63140e198023378a27d108e65"
+ },
+ "building/thornfolk.dwelling_6": {
+  "file": "building/thornfolk.dwelling_6.png",
+  "width": 512,
+  "height": 477,
+  "anchor": [
+   258.5,
+   466.0
+  ],
+  "source": "4:True:isnet-general-use:b41b2d1326b481ddc21e31c56255c2641a54a0b3"
+ },
+ "building/thornfolk.dwelling_7": {
+  "file": "building/thornfolk.dwelling_7.png",
+  "width": 501,
+  "height": 512,
+  "anchor": [
+   254.0,
+   502.0
+  ],
+  "source": "4:True:isnet-general-use:1ade240580f97ee2617c1e3a9dc5b5381e0f3783"
+ },
  "building/thornfolk.fort": {
   "file": "building/thornfolk.fort.png",
   "width": 512,
