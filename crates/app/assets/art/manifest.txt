@@ -14,6 +14,11 @@ building/emberkin.market building/emberkin.market.png 512 351 262.5 341.0
 building/emberkin.tavern building/emberkin.tavern.png 512 453 242.5 442.0
 building/thornfolk.dwelling_1 building/thornfolk.dwelling_1.png 512 463 258.5 452.0
 building/thornfolk.dwelling_2 building/thornfolk.dwelling_2.png 512 353 259.5 342.0
+building/thornfolk.dwelling_3 building/thornfolk.dwelling_3.png 512 417 259.5 407.0
+building/thornfolk.dwelling_4 building/thornfolk.dwelling_4.png 495 512 243.5 501.0
+building/thornfolk.dwelling_5 building/thornfolk.dwelling_5.png 512 485 258.0 474.0
+building/thornfolk.dwelling_6 building/thornfolk.dwelling_6.png 512 477 258.5 466.0
+building/thornfolk.dwelling_7 building/thornfolk.dwelling_7.png 501 512 254.0 502.0
 building/thornfolk.fort building/thornfolk.fort.png 512 470 254.5 459.0
 building/thornfolk.hall building/thornfolk.hall.png 450 512 261.0 501.0
 building/thornfolk.keep building/thornfolk.keep.png 512 443 257.0 432.0
