@@ -355,14 +355,19 @@ dependencies = [
 name = "realm-adventure"
 version = "0.1.0"
 dependencies = [
+ "rand",
+ "rand_chacha",
  "realm-core",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "realm-combat"
 version = "0.1.0"
 dependencies = [
+ "rand",
+ "rand_chacha",
  "realm-core",
  "serde",
 ]

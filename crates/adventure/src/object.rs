@@ -1,0 +1,97 @@
+//! Things standing on the adventure map.
+
+use crate::map::Map;
+use realm_core::{PlayerId, ResourceKind, Tile, TownId, UnitId};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::HashMap;
+
+/// Which hero attribute a shrine raises.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AttributeKind {
+    Might,
+    Ward,
+    Arcana,
+    Lore,
+}
+
+/// One object per tile. Every object blocks passage; heroes may end a move on it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MapObject {
+    Town(TownId),
+    Mine {
+        kind: ResourceKind,
+        owner: Option<PlayerId>,
+    },
+    Pile {
+        kind: ResourceKind,
+        amount: i64,
+    },
+    Chest {
+        gold: i64,
+    },
+    /// Raises one attribute, once per hero.
+    Shrine {
+        attribute: AttributeKind,
+        amount: i32,
+    },
+    /// Neutral creatures. They hold their own tile and the eight around it.
+    Guard {
+        unit: UnitId,
+        count: u32,
+    },
+    /// Sends a hero to `to`.
+    Portal {
+        to: Tile,
+    },
+}
+
+/// What a flagged mine pays its owner each day.
+pub fn daily_income(kind: ResourceKind) -> i64 {
+    match kind {
+        ResourceKind::Gold => 600,
+        ResourceKind::Timber | ResourceKind::Stone => 3,
+        ResourceKind::Aether | ResourceKind::Glimmer | ResourceKind::Brimsalt => 1,
+    }
+}
+
+/// The guard whose zone covers `at`. With several, `preferred` wins if it is one of them.
+pub(crate) fn guard_covering(
+    map: &Map,
+    objects: &HashMap<Tile, MapObject>,
+    at: Tile,
+    preferred: Option<Tile>,
+) -> Option<Tile> {
+    let mut found = None;
+    for n in at.neighbors() {
+        if map.contains(n) && matches!(objects.get(&n), Some(MapObject::Guard { .. })) {
+            if preferred == Some(n) {
+                return preferred;
+            }
+            found = found.or(Some(n));
+        }
+    }
+    found
+}
+
+/// Serializes the object table as a position-sorted list: struct keys are not valid in every
+/// save format, and sorting keeps identical worlds byte-identical.
+pub(crate) mod as_list {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(
+        objects: &HashMap<Tile, MapObject>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        let mut list: Vec<(&Tile, &MapObject)> = objects.iter().collect();
+        list.sort_by_key(|(at, _)| **at);
+        list.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<HashMap<Tile, MapObject>, D::Error> {
+        Ok(Vec::<(Tile, MapObject)>::deserialize(d)?
+            .into_iter()
+            .collect())
+    }
+}
