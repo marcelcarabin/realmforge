@@ -130,6 +130,9 @@ pub fn experience_for_level(level: u32) -> u64 {
 }
 
 const STARTING_GOLD: i64 = 7500;
+/// Tier-1 creatures that arrive with a hired hero. A hero without creatures could not start
+/// battles, and so would walk past every guard.
+const HIRE_ESCORT: u32 = 6;
 
 pub struct GameSession {
     pub content: Content,
@@ -246,7 +249,8 @@ impl GameSession {
         let _ = rules;
     }
 
-    /// Places a new hero of `faction` at `tile`; `starter` heroes come with a small army.
+    /// Places a new hero of `faction` at `tile`; `starter` heroes come with a small army,
+    /// others with a small escort.
     pub fn spawn_hero(&mut self, owner: PlayerId, faction: &FactionId, tile: Tile, starter: bool) -> Result<HeroId, GameError> {
         let taken: Vec<_> = self.world.heroes.iter().map(|h| h.def.clone()).collect();
         let def = self
@@ -259,15 +263,13 @@ impl GameSession {
             .ok_or_else(|| GameError::Setup(format!("no heroes for {faction}")))?
             .clone();
         let mut army = Army::default();
-        if starter {
-            let mut units: Vec<_> = self.content.units_of(faction).collect();
-            units.sort_by_key(|u| u.tier);
-            if let Some(u) = units.first() {
-                army.add(&u.id, 14);
-            }
-            if let Some(u) = units.get(1) {
-                army.add(&u.id, 6);
-            }
+        let mut units: Vec<_> = self.content.units_of(faction).collect();
+        units.sort_by_key(|u| u.tier);
+        if let Some(u) = units.first() {
+            army.add(&u.id, if starter { 14 } else { HIRE_ESCORT });
+        }
+        if let Some(u) = units.get(1).filter(|_| starter) {
+            army.add(&u.id, 6);
         }
         let id = HeroId(self.next_hero);
         self.next_hero += 1;
@@ -400,7 +402,22 @@ impl GameSession {
         }
         let towns = self.towns.clone();
         self.world.reveal_towns(|id| owner_of(&towns, id));
-        self.world.update_defeats(|id| owner_of(&towns, id));
+        self.check_defeats();
+    }
+
+    /// Marks and announces players who have just lost their last hero and town.
+    fn check_defeats(&mut self) {
+        let towns = self.towns.clone();
+        for event in self.world.update_defeats(|id| owner_of(&towns, id)) {
+            self.handle_defeat(&event);
+        }
+    }
+
+    fn handle_defeat(&mut self, event: &AdventureEvent) {
+        if let AdventureEvent::PlayerDefeated { player } = event {
+            let name = self.world.player(*player).map(|p| p.name.clone()).unwrap_or_default();
+            self.log(format!("{name} has been defeated."));
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -562,10 +579,7 @@ impl GameSession {
                     }
                     self.log(format!("Week {week} begins: creatures multiply."));
                 }
-                AdventureEvent::PlayerDefeated { player } => {
-                    let name = self.world.player(*player).map(|p| p.name.clone()).unwrap_or_default();
-                    self.log(format!("{name} has been defeated."));
-                }
+                AdventureEvent::PlayerDefeated { .. } => self.handle_defeat(event),
                 _ => {}
             }
         }
@@ -633,8 +647,7 @@ impl GameSession {
                     let name = self.hero_name(id);
                     self.world.remove_hero(id);
                     self.log(format!("{name} surrenders without an army."));
-                    let towns = self.towns.clone();
-                    self.world.update_defeats(|t| owner_of(&towns, t));
+                    self.check_defeats();
                     return Ok(());
                 }
                 (self.hero_side(&foe), Some(foe.owner))
@@ -770,8 +783,7 @@ impl GameSession {
             let name = self.hero_name(pending.attacker);
             self.log(if attacker_won { format!("{name} is victorious!") } else { format!("{name} was beaten back.") });
         }
-        let towns = self.towns.clone();
-        self.world.update_defeats(|id| owner_of(&towns, id));
+        self.check_defeats();
         Ok(report)
     }
 
