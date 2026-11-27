@@ -5,6 +5,16 @@
 //!   public methods and ends it, unless a battle needs a human (a human-owned defender), in
 //!   which case it returns [`AiStatus::NeedsHumanBattle`] with `session.battle` set. The app
 //!   lets the human fight, calls `session.finish_battle()`, then calls `play_turn` again.
+//!
+//! The player keeps no state of its own and uses no randomness: every choice follows from the
+//! session, so the same game always plays out the same way. It sees through the fog of war.
+
+mod heroes;
+mod strength;
+mod targets;
+#[cfg(test)]
+mod testing;
+mod towns;
 
 use realm_game::GameSession;
 
@@ -16,11 +26,41 @@ pub enum AiStatus {
     NeedsHumanBattle,
 }
 
-/// Placeholder: ends the turn without acting. The `ai` worker replaces the body.
+/// Plays the current player's turn: moves every hero, runs every town, ends the turn.
+///
+/// Safe to call again after a human battle: heroes without movement stay put and towns that
+/// have built today do not build again.
 pub fn play_turn(session: &mut GameSession) -> AiStatus {
-    if session.battle.is_some() {
+    if !settle_battle(session) {
         return AiStatus::NeedsHumanBattle;
     }
-    let _ = session.end_turn();
-    AiStatus::TurnEnded
+    let player = session.world.current_player;
+    let mut heroes: Vec<_> = session
+        .world
+        .heroes
+        .iter()
+        .filter(|h| h.owner == player)
+        .map(|h| h.id)
+        .collect();
+    heroes.sort();
+    for hero in heroes {
+        if !heroes::play_hero(session, hero) {
+            return AiStatus::NeedsHumanBattle;
+        }
+    }
+    towns::manage_all(session);
+    // Ending a turn is only refused while a battle is pending, and none is here.
+    match session.end_turn() {
+        Ok(_) => AiStatus::TurnEnded,
+        Err(_) => AiStatus::NeedsHumanBattle,
+    }
+}
+
+/// Fights out a pending battle between computers. False if one is left for the app.
+fn settle_battle(session: &mut GameSession) -> bool {
+    match &session.battle {
+        None => true,
+        Some(pending) if pending.human == [false, false] => session.auto_resolve().is_ok(),
+        Some(_) => false,
+    }
 }
