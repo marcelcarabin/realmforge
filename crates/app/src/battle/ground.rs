@@ -7,6 +7,7 @@ use super::layout::{HexLayout, ScreenLayout};
 use super::paint::{disc, edge_shade, faded, gradient_h, gradient_v, mix, quad, rgb, soft_ellipse};
 use super::skin;
 use super::theme::{boxed_height, Theme};
+use super::walls;
 use super::SideArt;
 use crate::art;
 use macroquad::prelude::*;
@@ -198,6 +199,7 @@ pub fn commander(
     side: Side,
     art: &SideArt,
     focus: Option<i32>,
+    fort: i32,
 ) {
     let u = screen.unit;
     let area = screen.platforms[side.index()];
@@ -257,4 +259,15 @@ pub fn commander(
     );
     let pen = Pen::new(pictures.fonts, Face::Body, 16.0 * u);
     pen.centered(&detail, middle, plate.y + 41.0 * u, skin::GOLD);
+    if let Some(text) = walls::fort_tag(fort) {
+        let tag = Rect::new(plate.x, plate.bottom() + 5.0 * u, plate.w, 26.0 * u);
+        skin::lacquer(tag, 7.0 * u, u, art.color);
+        let pen = Pen::new(pictures.fonts, Face::Title, 16.0 * u);
+        pen.centered_shadowed(
+            &pen.fitted(&text, tag.w - 10.0 * u),
+            middle,
+            tag.y + 18.0 * u,
+            skin::GOLD_PALE,
+        );
+    }
 }

@@ -17,6 +17,7 @@ const LIST_ROWS: usize = 5;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelAction {
     OpenTown(TownId),
+    Spellbook,
     Save,
     Menu,
     EndTurn,
@@ -47,8 +48,15 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
         .and_then(|id| session.world.hero(id))
         .and_then(|h| session.town_at(h.position))
         .filter(|t| t.owner == Some(me));
+    if let Some(hero) = state.selected.and_then(|id| session.world.hero(id)) {
+        let label = format!("Spellbook ({})", hero.spells.len());
+        let wide = if town_here.is_some() { 151.0 } else { 312.0 };
+        if ui.button(at(ui, area, 16.0, 488.0, wide, 38.0), &label, true) {
+            action = Some(PanelAction::Spellbook);
+        }
+    }
     if let Some(town) = town_here {
-        if ui.button(at(ui, area, 16.0, 488.0, 312.0, 38.0), "Enter Town", true) {
+        if ui.button(at(ui, area, 177.0, 488.0, 151.0, 38.0), "Enter Town", true) {
             action = Some(PanelAction::OpenTown(town.id));
         }
     }

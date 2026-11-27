@@ -1,16 +1,16 @@
 //! The town screen: the view of the town and its armies, with construction, recruiting and
 //! hiring beside it. The layout follows the window's shape.
 
-use super::format::{building_name, cost_text, error_text, max_recruit};
+use super::format::{building_name, cost_text, error_text, max_recruit, resource_name};
 use super::theme::{cost_row, resource_strip};
-use super::widgets::{snap, Ui, BODY, SMALL, TINY};
-use super::{go, paint, town_scene, transfer, Game, State};
+use super::widgets::{snap, two_lines, Ui, BODY, SMALL, TINY};
+use super::{go, market, paint, spells, town_scene, transfer, Game, State};
 use crate::app::Screen;
 use crate::audio::{cue, Sfx};
 use crate::style::{self, BAD, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_content::{BuildingDef, BuildingEffect, Content};
-use realm_core::{Army, BuildingId, HeroId, Resources, TownId, UnitId, UnitStats};
+use realm_core::{Army, BuildingId, HeroId, ResourceKind, Resources, TownId, UnitId, UnitStats};
 use realm_game::GameSession;
 use realm_town::{can_build, BuildError, Town};
 use std::collections::HashMap;
@@ -26,6 +26,7 @@ pub enum Tab {
     #[default]
     Build,
     Recruit,
+    Spells,
 }
 
 #[derive(Default)]
@@ -36,6 +37,8 @@ pub struct TownState {
     tab: Tab,
     /// The dwelling tier picked in the town picture.
     picked: Option<u8>,
+    /// The market dialog, while open.
+    market: Option<market::Dialog>,
 }
 
 enum Command {
@@ -44,6 +47,7 @@ enum Command {
     Hire,
     /// The stack in this slot of the hero's army goes to the garrison, or the other way.
     Move { hero: HeroId, slot: usize, to_garrison: bool },
+    Trade { give: ResourceKind, get: ResourceKind, amount: i64 },
     TakeAll(HeroId),
     LeaveAllButOne(HeroId),
     /// A click that cannot do anything, answered with the reason.
@@ -84,6 +88,8 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     if state.town.shown != Some(id) {
         state.town = TownState { shown: Some(id), ..Default::default() };
     }
+    // While the market is open nothing beneath it answers.
+    let beneath = state.town.market.is_some().then(|| ui.shield());
     let parts = layout(ui.window());
     let place = |ui: &Ui, r: Rect| ui.rect(r.x, r.y, r.w, r.h);
 
@@ -102,9 +108,11 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let (x, w) = (side.x + 14.0, side.w - 28.0);
     let half = (w - GAP) / 2.0;
     let waiting: u32 = town.available.iter().map(|(_, n)| *n).sum();
-    let recruit_label = if waiting > 0 { format!("Recruit  ({waiting})") } else { "Recruit".to_string() };
-    for (i, (tab, label)) in [(Tab::Build, "Construction"), (Tab::Recruit, recruit_label.as_str())].into_iter().enumerate() {
-        let r = ui.rect(x + i as f32 * (half + GAP), side.y + 14.0, half, 42.0);
+    let recruit_label = if waiting > 0 { format!("Recruit ({waiting})") } else { "Recruit".to_string() };
+    let tab_w = (w - 2.0 * GAP) / 3.0;
+    let tabs = [(Tab::Build, "Build"), (Tab::Recruit, recruit_label.as_str()), (Tab::Spells, "Spells")];
+    for (i, (tab, label)) in tabs.into_iter().enumerate() {
+        let r = ui.rect(x + i as f32 * (tab_w + GAP), side.y + 14.0, tab_w, 42.0);
         if ui.choice(r, label, state.town.tab == tab) {
             state.town.tab = tab;
         }
@@ -113,15 +121,59 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let command = match state.town.tab {
         Tab::Build => build_list(ui, session, town, list),
         Tab::Recruit => recruit_list(ui, session, town, &mut state.town, list),
+        Tab::Spells => {
+            guild_list(ui, session, town, list);
+            None
+        }
     };
 
     let foot = side.bottom() - 58.0;
-    let hire = ui.button(ui.rect(x, foot, half, 44.0), "Hire Hero (2500g)", true);
-    let back = ui.button(ui.rect(x + half + GAP, foot, half, 44.0), "Back to map", true);
+    let trading = session.markets_owned(me) > 0;
+    let (hire, open_market, back) = if trading {
+        let (wide, narrow) = (178.0, (w - 178.0 - 2.0 * GAP) / 2.0);
+        (
+            ui.button(ui.rect(x, foot + 3.0, wide, 40.0), "Hire Hero (2500g)", true),
+            ui.button(ui.rect(x + wide + GAP, foot + 3.0, narrow, 40.0), "Market", true),
+            ui.button(ui.rect(x + wide + narrow + 2.0 * GAP, foot + 3.0, narrow, 40.0), "Back", true),
+        )
+    } else {
+        (
+            ui.button(ui.rect(x, foot, half, 44.0), "Hire Hero (2500g)", true),
+            false,
+            ui.button(ui.rect(x + half + GAP, foot, half, 44.0), "Back to map", true),
+        )
+    };
 
-    match moved.or(command).or(hire.then_some(Command::Hire)) {
+    let mut command = moved.or(command).or(hire.then_some(Command::Hire));
+    let mut leave = back;
+    if let Some(pointer) = beneath {
+        ui.unshield(pointer);
+        leave = false;
+        command = None;
+        if let Some(deal) = &mut state.town.market {
+            match market::draw(ui, session, me, deal) {
+                market::Outcome::Open => {}
+                market::Outcome::Close => {
+                    state.town.market = None;
+                    cue(Sfx::Page);
+                }
+                market::Outcome::Trade { give, get, amount } => {
+                    deal.lots = 0;
+                    command = Some(Command::Trade { give, get, amount });
+                }
+            }
+        }
+    } else {
+        if open_market {
+            state.town.market = Some(market::Dialog::default());
+            cue(Sfx::Page);
+        }
+        leave |= is_key_pressed(KeyCode::Escape);
+    }
+
+    match command {
         Some(command) => run(app, state, id, command),
-        None if back || is_key_pressed(KeyCode::Escape) => go(app, Screen::Adventure),
+        None if leave => go(app, Screen::Adventure),
         None => {}
     }
 }
@@ -131,6 +183,7 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
     let sound = match &command {
         Command::Build(_) => Sfx::Build,
         Command::Recruit(..) | Command::Hire => Sfx::Recruit,
+        Command::Trade { .. } => Sfx::Gold,
         Command::Explain(_) => Sfx::Error,
         _ => Sfx::Click,
     };
@@ -148,6 +201,18 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
         Command::TakeAll(hero) => transfer::take_all(session, hero),
         Command::LeaveAllButOne(hero) => transfer::leave_all_but_one(session, hero).map(|()| None),
         Command::Explain(why) => Ok(Some(why.to_string())),
+        Command::Trade { give, get, amount } => {
+            let me = session.world.current_player;
+            session.trade(me, give, get, amount).map(|done| {
+                Some(format!(
+                    "Traded {} {} for {} {}.",
+                    done.paid,
+                    resource_name(done.give).to_lowercase(),
+                    done.received,
+                    resource_name(done.get).to_lowercase()
+                ))
+            })
+        }
     };
     cue(if result.is_ok() { sound } else { Sfx::Error });
     *app.notice = match result {
@@ -273,6 +338,58 @@ fn armies(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Option
     command
 }
 
+// --- Magic -----------------------------------------------------------------------------------
+
+/// The spell guild building of `level`.
+fn guild_name(content: &Content, level: u8) -> Option<&str> {
+    content
+        .buildings
+        .iter()
+        .find(|b| b.effect == BuildingEffect::SpellGuild { level })
+        .map(|b| b.name.as_str())
+}
+
+/// The heading over one circle of the guild's spells.
+fn circle_heading(content: &Content, level: u8, taught: bool) -> String {
+    let circle = format!("Circle {}", spells::numeral(level));
+    match guild_name(content, level) {
+        _ if taught => format!("{circle}  -  taught here"),
+        Some(name) => format!("{circle}  -  build the {name}"),
+        None => circle,
+    }
+}
+
+/// The guild's spells: every circle it teaches, and a look at the next one.
+fn guild_list(ui: &Ui, session: &GameSession, town: &Town, area: Rect) {
+    const HEAD: f32 = 27.0;
+    let level = session.guild_level(town.id);
+    let circles: Vec<(u8, Vec<_>)> = (1..=4)
+        .take_while(|&circle| circle <= level + 1)
+        .map(|circle| (circle, spells::in_book_order(&session.content, &session.guild_spells(town.id, circle))))
+        .filter(|(_, offered)| !offered.is_empty())
+        .collect();
+    // Room for the largest guild: seven cards under four headings, and a closing line.
+    let card_h = ((area.h - 4.0 * HEAD - 7.0 * 5.0 - 28.0) / 7.0).min(80.0);
+    let mut y = area.y;
+    for (circle, offered) in &circles {
+        let taught = *circle <= level;
+        let at = ui.rect(area.x + 2.0, y + 19.0, 0.0, 0.0);
+        let text = circle_heading(&session.content, *circle, taught);
+        ui.text_fit(&text, at.x, at.y, SMALL, if taught { GOLD } else { TAN }, ui.s(area.w - 4.0));
+        y += HEAD;
+        for spell in offered {
+            spells::card(ui, spell, ui.rect(area.x, y, area.w, card_h), taught);
+            y += card_h + 5.0;
+        }
+    }
+    let note = if level == 0 {
+        "No guild yet. Heroes learn its spells by standing here."
+    } else {
+        "Your heroes learn the taught spells by standing here."
+    };
+    ui.text_centered(note, ui.rect(area.x, area.bottom() - 24.0, area.w, 22.0), TINY, TAN);
+}
+
 // --- Construction ----------------------------------------------------------------------------
 
 /// How a building in the list stands.
@@ -298,24 +415,6 @@ fn standing(town: &Town, building: &BuildingDef, check: &Result<(), BuildError>)
         Err(BuildError::AlreadyBuiltToday) => Standing::Waiting("Tomorrow"),
         Err(_) => Standing::Waiting("Build"),
     }
-}
-
-/// Splits `text` into at most two lines of at most `width` pixels where words allow.
-fn two_lines(ui: &Ui, text: &str, size: f32, width: f32) -> (String, String) {
-    let mut first = String::new();
-    let mut rest = String::new();
-    for word in text.split_whitespace() {
-        let joined = if first.is_empty() { word.to_string() } else { format!("{first} {word}") };
-        if rest.is_empty() && (first.is_empty() || ui.width_of(&joined, size) <= width) {
-            first = joined;
-        } else {
-            if !rest.is_empty() {
-                rest.push(' ');
-            }
-            rest.push_str(word);
-        }
-    }
-    (first, rest)
 }
 
 /// The art of a building; failing that, a dwelling's creature or the building's initial.
@@ -350,6 +449,25 @@ fn padlock(ui: &Ui, centre: Vec2) {
     draw_circle(centre.x, centre.y + ui.s(3.0), ui.s(2.2), dark);
 }
 
+/// What a fort does, in full.
+fn fort_words(bonus: i32) -> String {
+    format!("+{bonus} defense and a wall for the garrison or a hero defending the town")
+}
+
+/// What there is to say about a building beyond its name and price.
+fn effect_lines(session: &GameSession, town: TownId, building: &BuildingDef) -> Vec<String> {
+    match building.effect {
+        BuildingEffect::Fort { defense_bonus } => vec![fort_words(defense_bonus)],
+        BuildingEffect::SpellGuild { level } => {
+            let spells = spells::in_book_order(&session.content, &session.guild_spells(town, level));
+            let names: Vec<_> = spells.iter().map(|s| s.name.as_str()).collect();
+            vec![format!("Teaches {}", names.join(" and "))]
+        }
+        BuildingEffect::Market => vec!["Trade one resource for another; more markets, better rates".to_string()],
+        _ => Vec::new(),
+    }
+}
+
 /// One building's card; returns whether its Build button was pressed.
 fn building_card(
     ui: &mut Ui,
@@ -382,8 +500,17 @@ fn building_card(
     let mut pressed = false;
     match state {
         Standing::Built => {
-            check_mark(ui, vec2(x + ui.s(8.0), r.y + ui.s(45.0)));
-            ui.text("Built", x + ui.s(22.0), r.y + ui.s(50.0), SMALL, GOOD);
+            // A fort says what it is worth.
+            let fort = match building.effect {
+                BuildingEffect::Fort { defense_bonus } => Some(format!("+{defense_bonus} defense, a wall")),
+                _ => None,
+            };
+            let mark = if fort.is_some() { 36.0 } else { 45.0 };
+            check_mark(ui, vec2(x + ui.s(8.0), r.y + ui.s(mark)));
+            ui.text("Built", x + ui.s(22.0), r.y + ui.s(mark + 5.0), SMALL, GOOD);
+            if let Some(fort) = fort {
+                ui.text_fit(&fort, x, r.y + ui.s(61.0), TINY, CREAM, width);
+            }
         }
         Standing::Ready | Standing::Waiting(_) => {
             cost_row(ui, &building.cost, stock, x - ui.s(1.0), r.y + ui.s(34.0));
@@ -440,6 +567,7 @@ fn build_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Op
         }
         if ui.hovered(r) {
             let mut lines = vec![building.name.clone(), format!("Cost: {}", cost_text(&building.cost))];
+            lines.extend(effect_lines(session, town.id, building));
             if let Standing::Locked(missing) = &state {
                 let names: Vec<_> = missing.iter().map(|b| building_name(content, b)).collect();
                 lines.push(format!("Needs {}", names.join(", ")));
@@ -609,6 +737,14 @@ mod tests {
             // The picture takes at least half the screen.
             assert!(l.scene.w * l.scene.h >= size.x * size.y * 0.5, "{size:?}");
         }
+    }
+
+    #[test]
+    fn each_circle_says_how_it_is_come_by() {
+        let content = Content::load_embedded().unwrap();
+        assert_eq!(circle_heading(&content, 1, true), "Circle I  -  taught here");
+        assert_eq!(circle_heading(&content, 2, false), "Circle II  -  build the Scriptorium");
+        assert_eq!(fort_words(2), "+2 defense and a wall for the garrison or a hero defending the town");
     }
 
     #[test]
