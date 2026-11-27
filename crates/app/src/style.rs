@@ -84,6 +84,36 @@ fn mesh(vertices: Vec<Vertex>, indices: Vec<u16>) {
     draw_mesh(&Mesh { vertices, indices, texture: None });
 }
 
+// --- Fonts -----------------------------------------------------------------------------------
+
+/// The game's two faces: Alegreya Sans SC for headings, Alegreya Sans for text. A face that
+/// fails to parse is `None`, and macroquad's own font stands in.
+#[derive(Clone)]
+pub struct Fonts {
+    pub title: Option<Font>,
+    pub body: Option<Font>,
+}
+
+thread_local! {
+    static FONTS: std::cell::OnceCell<Fonts> = const { std::cell::OnceCell::new() };
+}
+
+/// The fonts, loaded on first use: call only once the window exists.
+pub fn fonts() -> Fonts {
+    let load = |bytes: &[u8]| {
+        let mut font = load_ttf_font_from_bytes(bytes).ok()?;
+        font.set_filter(FilterMode::Linear);
+        Some(font)
+    };
+    FONTS.with(|cell| {
+        cell.get_or_init(|| Fonts {
+            title: load(include_bytes!("../assets/font-alegreya/AlegreyaSansSC-Bold.ttf")),
+            body: load(include_bytes!("../assets/font-alegreya/AlegreyaSans-Medium.ttf")),
+        })
+        .clone()
+    })
+}
+
 // --- Gradient primitives ---------------------------------------------------------------------
 
 /// A rectangle shaded from `top` to `bottom`.

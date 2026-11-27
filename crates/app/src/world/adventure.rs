@@ -301,7 +301,6 @@ fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32) -> Option
 /// Something standing on the map, drawn in order of how low its foot is on screen.
 enum Standing<'a> {
     Prop(Rect, map_draw::Prop),
-    OldScenery(Tile, Rect),
     Town(Rect, &'a Town),
     Object(Tile, Rect, &'a MapObject),
     Hero(Rect, &'a Hero),
@@ -343,7 +342,6 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
 
     // How low on screen each thing stands, in tiles.
     let mut standing: Vec<(f32, Standing)> = Vec::new();
-    let painted = map_draw::has_painted_scenery(ui);
     for &(tile, r) in &explored {
         let y = tile.y as f32;
         match world.objects.get(&tile) {
@@ -354,7 +352,7 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
             }
             Some(object) => standing.push((y + 0.92, Standing::Object(tile, r, object))),
             // Trees and peaks, except where something else stands.
-            None if painted => {
+            None => {
                 let mut props = map_draw::scenery(&world.map, tile);
                 let above = Tile::new(tile.x, tile.y - 1);
                 let taken = |t: Tile| seen(t) && (world.objects.contains_key(&t) || world.hero_at(t).is_some());
@@ -368,7 +366,6 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
                     standing.push((y + prop.foot.y, Standing::Prop(r, prop)));
                 }
             }
-            None => standing.push((y + 1.0, Standing::OldScenery(tile, r))),
         }
     }
     for hero in world.heroes.iter().filter(|h| seen(h.position)) {
@@ -391,7 +388,6 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
     for (_, thing) in &standing {
         match thing {
             Standing::Prop(r, prop) => map_draw::prop(ui, *r, prop),
-            Standing::OldScenery(tile, r) => map_draw::old_scenery(ui, &world.map, *tile, *r),
             Standing::Town(r, town) => map_draw::town(ui, *r, &town.faction, town.owner, time),
             Standing::Object(tile, r, object) => map_draw::object(ui, *tile, *r, object, time),
             Standing::Hero(r, hero) => {

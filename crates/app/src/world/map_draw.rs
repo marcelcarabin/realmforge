@@ -2,7 +2,7 @@
 //! the planned path. Sizes are shares of a tile; whatever stands lower on screen is drawn
 //! over what stands behind it.
 
-use super::paint::{self, OldArt};
+use super::paint;
 use super::terrain::{noise, unit_noise, value_noise};
 use super::theme::{banner_pole, player_color};
 use super::widgets::Ui;
@@ -176,28 +176,17 @@ pub fn prop(ui: &Ui, r: Rect, prop: &Prop) {
     }
 }
 
-/// Without painted scenery, the old sprite for the whole tile stands in.
-pub fn old_scenery(ui: &Ui, map: &Map, tile: Tile, r: Rect) {
-    let Some(kind) = map.terrain(tile) else { return };
-    if map.has_road(tile) {
-        return;
-    }
-    if let Some(sprite) = ui.old.terrain_overlay(kind, noise(tile, 5)) {
-        paint::old_sprite(ui, &sprite, r, WHITE);
-    }
-}
-
 // --- Tokens ----------------------------------------------------------------------------------
 
 /// A contact shadow and a picture standing on it. Sizes are in tiles of width `px`.
-fn token(ui: &Ui, key: &str, old: OldArt, foot: Vec2, size: Vec2, px: f32) {
+fn token(ui: &Ui, key: &str, foot: Vec2, size: Vec2, px: f32) {
     let painted = ui.art.object(key);
     let max = size * px;
     let wide = painted.map_or(max.x * 0.8, |s| {
         paint::fitted_height(s.size(), max.x, max.y) * s.width() / s.height()
     });
     style::ground_shadow(foot - vec2(-0.03 * px, 0.06 * px), wide * 0.48);
-    paint::standing(ui, painted, || old, foot, max, false);
+    paint::standing(ui, painted, key, foot, max, false);
 }
 
 /// A town: much larger than its tile, so that it reads as a landmark.
@@ -208,7 +197,7 @@ pub fn town(ui: &Ui, r: Rect, faction: &FactionId, owner: Option<PlayerId>, time
         let colour = Color { a: 0.55, ..player_color(Some(owner)) };
         style::soft_ellipse(foot - vec2(0.0, 0.30 * r.w), 1.20 * r.w, 0.52 * r.w, colour);
     }
-    token(ui, &format!("town.{faction}"), OldArt::Town(faction.clone()), foot, vec2(2.20, 2.00), r.w);
+    token(ui, &format!("town.{faction}"), foot, vec2(2.20, 2.00), r.w);
     if let Some(owner) = owner {
         let at = foot + vec2(0.88, -0.12) * r.w;
         banner_pole(at, 1.05 * r.w, player_color(Some(owner)), time, 0.4);
@@ -258,35 +247,31 @@ pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
         MapObject::Mine { kind, owner } => {
             let key = format!("mine.{}", paint::resource_key(*kind));
             let low = foot + vec2(0.0, 0.08 * px);
-            token(ui, &key, OldArt::Mine(*kind), low, vec2(1.42, 1.28), px);
-            if ui.art.object(&key).is_none() {
-                // What it yields: the old sprites are hard to tell apart.
-                paint::resource(ui, *kind, low + vec2(0.46, -0.14) * px, 0.36 * px);
-            }
+            token(ui, &key, low, vec2(1.42, 1.28), px);
             if let Some(owner) = owner {
                 banner_pole(low + vec2(-0.55, -0.08) * px, 0.78 * px, player_color(Some(*owner)), time, phase);
             }
         }
         MapObject::Pile { kind, .. } => {
             let key = format!("pile.{}", paint::resource_key(*kind));
-            token(ui, &key, OldArt::Resource(*kind), foot, vec2(0.66, 0.54), px);
+            token(ui, &key, foot, vec2(0.66, 0.54), px);
             let spark = (time * 1.3 + phase).sin();
             if spark > 0.9 {
                 glint(foot + vec2(0.14, -0.40) * px, 0.14 * px, (spark - 0.9) * 10.0);
             }
         }
-        MapObject::Chest { .. } => token(ui, "chest", OldArt::Chest, foot, vec2(0.64, 0.58), px),
+        MapObject::Chest { .. } => token(ui, "chest", foot, vec2(0.64, 0.58), px),
         MapObject::Shrine { .. } => {
             let pulse = 0.5 + 0.5 * (time * 1.8 + phase).sin();
             let glow = Color::new(0.45, 0.85, 1.0, 0.18 + 0.14 * pulse);
             style::soft_ellipse(foot - vec2(0.0, 0.2 * px), 0.65 * px, 0.34 * px, glow);
-            token(ui, "shrine", OldArt::Shrine, foot, vec2(0.96, 1.02), px);
+            token(ui, "shrine", foot, vec2(0.96, 1.02), px);
         }
         MapObject::Portal { .. } => {
             let pulse = 0.5 + 0.5 * (time * 2.4 + phase).sin();
             let glow = Color::new(0.62, 0.40, 1.0, 0.28 + 0.22 * pulse);
             style::soft_ellipse(foot - vec2(0.0, 0.22 * px), 0.80 * px, 0.46 * px, glow);
-            token(ui, "portal", OldArt::Portal, foot, vec2(1.18, 1.05), px);
+            token(ui, "portal", foot, vec2(1.18, 1.05), px);
         }
         MapObject::Guard { unit, .. } => {
             let breathe = 1.0 + 0.012 * (time * 2.2 + phase).sin();
@@ -324,7 +309,7 @@ pub fn hero(ui: &Ui, r: Rect, token: HeroToken<'_>, time: f32) {
     // A standard carried behind the rider, flying clear above the horse.
     banner_pole(foot + vec2(-0.58, -0.14) * px, 1.26 * px, colour, time, token.phase);
     let painted = token.faction.as_ref().and_then(|f| ui.art.object(&format!("hero.{f}")));
-    paint::standing(ui, painted, || OldArt::Hero(token.def.clone()), foot, vec2(1.34, 1.40) * px, false);
+    paint::standing(ui, painted, token.def.as_str(), foot, vec2(1.34, 1.40) * px, false);
 }
 
 /// An oval outline lying on the ground.
@@ -371,11 +356,6 @@ pub fn destination(r: Rect, today: bool, time: f32) {
     style::soft_ellipse(foot, 0.46 * px * breath, 0.22 * px * breath, Color { a: 0.55, ..colour });
     ground_ring(foot, vec2(0.34, 0.15) * px * breath, (0.035 * px).max(2.0), colour);
     banner_pole(foot, 0.72 * px, Color { a: 1.0, ..colour }, time, 0.0);
-}
-
-/// Whether any painted scenery is there at all; without it the old sprites stand in.
-pub fn has_painted_scenery(ui: &Ui) -> bool {
-    ["tree.oak", "tree.pine", "mountain.1"].iter().all(|key| ui.art.object(key).is_some())
 }
 
 #[cfg(test)]

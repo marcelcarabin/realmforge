@@ -3,7 +3,7 @@
 //!
 //! Plots are given as shares of the picture, so the town keeps its composition at any size.
 
-use super::paint::{self, OldArt};
+use super::paint;
 use super::widgets::{snap, Ui, SMALL};
 use super::backdrop;
 use crate::art::draw_fit;
@@ -133,16 +133,14 @@ fn building(ui: &Ui, content: &Content, area: Rect, faction: &FactionId, placed:
     match ui.art.building(faction, plot.key) {
         // Into exactly the box that answers the pointer, wherever the picture's foot is.
         Some(sprite) => draw_fit(sprite, space),
-        None => {
-            // A humble stand-in: the old town or house, with its creature outside.
-            let faction_art = if plot.key == "keep" { faction.clone() } else { FactionId::new("") };
-            OldArt::Town(faction_art).draw(ui, space);
-            if let Some(unit) = placed.tier.and_then(|tier| dweller(content, faction, tier)) {
-                let at = foot + vec2(space.w * 0.34, space.h * 0.04);
-                style::ground_shadow(at, space.w * 0.22);
-                paint::unit_standing(ui, &unit, at, vec2(space.w * 0.75, space.h * 0.80), false);
+        // Without its painting a dwelling shows who lives there; anything else, its initial.
+        None => match placed.tier.and_then(|tier| dweller(content, faction, tier)) {
+            Some(unit) => {
+                style::ground_shadow(foot - vec2(0.0, space.h * 0.05), space.w * 0.34);
+                paint::unit_standing(ui, &unit, foot - vec2(0.0, space.h * 0.04), space.size() * 0.86, false);
             }
-        }
+            None => paint::stand_in(ui, placed.name, space),
+        },
     }
 }
 
