@@ -403,6 +403,12 @@ impl GameSession {
     pub fn build(&mut self, town: TownId, building: &BuildingId) -> Result<(), GameError> {
         let owner = self.owned_town_check(town)?;
         let stock = self.world.player(owner).map(|p| p.resources).unwrap_or_default();
+        let town_faction = self.town(town).ok_or(GameError::UnknownTown)?.faction.clone();
+        match self.content.building(building).map(|b| b.faction.as_ref()) {
+            None => return Err(GameError::Build(realm_town::BuildError::Unknown)),
+            Some(Some(f)) if *f != town_faction => return Err(GameError::Build(realm_town::BuildError::Unknown)),
+            _ => {}
+        }
         let rules = Rules::new(&self.content);
         let t = self.towns.get_mut(town.0 as usize).ok_or(GameError::UnknownTown)?;
         let left = realm_town::build(t, building, &stock, &rules).map_err(GameError::Build)?;
@@ -806,6 +812,8 @@ mod tests {
         let town = s.towns.iter().find(|t| t.owner == Some(PlayerId(0))).unwrap().id;
         s.build(town, &BuildingId::new("common.tavern")).expect("tavern");
         assert!(s.build(town, &BuildingId::new("common.fort")).is_err(), "one build per day");
+        let foreign = s.content.buildings.iter().find(|b| b.faction.as_ref().is_some_and(|f| *f != s.town(town).unwrap().faction)).unwrap().id.clone();
+        assert!(s.build(town, &foreign).is_err(), "no other faction's buildings");
         let (unit, _) = s.town(town).unwrap().available[0].clone();
         let gold = s.current_player().resources.gold;
         s.recruit(town, &unit, 2).expect("recruit");
