@@ -4,7 +4,7 @@
 use super::fx::{self, Effect};
 use super::ink::Fonts;
 use super::paint::{disc, fan, rgb};
-use super::theme::{creature_height, head_crop};
+use super::theme::{bust_raise, creature_height, head_crop};
 use crate::art::{self, Art, Sprite};
 use macroquad::prelude::*;
 use realm_combat::Side;
@@ -83,6 +83,7 @@ pub fn creature_bust(pictures: Pictures, id: &UnitId, side: Side, centre: Vec2, 
             let flip = painted_flip(side);
             let size = sprite.size();
             let (foot, height) = head_crop(size, sprite.anchor(), centre, radius * 2.0);
+            let foot = foot - vec2(0.0, bust_raise(&id.0) * radius * 2.0);
             // The picture is mirrored about its foot point; move the foot so that the same
             // part of the creature stays in the window.
             let scale = height / size.y.max(1.0);
