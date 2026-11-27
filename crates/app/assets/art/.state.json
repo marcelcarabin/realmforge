@@ -1052,12 +1052,12 @@
  "unit/thornfolk.canopy_hawk": {
   "file": "unit/thornfolk.canopy_hawk.png",
   "width": 512,
-  "height": 512,
+  "height": 459,
   "anchor": [
-   267.5,
-   511.0
+   226.0,
+   458.0
   ],
-  "source": "4:True:isnet-general-use:4f87932a15d0698fa155bc716c4b9cb8f2b8e29e"
+  "source": "4:True:isnet-general-use:ebde313c7db304ed8bb63615521b52128e1b42f7"
  },
  "unit/thornfolk.elder_treant": {
   "file": "unit/thornfolk.elder_treant.png",
