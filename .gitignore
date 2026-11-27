@@ -1,0 +1,4 @@
+target/
+*.app
+/saves/
+.DS_Store

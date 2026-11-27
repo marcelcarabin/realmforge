@@ -1,0 +1,9 @@
+[package]
+name = "realm-combat"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+realm-core.workspace = true
+serde.workspace = true

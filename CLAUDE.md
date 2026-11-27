@@ -1,0 +1,16 @@
+# Realmforge
+
+Original turn-based fantasy strategy game for macOS, in Rust. Local play only: single player vs computer and hot-seat. No networking of any kind.
+
+## Layout
+- `crates/core` (`realm-core`): shared types (ids, `Resources`, `Hex`, `Tile`, `UnitStats`, `Army`, `Hero`, `Player`, `Date`, spells). The contract between crates; change only on purpose.
+- `crates/content`: factions, units, buildings, spells, heroes as RON data + loader.
+- `crates/combat`: hex battle rules and battle AI. Pure logic.
+- `crates/adventure`: adventure map, generation, pathfinding, turns. Pure logic.
+- `crates/town`: buildings, recruitment, growth, income. Pure logic.
+- Later: `crates/ai` (adventure AI), `crates/app` (macroquad UI and `main`).
+
+## Rules
+- Logic crates never render, never touch the filesystem except `content`'s loader, and take an explicit seeded RNG (`rand_chacha::ChaCha8Rng`) so results are reproducible.
+- All content is original. Do not use names, factions, creatures, heroes, stats tables, maps, art or text from Heroes of Might and Magic or any other existing game.
+- Verify with `cargo test --workspace` and `cargo clippy --workspace -- -D warnings`.
