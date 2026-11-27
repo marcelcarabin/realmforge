@@ -18,6 +18,7 @@ mod terrain;
 mod theme;
 mod town;
 mod town_scene;
+mod transfer;
 mod widgets;
 
 use crate::app::{App, Screen};

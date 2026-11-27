@@ -4,12 +4,12 @@
 use super::format::{building_name, cost_text, error_text, max_recruit};
 use super::theme::{cost_row, resource_strip};
 use super::widgets::{snap, Ui, BODY, SMALL, TINY};
-use super::{go, paint, town_scene, Game, State};
+use super::{go, paint, town_scene, transfer, Game, State};
 use crate::app::Screen;
 use crate::style::{self, BAD, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_content::{BuildingDef, BuildingEffect, Content};
-use realm_core::{Army, BuildingId, Resources, TownId, UnitId, UnitStats};
+use realm_core::{Army, BuildingId, HeroId, Resources, TownId, UnitId, UnitStats};
 use realm_game::GameSession;
 use realm_town::{can_build, BuildError, Town};
 use std::collections::HashMap;
@@ -41,6 +41,12 @@ enum Command {
     Build(BuildingId),
     Recruit(UnitId, u32),
     Hire,
+    /// The stack in this slot of the hero's army goes to the garrison, or the other way.
+    Move { hero: HeroId, slot: usize, to_garrison: bool },
+    TakeAll(HeroId),
+    LeaveAllButOne(HeroId),
+    /// A click that cannot do anything, answered with the reason.
+    Explain(&'static str),
 }
 
 /// Where the parts of the screen go, in design units, for a window of `size`.
@@ -87,7 +93,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
         state.town.tab = Tab::Recruit;
         state.town.picked = Some(tier);
     }
-    armies(ui, session, town, parts.armies);
+    let moved = armies(ui, session, town, parts.armies);
 
     let side = parts.side;
     ui.panel(place(ui, side));
@@ -111,7 +117,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let hire = ui.button(ui.rect(x, foot, half, 44.0), "Hire Hero (2500 gold)", true);
     let back = ui.button(ui.rect(x + half + GAP, foot, half, 44.0), "Back to map", true);
 
-    match command.or(hire.then_some(Command::Hire)) {
+    match moved.or(command).or(hire.then_some(Command::Hire)) {
         Some(command) => run(app, state, id, command),
         None if back || is_key_pressed(KeyCode::Escape) => go(app, Screen::Adventure),
         None => {}
@@ -130,6 +136,10 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
             state.adventure.select(session, hero);
             Some(format!("{} joins your cause.", session.hero_name(hero)))
         }),
+        Command::Move { hero, slot, to_garrison } => session.move_stack(hero, slot, to_garrison).map(|()| None),
+        Command::TakeAll(hero) => transfer::take_all(session, hero),
+        Command::LeaveAllButOne(hero) => transfer::leave_all_but_one(session, hero).map(|()| None),
+        Command::Explain(why) => Ok(Some(why.to_string())),
     };
     *app.notice = match result {
         Ok(message) => message,
@@ -150,46 +160,108 @@ fn count_tag(ui: &Ui, slot: Rect, count: u32) {
     ui.text_centered(&text, r, SMALL, CREAM);
 }
 
-/// A titled row of six army slots inside `area` (design units).
-fn army_row(ui: &Ui, content: &Content, army: Option<&Army>, title: &str, hint: &str, area: Rect) -> Option<String> {
-    let r = ui.rect(area.x, area.y, area.w, 24.0);
-    ui.heading(title, r.x + ui.s(2.0), r.y + ui.s(19.0), BODY, r.w * 0.58);
-    ui.text_right(hint, r.right() - ui.s(2.0), r.y + ui.s(18.0), TINY, TAN);
+/// What the pointer did to a row of army slots.
+#[derive(Default)]
+struct RowInput {
+    tooltip: Option<Vec<String>>,
+    /// The occupied slot clicked this frame.
+    clicked: Option<usize>,
+}
+
+/// Six army slots filling `area` (design units). `action` says what a click on a stack
+/// does, if it does anything; such stacks light up under the pointer.
+fn army_row(ui: &mut Ui, content: &Content, army: Option<&Army>, action: Option<&str>, area: Rect) -> RowInput {
     let slot_w = (area.w - 5.0 * 4.0) / 6.0;
-    let slot_h = area.h - 30.0;
-    let mut hovered = None;
+    let mut input = RowInput::default();
     for i in 0..6 {
-        let cell = ui.rect(area.x + i as f32 * (slot_w + 4.0), area.y + 30.0, slot_w, slot_h);
+        let cell = ui.rect(area.x + i as f32 * (slot_w + 4.0), area.y, slot_w, area.h);
         ui.row(cell);
         let Some(stack) = army.and_then(|a| a.slots.get(i)).and_then(Option::as_ref) else { continue };
+        let hovered = ui.hovered(cell);
+        if hovered && action.is_some() {
+            let glow = Color::new(1.0, 0.80, 0.34, 0.22);
+            style::round_rect(cell, ui.s(6.0), glow, glow);
+        }
         let picture = Rect::new(cell.x + ui.s(3.0), cell.y + ui.s(3.0), cell.w - ui.s(6.0), cell.h - ui.s(6.0));
         paint::unit(ui, &stack.unit, picture);
         count_tag(ui, cell, stack.count);
-        if ui.hovered(cell) {
+        if hovered {
+            if action.is_some() {
+                style::gold_edge(cell, ui.line(1.6));
+            }
             let name = content.unit(&stack.unit).map_or_else(|| stack.unit.to_string(), |u| u.name.clone());
-            hovered = Some(format!("{} x {name}", stack.count));
+            let mut lines = vec![format!("{} x {name}", stack.count)];
+            lines.extend(action.map(str::to_string));
+            input.tooltip = Some(lines);
+        }
+        if ui.take_click(cell) {
+            input.clicked = Some(i);
         }
     }
-    hovered
+    input
 }
 
-fn armies(ui: &Ui, session: &GameSession, town: &Town, area: Rect) {
+/// The garrison and the visiting hero's army, with the means to move troops between them.
+fn armies(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Option<Command> {
     ui.panel(ui.rect(area.x, area.y, area.w, area.h));
     let half = (area.w - 14.0 * 2.0 - 18.0) / 2.0;
-    let row = |i: usize| Rect::new(area.x + 14.0 + i as f32 * (half + 18.0), area.y + 12.0, half, area.h - 24.0);
-    let visitor = session.world.heroes.iter().find(|h| h.position == town.position && Some(h.owner) == town.owner);
-    let (here, there) = match visitor {
-        Some(_) => ("", "Recruits join here"),
-        None => ("Recruits join here", ""),
+    let left = area.x + 14.0;
+    let right = left + half + 18.0;
+    let top = area.y + 11.0;
+    let visitor = session
+        .world
+        .heroes
+        .iter()
+        .find(|h| h.position == town.position && Some(h.owner) == town.owner);
+    let mut command = None;
+
+    // Each header: a title, a word about the row and its button.
+    const BUTTON: f32 = 148.0;
+    let header = |ui: &mut Ui, x: f32, title: &str, hint: &str, button: Option<(&str, bool)>| -> bool {
+        let at = ui.rect(x, top, half, 28.0);
+        let room = half - if button.is_some() { BUTTON + 8.0 } else { 0.0 };
+        ui.heading(title, at.x + ui.s(2.0), at.y + ui.s(21.0), BODY, ui.s(room - 4.0));
+        let used = ui.title_width(title, BODY) + ui.s(14.0) + ui.width_of(hint, TINY);
+        if used <= ui.s(room) {
+            ui.text_right(hint, at.x + ui.s(room), at.y + ui.s(20.0), TINY, TAN);
+        }
+        button.is_some_and(|(label, ready)| ui.button(ui.rect(x + half - BUTTON, top, BUTTON, 27.0), label, ready))
     };
-    let garrison = army_row(ui, &session.content, Some(&town.garrison), "Garrison", here, row(0));
-    let title = visitor.map_or_else(|| "No visiting hero".to_string(), |h| session.hero_name(h.id));
-    let visiting = army_row(ui, &session.content, visitor.map(|h| &h.army), &title, there, row(1));
-    let line = ui.rect(area.x + 14.0 + half + 9.0, area.y + 16.0, 1.0, area.h - 32.0);
-    draw_rectangle(line.x, line.y, ui.line(1.5), line.h, style::faded(style::BRASS, 0.5));
-    if let Some(text) = garrison.or(visiting) {
-        ui.tooltip(&[text], Rect::new(0.0, 0.0, screen_width(), screen_height()));
+
+    let has_garrison = town.garrison.stacks().next().is_some();
+    let take = visitor.map(|_| ("Take all", has_garrison));
+    let garrison_hint = if visitor.is_none() { "Recruits join here" } else { "" };
+    if header(ui, left, "Garrison", garrison_hint, take) {
+        command = visitor.map(|h| Command::TakeAll(h.id));
     }
+    let title = visitor.map_or_else(|| "No visiting hero".to_string(), |h| session.hero_name(h.id));
+    let spare = visitor.map(|h| ("Leave all but one", h.army.stacks().count() > 1));
+    let visitor_hint = if visitor.is_some() { "Recruits join" } else { "" };
+    if header(ui, right, &title, visitor_hint, spare) {
+        command = visitor.map(|h| Command::LeaveAllButOne(h.id));
+    }
+
+    let row = |x: f32| Rect::new(x, top + 33.0, half, area.h - 22.0 - 33.0);
+    let to_hero = visitor.map(|_| "Click to give to the visiting hero");
+    let garrison = army_row(ui, &session.content, Some(&town.garrison), to_hero, row(left));
+    if let Some(slot) = garrison.clicked {
+        command = Some(match visitor {
+            Some(hero) => Command::Move { hero: hero.id, slot, to_garrison: false },
+            None => Command::Explain("Bring a hero to this town to take the garrison along."),
+        });
+    }
+    let to_town = visitor.map(|_| "Click to leave in the garrison");
+    let visiting = army_row(ui, &session.content, visitor.map(|h| &h.army), to_town, row(right));
+    if let (Some(slot), Some(hero)) = (visiting.clicked, visitor) {
+        command = Some(Command::Move { hero: hero.id, slot, to_garrison: true });
+    }
+
+    let line = ui.rect(right - 9.0, area.y + 16.0, 1.0, area.h - 32.0);
+    draw_rectangle(line.x, line.y, ui.line(1.5), line.h, style::faded(style::BRASS, 0.5));
+    if let Some(lines) = garrison.tooltip.or(visiting.tooltip) {
+        ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
+    }
+    command
 }
 
 // --- Construction ----------------------------------------------------------------------------
