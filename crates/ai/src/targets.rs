@@ -1,45 +1,79 @@
 //! Choosing where a hero should go next.
 
-use crate::strength::{army_strength, outmatches, stack_strength};
+use crate::strength::{army_strength, outmatches, stack_strength, wanted_percent};
 use crate::towns;
 use realm_adventure::{path, reachable_today, AdventureEvent, MapObject, Path, World};
-use realm_core::{Hero, HeroId, ResourceKind, Tile, TownId};
+use realm_core::{Hero, HeroId, PlayerId, ResourceKind, Tile, TownId};
 use realm_game::GameSession;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-/// Added to path costs so that very close trifles do not drown out everything else.
-const DISTANCE_BIAS: u64 = 200;
+/// Added to path costs, so that a prize worth much more can outweigh a nearby trifle.
+const DISTANCE_BIAS: u64 = 600;
 /// Enough movement to price any walk on the map.
 const UNLIMITED: i32 = i32::MAX / 2;
+/// The computer leaves its rivals' towns alone for this many days, so that every player,
+/// human ones included, has time to build up before the first siege.
+const OPENING_DAYS: u32 = 14;
+/// The most that waiting troops can be worth: less than taking an enemy town.
+const MOST_FOR_TROOPS: u64 = 20_000;
+/// What troops that would at least double the army can be worth: more than any town.
+const MOST_FOR_AN_ARMY: u64 = 60_000;
+/// A hero goes home for waiting troops only if they add at least this share of its strength.
+const WORTH_COLLECTING_PERCENT: u64 = 8;
 
-/// The best tile for `hero`: the most value for the distance among those reachable today,
-/// otherwise the nearest. Only walks whose fights the hero should win are considered.
+/// What the hero doing the choosing brings to a fight.
+struct Chooser<'a> {
+    hero: &'a Hero,
+    strength: u64,
+    /// Whether this is the hero that carries the player's army.
+    main: bool,
+    /// Wanted advantage, see [`wanted_percent`].
+    percent: u64,
+}
+
+/// The tile `hero` should head for: the most value for the distance. Only walks whose
+/// fights the hero should win are considered.
 pub(crate) fn choose(session: &GameSession, hero: HeroId) -> Option<Tile> {
     let world = &session.world;
     let mover = world.hero(hero)?;
-    let own = army_strength(&session.content, &mover.army);
+    let chooser = Chooser {
+        hero: mover,
+        strength: army_strength(&session.content, &mover.army),
+        main: main_hero(session, mover.owner) == Some(hero),
+        percent: wanted_percent(world.date.day),
+    };
     let costs = walking_costs(world, hero);
 
-    let mut wanted: Vec<(bool, u64, Tile)> = prizes(session, mover, own)
+    let mut wanted: Vec<(Reverse<u64>, i32, Tile)> = prizes(session, &chooser)
         .into_iter()
         .filter_map(|(at, value)| {
-            let cost = u64::try_from(*costs.get(&at)?).ok()?;
-            let today = costs[&at] <= mover.movement;
-            // Smaller ranks first: best score today, or else shortest walk.
-            let rank = if today {
-                u64::MAX - value * 1000 / (cost + DISTANCE_BIAS)
-            } else {
-                cost
-            };
-            Some((today, rank, at))
+            let cost = *costs.get(&at)?;
+            let score = value * 1000 / (u64::try_from(cost).ok()? + DISTANCE_BIAS);
+            Some((Reverse(score), cost, at))
         })
         .collect();
-    wanted.sort_by_key(|&(today, rank, at)| (Reverse(today), rank, at));
+    wanted.sort();
 
     wanted.into_iter().map(|(_, _, at)| at).find(|&at| {
-        path(world, mover.position, at, hero).is_some_and(|walk| safe(session, &walk, own))
+        // Asking about a shrine is costly, so it is left until the shrine is the best prize.
+        let spent = matches!(world.objects.get(&at), Some(MapObject::Shrine { .. }))
+            && shrine_visited(world, hero, at);
+        !spent
+            && path(world, mover.position, at, hero)
+                .is_some_and(|walk| safe(session, &walk, &chooser))
     })
+}
+
+/// The player's strongest hero, which gathers the army. Ties go to the oldest.
+pub(crate) fn main_hero(session: &GameSession, player: PlayerId) -> Option<HeroId> {
+    session
+        .world
+        .heroes
+        .iter()
+        .filter(|h| h.owner == player)
+        .max_by_key(|h| (army_strength(&session.content, &h.army), Reverse(h.id)))
+        .map(|h| h.id)
 }
 
 /// The cheapest cost to each tile the hero could ever end a walk on.
@@ -52,9 +86,9 @@ fn walking_costs(world: &World, hero: HeroId) -> HashMap<Tile, i32> {
 }
 
 /// Everything worth walking to, with what it is worth in rough gold.
-fn prizes(session: &GameSession, mover: &Hero, own: u64) -> Vec<(Tile, u64)> {
+fn prizes(session: &GameSession, chooser: &Chooser) -> Vec<(Tile, u64)> {
     let world = &session.world;
-    let me = mover.owner;
+    let me = chooser.hero.owner;
     let mut found = Vec::new();
     for (&at, object) in &world.objects {
         let value = match object {
@@ -65,10 +99,11 @@ fn prizes(session: &GameSession, mover: &Hero, own: u64) -> Vec<(Tile, u64)> {
             } => positive(*amount),
             MapObject::Pile { amount, .. } => positive(*amount) * 150,
             MapObject::Chest { gold } => positive(*gold),
-            MapObject::Shrine { .. } if !shrine_visited(world, mover.id, at) => 1200,
+            MapObject::Shrine { .. } => 1200,
             // Clearing a guard opens the way to what lies behind it.
-            MapObject::Guard { .. } => 600,
-            MapObject::Town(id) => town_value(session, mover, own, *id),
+            MapObject::Guard { .. } if chooser.main => 1500,
+            MapObject::Guard { .. } => 300,
+            MapObject::Town(id) => town_value(session, chooser, *id),
             _ => 0,
         };
         if value > 0 {
@@ -81,11 +116,16 @@ fn prizes(session: &GameSession, mover: &Hero, own: u64) -> Vec<(Tile, u64)> {
     for foe in world.heroes.iter().filter(|h| h.owner != me) {
         // A battle cannot be fought against a hero without creatures.
         let strength = army_strength(&session.content, &foe.army);
-        if !foe.army.is_empty() && outmatches(own, strength) {
-            found.push((foe.position, 4000));
+        if !foe.army.is_empty() && outmatches(chooser.strength, strength, chooser.percent) {
+            found.push((foe.position, hero_value(strength)));
         }
     }
     found
+}
+
+/// A rival's army is worth hunting; a fresh hire with a handful of creatures much less so.
+fn hero_value(strength: u64) -> u64 {
+    (3000 + strength).min(15_000)
 }
 
 fn positive(amount: i64) -> u64 {
@@ -101,33 +141,56 @@ fn mine_value(kind: ResourceKind) -> u64 {
 }
 
 /// An enemy or neutral town is worth taking if its garrison is weak enough; one of ours is
-/// worth the creatures the hero could pick up there.
-fn town_value(session: &GameSession, mover: &Hero, own: u64, id: TownId) -> u64 {
+/// worth the troops the main hero could pick up there.
+fn town_value(session: &GameSession, chooser: &Chooser, id: TownId) -> u64 {
     let Some(town) = session.town(id) else {
         return 0;
     };
-    if town.owner == Some(mover.owner) {
-        return towns::recruits_worth(session, town, &mover.army);
+    if town.owner == Some(chooser.hero.owner) {
+        if !chooser.main {
+            return 0;
+        }
+        let gain = towns::troops_waiting(session, town, &chooser.hero.army);
+        let worthwhile = gain * 100 >= chooser.strength * WORTH_COLLECTING_PERCENT;
+        // Troops win games, so they count for more than the gold they cost. Reinforcements
+        // that would double the army come before everything, or they would never leave town.
+        let most = if gain >= chooser.strength {
+            MOST_FOR_AN_ARMY
+        } else {
+            MOST_FOR_TROOPS
+        };
+        return if worthwhile {
+            gain.saturating_mul(3).min(most)
+        } else {
+            0
+        };
+    }
+    if town.owner.is_some() && session.world.date.day <= OPENING_DAYS {
+        return 0;
     }
     let defenders = army_strength(&session.content, &town.garrison);
-    let winnable = town.garrison.is_empty() || outmatches(own, defenders);
+    let winnable =
+        town.garrison.is_empty() || outmatches(chooser.strength, defenders, chooser.percent);
     match (winnable, town.owner) {
         (false, _) => 0,
-        (true, Some(_)) => 9000,
-        (true, None) => 7000,
+        (true, Some(_)) => 30_000,
+        (true, None) => 14_000,
     }
 }
 
 /// Whether the hero should win every fight a walk would start: guards on it or watching it.
 /// Defenders at the destination itself are judged when the prize is listed.
-fn safe(session: &GameSession, walk: &Path, own: u64) -> bool {
+fn safe(session: &GameSession, walk: &Path, chooser: &Chooser) -> bool {
     walk.tiles
         .iter()
         .flat_map(|&t| t.neighbors().into_iter().chain([t]))
         .all(|t| match session.world.objects.get(&t) {
-            Some(MapObject::Guard { unit, count }) => {
-                outmatches(own, stack_strength(&session.content, unit, *count))
-            }
+            Some(MapObject::Guard { unit, count }) => outmatches(
+                chooser.strength,
+                stack_strength(&session.content, unit, *count),
+                // Guards do not grow, so waiting for the full advantage over them is enough.
+                150,
+            ),
             _ => true,
         })
 }
@@ -163,6 +226,58 @@ mod tests {
     use super::*;
     use crate::testing::two_computers;
     use realm_adventure::AttributeKind;
+
+    #[test]
+    fn leaves_rival_towns_alone_in_the_opening_days() {
+        let mut s = two_computers();
+        let hero = s.world.heroes[0].clone();
+        let rival = s
+            .towns
+            .iter()
+            .find(|t| t.owner == Some(PlayerId(1)))
+            .expect("rival town")
+            .id;
+        let chooser = Chooser {
+            hero: &hero,
+            strength: 1_000_000,
+            main: true,
+            percent: 150,
+        };
+        s.world.date.day = OPENING_DAYS;
+        assert_eq!(town_value(&s, &chooser, rival), 0);
+        s.world.date.day = OPENING_DAYS + 1;
+        assert!(town_value(&s, &chooser, rival) > 0);
+    }
+
+    #[test]
+    fn a_fresh_hire_is_worth_less_than_an_army() {
+        assert!(hero_value(200) * 4 < hero_value(100_000));
+    }
+
+    #[test]
+    fn reinforcements_that_double_the_army_outrank_a_siege() {
+        let mut s = two_computers();
+        let hero = s.world.heroes[0].clone();
+        let home = s
+            .towns
+            .iter()
+            .position(|t| t.owner == Some(PlayerId(0)))
+            .expect("home");
+        let unit = hero.army.stacks().next().expect("stack").unit.clone();
+        s.towns[home].garrison.add(&unit, 5000);
+        let chooser = Chooser {
+            hero: &hero,
+            strength: 1000,
+            main: true,
+            percent: 150,
+        };
+        assert_eq!(town_value(&s, &chooser, s.towns[home].id), MOST_FOR_AN_ARMY);
+        let second = Chooser {
+            main: false,
+            ..chooser
+        };
+        assert_eq!(town_value(&s, &second, s.towns[home].id), 0);
+    }
 
     #[test]
     fn a_visited_shrine_is_no_longer_a_prize() {
