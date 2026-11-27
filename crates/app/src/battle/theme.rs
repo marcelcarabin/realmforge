@@ -64,10 +64,14 @@ pub fn boxed_height(size: Vec2, tall: f32, wide: f32) -> f32 {
     tall.min(wide * size.y / size.x.max(1.0))
 }
 
-/// How tall a creature is drawn on hexes `hex_width` wide. Two-hex creatures are bigger.
+/// Distance between hex rows, as a share of a hex's width.
+const ROW: f32 = 0.866;
+
+/// How tall a creature is drawn on hexes `hex_width` wide: within 1.25 hex rows, or 1.9 for
+/// two-hex creatures, so that it stays clear of the stack two rows up in the same column.
 pub fn creature_height(size: Vec2, hex_width: f32, large: bool) -> f32 {
-    let (tall, wide) = if large { (2.35, 2.8) } else { (1.6, 1.75) };
-    boxed_height(size, tall * hex_width, wide * hex_width)
+    let (rows, wide) = if large { (1.9, 2.8) } else { (1.25, 1.75) };
+    boxed_height(size, rows * ROW * hex_width, wide * hex_width)
 }
 
 /// Where to stand a creature's picture so that a round window `diameter` across at `centre`
@@ -133,18 +137,33 @@ mod tests {
         assert!(all_hexes().any(|h| Theme::Snow.obstacle_key(h) == "tree.snowpine"));
     }
 
+    /// Distance between two rows of hexes `hex_width` wide.
+    fn row(hex_width: f32) -> f32 {
+        hex_width / 3.0_f32.sqrt() * 1.5
+    }
+
     #[test]
-    fn creatures_stand_one_point_six_hexes_tall_and_large_ones_about_two_point_four() {
+    fn creatures_fit_within_their_share_of_the_rows() {
         let slim = vec2(300.0, 500.0);
-        assert!((creature_height(slim, 50.0, false) - 80.0).abs() < 0.001);
-        assert!((creature_height(slim, 50.0, true) - 117.5).abs() < 0.001);
+        assert!((creature_height(slim, 50.0, false) - 1.25 * row(50.0)).abs() < 0.01);
+        assert!((creature_height(slim, 50.0, true) - 1.9 * row(50.0)).abs() < 0.01);
+    }
+
+    /// Two rows apart is the same screen column: the lower creature's head must stay below
+    /// the upper one's count plaque, which ends about 1.17 radii under its hex centre.
+    #[test]
+    fn a_creature_stays_clear_of_the_plaque_two_rows_up() {
+        let radius = 31.0;
+        let height = creature_height(vec2(300.0, 500.0), radius * 3.0_f32.sqrt(), false);
+        let head = 3.0 * radius + 0.4 * radius - height;
+        assert!(head > 1.17 * radius, "{head}");
     }
 
     #[test]
     fn wide_creatures_are_held_to_their_hexes() {
-        let wide = vec2(500.0, 250.0);
+        let wide = vec2(1000.0, 250.0);
         let height = creature_height(wide, 50.0, false);
-        assert!((height * 2.0 - 87.5).abs() < 0.001);
+        assert!((height * 4.0 - 87.5).abs() < 0.001);
     }
 
     /// Where the left and top of the cropped picture land.

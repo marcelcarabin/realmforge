@@ -65,7 +65,7 @@ fn hover(stack: &BattleStack, pose: &TokenPose, time: f32) -> f32 {
         return 0.0;
     }
     let swell = (time * 2.1 + stack.id.0 as f32 * 1.3).sin();
-    pose.radius * (0.42 + 0.07 * swell)
+    pose.radius * (0.26 + 0.05 * swell)
 }
 
 pub fn figure<'a>(stack: &'a BattleStack, pose: &TokenPose) -> Figure<'a> {

@@ -67,7 +67,7 @@ impl Figure<'_> {
                 });
             }
             None => {
-                let height = self.hex_width * if self.large { 1.8 } else { 1.25 };
+                let height = self.hex_width * if self.large { 1.4 } else { 1.0 };
                 old_stand(
                     &pictures.sprites.unit(self.id),
                     foot,
