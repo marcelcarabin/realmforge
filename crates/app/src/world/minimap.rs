@@ -1,7 +1,7 @@
 //! The small overview map: click or drag on it to move the camera.
 
 use super::theme::player_color;
-use super::terrain;
+use super::{fog, terrain};
 use crate::style;
 use macroquad::prelude::*;
 use realm_adventure::World;
@@ -66,7 +66,7 @@ impl Overview {
             let mut image = Image::gen_image_color(
                 u16::try_from(width).ok()?,
                 u16::try_from(height).ok()?,
-                style::WOOD_DEEP,
+                fog::PAPER,
             );
             for t in tiles().filter(|&t| world.visible(viewer, t)) {
                 let Some(kind) = world.map.terrain(t) else { continue };
@@ -84,7 +84,7 @@ impl Overview {
     pub fn draw(&mut self, session: &GameSession, map: Minimap, dot: f32) {
         let world = &session.world;
         let viewer = world.current_player;
-        draw_rectangle(map.rect.x, map.rect.y, map.rect.w, map.rect.h, style::WOOD_DEEP);
+        draw_rectangle(map.rect.x, map.rect.y, map.rect.w, map.rect.h, fog::PAPER);
         if let Some(texture) = self.texture(world, viewer) {
             let params = DrawTextureParams { dest_size: Some(map.rect.size()), ..Default::default() };
             draw_texture_ex(texture, map.rect.x, map.rect.y, WHITE, params);

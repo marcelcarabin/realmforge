@@ -1,6 +1,10 @@
 //! Shared look: palette, wood-and-brass frames, parchment, plaque buttons, shadows. Used by every screen.
 //!
-//! The one place colours and ornaments are defined. Everything is drawn from shapes.
+//! The one place colours and ornaments are defined. Frames and wells here are drawn from
+//! shapes in whole-pixel blocks so that they sit well beside the sprite art.
+
+// Shared by the world and battle screens; neither uses all of it.
+#![allow(dead_code)]
 
 use macroquad::prelude::*;
 
@@ -31,6 +35,59 @@ pub const LEAF: Color = rgb(38, 98, 30);
 pub const WAX: Color = rgb(156, 30, 20);
 pub const OUTLINE: Color = rgb(24, 14, 9);
 const SHADOW: Color = Color::new(0.0, 0.0, 0.0, 0.34);
+
+/// Secondary text on dark ground.
+pub const TAN: Color = rgb(214, 188, 148);
+/// "Yes" and "no" on dark ground.
+pub const GOOD: Color = rgb(168, 218, 92);
+pub const BAD: Color = rgb(250, 146, 122);
+/// Laid over a wooden sprite panel to deepen it, so that light text reads well.
+pub const PANEL_SHADE: Color = Color::new(0.10, 0.05, 0.04, 0.46);
+
+/// A recess in a panel: dark, with a shadowed upper lip and a lit lower one. `px` is the
+/// size of one art pixel.
+pub fn well(r: Rect, px: f32) {
+    draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.08, 0.04, 0.03, 0.52));
+    draw_rectangle(r.x, r.y, r.w, px, faded(OUTLINE, 0.85));
+    draw_rectangle(r.x, r.y, px, r.h, faded(OUTLINE, 0.55));
+    draw_rectangle(r.x, r.y + r.h - px, r.w, px, faded(CREAM, 0.22));
+    draw_rectangle(r.x + r.w - px, r.y, px, r.h, faded(CREAM, 0.12));
+}
+
+/// The four bars of a rectangular ring `width` thick, just inside `r`.
+fn ring(r: Rect, width: f32, color: Color) {
+    draw_rectangle(r.x, r.y, r.w, width, color);
+    draw_rectangle(r.x, r.y + r.h - width, r.w, width, color);
+    draw_rectangle(r.x, r.y + width, width, r.h - 2.0 * width, color);
+    draw_rectangle(r.x + r.w - width, r.y + width, width, r.h - 2.0 * width, color);
+}
+
+fn inset(r: Rect, by: f32) -> Rect {
+    Rect::new(r.x + by, r.y + by, r.w - 2.0 * by, r.h - 2.0 * by)
+}
+
+/// A stepped brass picture frame just inside `r`, five art pixels wide, with corner rivets.
+pub fn brass_frame(r: Rect, px: f32) {
+    ring(r, px, OUTLINE);
+    ring(inset(r, px), px, GOLD);
+    ring(inset(r, 2.0 * px), px, BRASS);
+    ring(inset(r, 3.0 * px), px, BRASS_DARK);
+    ring(inset(r, 4.0 * px), px, OUTLINE);
+    for x in [r.x, r.x + r.w - 5.0 * px] {
+        for y in [r.y, r.y + r.h - 5.0 * px] {
+            draw_rectangle(x, y, 5.0 * px, 5.0 * px, OUTLINE);
+            draw_rectangle(x + px, y + px, 3.0 * px, 3.0 * px, BRASS);
+            draw_rectangle(x + px, y + px, 2.0 * px, 2.0 * px, GOLD);
+            draw_rectangle(x + px, y + px, px, px, CREAM);
+        }
+    }
+}
+
+/// A two-line brass edge for something chosen or highlighted.
+pub fn gold_edge(r: Rect, px: f32) {
+    ring(r, px, GOLD);
+    ring(inset(r, px), px, BRASS_DARK);
+}
 
 /// Width of a frame around a panel of this size.
 fn border(r: Rect, s: f32) -> f32 {

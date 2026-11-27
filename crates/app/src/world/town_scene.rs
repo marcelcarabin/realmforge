@@ -1,187 +1,188 @@
-//! The picture of a town: each standing building drawn on its own plot.
+//! The picture of a town: its keep on the faction's own ground, ringed by a vignette for each
+//! standing building.
 //!
-//! Coordinates are in a 520 x 340 picture that is scaled into the given rectangle.
+//! The picture is authored at 672 x 480 design units: fourteen by ten ground tiles.
 
-use crate::style::{self, CREAM, GOLD, INK};
-use super::theme::{faction_color, player_color};
-use super::widgets::Ui;
+use super::terrain::{self, noise};
+use super::theme::player_color;
+use super::widgets::{snap, Ui, SMALL};
+use crate::sprites::{SpriteRef, ROAD_NORTH, ROAD_SOUTH};
+use crate::style::{self, CREAM, GOLD};
 use macroquad::prelude::*;
+use realm_adventure::{Map, Terrain};
 use realm_content::{BuildingDef, BuildingEffect, Content};
+use realm_core::{FactionId, ResourceKind, Tile, UnitStats};
 use realm_town::Town;
 
-const SHADE: Color = style::OUTLINE;
-const MASONRY: Color = Color::new(0.76, 0.70, 0.60, 1.0);
-const TIMBERWORK: Color = Color::new(0.50, 0.33, 0.20, 1.0);
+pub const WIDTH: f32 = 672.0;
+pub const HEIGHT: f32 = 480.0;
+const COLUMNS: i32 = 14;
+const ROWS: i32 = 10;
+/// Design units per ground tile.
+#[cfg(test)]
+const TILE: f32 = 48.0;
 
-/// Where each dwelling tier stands: the centre of its foot.
+/// Where each dwelling tier stands: the middle of its foot.
 const DWELLING_PLOTS: [(f32, f32); 7] =
-    [(55.0, 262.0), (140.0, 232.0), (188.0, 292.0), (330.0, 292.0), (382.0, 232.0), (62.0, 178.0), (160.0, 163.0)];
+    [(82.0, 176.0), (82.0, 296.0), (82.0, 416.0), (590.0, 176.0), (590.0, 296.0), (590.0, 416.0), (336.0, 444.0)];
+const GUILD_PLOT: (f32, f32) = (226.0, 120.0);
+const HALL_PLOT: (f32, f32) = (446.0, 120.0);
+const TAVERN_PLOT: (f32, f32) = (208.0, 376.0);
+const MARKET_PLOT: (f32, f32) = (464.0, 376.0);
+/// The foot of the keep.
+const KEEP: (f32, f32) = (336.0, 300.0);
+
+/// The lie of the land around a faction's town.
+fn landscape(faction: &str) -> Map {
+    let mut map = Map::filled(COLUMNS as u32, ROWS as u32, Terrain::Grass);
+    for y in 0..ROWS {
+        for x in 0..COLUMNS {
+            let tile = Tile::new(x, y);
+            let dice = noise(tile, 61) % 10;
+            let kind = match faction {
+                // Bare volcanic rock under a wall of peaks.
+                "emberkin" => Terrain::Mountain,
+                // A shore: open water behind a strand, and a pool to one side.
+                "tidewardens" => match y {
+                    0 | 1 => Terrain::Water,
+                    2 if !(3..11).contains(&x) => Terrain::Water,
+                    2 | 3 => Terrain::Sand,
+                    _ if (x <= 0 || x >= 13) && y > 6 => Terrain::Water,
+                    _ => Terrain::Grass,
+                },
+                // A clearing deep in the woods.
+                "thornfolk" => {
+                    let edge = y == 0 || x == 0 || x == COLUMNS - 1;
+                    if edge || (y == 1 && dice < 6) || ((x == 1 || x == 12) && dice < 3) {
+                        Terrain::Forest
+                    } else {
+                        Terrain::Grass
+                    }
+                }
+                _ => Terrain::Grass,
+            };
+            map.set_terrain(tile, kind);
+        }
+    }
+    map
+}
 
 #[derive(Clone, Copy)]
 struct Canvas {
-    origin: Vec2,
+    area: Rect,
+    /// Screen pixels per design unit.
     unit: f32,
 }
 
 impl Canvas {
     fn at(&self, x: f32, y: f32) -> Vec2 {
-        self.origin + vec2(x, y) * self.unit
-    }
-
-    fn rect(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
-        let p = self.at(x, y);
-        draw_rectangle(p.x, p.y, w * self.unit, h * self.unit, color);
-    }
-
-    fn tri(&self, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: Color) {
-        draw_triangle(self.at(a.0, a.1), self.at(b.0, b.1), self.at(c.0, c.1), color);
-    }
-
-    fn dot(&self, x: f32, y: f32, radius: f32, color: Color) {
-        let p = self.at(x, y);
-        draw_circle(p.x, p.y, radius * self.unit, color);
-    }
-
-    /// A walled block standing on (x, y), with a door.
-    fn block(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
-        // A building on the bottom edge would cast outside the picture.
-        if y < 330.0 {
-            style::ground_shadow(self.at(x + 5.0, y), (w * 0.62) * self.unit);
-        }
-        self.rect(x - w / 2.0 - 2.0, y - h - 2.0, w + 4.0, h + 4.0, SHADE);
-        self.rect(x - w / 2.0, y - h, w, h, color);
-        self.rect(x - 4.0, y - 13.0, 8.0, 13.0, SHADE);
-    }
-
-    fn gable(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
-        self.tri((x - w / 2.0, y), (x + w / 2.0, y), (x, y - h), color);
-    }
-
-    fn flag(&self, x: f32, y: f32, color: Color) {
-        self.rect(x - 1.0, y - 22.0, 2.0, 22.0, SHADE);
-        let top = self.at(x + 1.0, y - 22.0);
-        style::pennant(top, 22.0 * self.unit, 12.0 * self.unit, color, get_time() as f32, x * 0.05);
+        (self.area.point() + vec2(x, y) * self.unit).round()
     }
 }
 
-fn ground(c: Canvas, faction: Color) {
-    c.rect(0.0, 0.0, 520.0, 190.0, Color::new(0.36, 0.52, 0.70, 1.0));
-    c.dot(448.0, 48.0, 24.0, Color::new(0.98, 0.92, 0.70, 1.0));
-    for (x, y, w, h) in [(110.0, 190.0, 220.0, 90.0), (290.0, 190.0, 300.0, 70.0), (430.0, 190.0, 180.0, 100.0)] {
-        let hill = Color::new(0.20 + faction.r * 0.12, 0.30 + faction.g * 0.12, 0.28 + faction.b * 0.12, 1.0);
-        c.gable(x, y, w, h, hill);
+fn ground(ui: &Ui, c: Canvas, faction: &str, time: f32) {
+    let map = landscape(faction);
+    let px = ui.art_scale(3.0) * 16.0;
+    let (columns, rows) = ((c.area.w / px).ceil() as i32, (c.area.h / px).ceil() as i32);
+    let rect = |t: Tile| Rect::new(c.area.x + t.x as f32 * px, c.area.y + t.y as f32 * px, px, px);
+    let tiles = || (0..rows.min(ROWS)).flat_map(move |y| (0..columns.min(COLUMNS)).map(move |x| Tile::new(x, y)));
+    let floor: Vec<_> = tiles().map(|t| (t, rect(t))).collect();
+    terrain::ground(ui, &map, &floor, time);
+    // The road to the gate.
+    for y in 6..rows.min(ROWS) {
+        let r = rect(Tile::new(7, y));
+        let road = ui.art.road(ROAD_NORTH | ROAD_SOUTH);
+        ui.sprite(&road, r.point() - vec2(px / 2.0, 0.0), px / 16.0, 0.0, WHITE);
     }
-    c.rect(0.0, 190.0, 520.0, 150.0, Color::new(0.34, 0.45, 0.25, 1.0));
-    c.tri((230.0, 340.0), (290.0, 340.0), (260.0, 200.0), Color::new(0.64, 0.53, 0.36, 1.0));
-}
-
-fn hall(c: Canvas, level: usize, color: Color) {
-    let (x, y) = (265.0, 205.0);
-    let height = 38.0 + level as f32 * 20.0;
-    c.block(x, y, 70.0 + level as f32 * 10.0, height, MASONRY);
-    c.gable(x, y - height, 84.0 + level as f32 * 10.0, 30.0, color);
-    for i in 1..level {
-        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-        c.block(x + side * 52.0, y, 24.0, height + 12.0, MASONRY);
-        c.gable(x + side * 52.0, y - height - 12.0, 34.0, 28.0, color);
-    }
-    c.flag(x, y - height - 28.0, color);
-}
-
-/// Each faction roofs its dwellings differently; higher tiers are larger.
-fn dwelling(c: Canvas, faction: &str, tier: u8, x: f32, y: f32, color: Color) {
-    let grown = f32::from(tier);
-    let (w, h) = (34.0 + grown * 4.0, 22.0 + grown * 4.0);
-    match faction {
-        "emberkin" => {
-            c.block(x, y, w, h, Color::new(0.30, 0.25, 0.26, 1.0));
-            c.rect(x + w * 0.2, y - h - 18.0, 9.0, 18.0, SHADE);
-            c.dot(x + w * 0.2 + 4.5, y - h - 22.0, 5.0, GOLD);
-            c.rect(x - w / 2.0, y - h, w, 7.0, color);
-        }
-        "tidewardens" => {
-            c.dot(x, y - h, w / 2.0, color);
-            c.block(x, y, w, h, MASONRY);
-            c.rect(x - w / 2.0 - 3.0, y - h - 3.0, w + 6.0, 5.0, color);
-        }
-        _ => {
-            c.block(x, y, w * 0.75, h, TIMBERWORK);
-            c.gable(x, y - h + 6.0, w + 12.0, 24.0, color);
-            c.gable(x, y - h - 8.0, w * 0.75, 20.0, color);
-        }
-    }
-    // One stud per tier.
-    for i in 0..tier {
-        c.dot(x - w / 2.0 + 4.0 + f32::from(i) * 5.5, y + 6.0, 2.2, CREAM);
-    }
-}
-
-fn tavern(c: Canvas) {
-    c.block(100.0, 322.0, 62.0, 36.0, TIMBERWORK);
-    c.gable(100.0, 286.0, 78.0, 28.0, Color::new(0.45, 0.16, 0.14, 1.0));
-    c.rect(133.0, 292.0, 20.0, 3.0, SHADE);
-    c.dot(148.0, 304.0, 8.0, GOLD);
-}
-
-fn market(c: Canvas) {
-    for (stall, x) in [405.0, 456.0].into_iter().enumerate() {
-        c.rect(x - 20.0, 296.0, 4.0, 30.0, SHADE);
-        c.rect(x + 16.0, 296.0, 4.0, 30.0, SHADE);
-        c.rect(x - 18.0, 310.0, 36.0, 16.0, TIMBERWORK);
-        for i in 0..6 {
-            let color = if (i + stall) % 2 == 0 { Color::new(0.80, 0.24, 0.22, 1.0) } else { CREAM };
-            c.rect(x - 24.0 + i as f32 * 8.0, 288.0, 8.0, 13.0, color);
+    for tile in tiles() {
+        // Scenery stays at the rim so that it never hides a building.
+        if faction == "emberkin" {
+            // Only the far ridge and the two flanks rise into peaks.
+            let flank = (tile.x == 0 || tile.x == COLUMNS - 1) && tile.y < 3;
+            if tile.y == 0 || flank || (tile.y == 1 && !(3..11).contains(&tile.x)) {
+                terrain::overlay(ui, &map, tile, rect(tile), false);
+            }
+        } else if tile.y <= 1 || tile.x == 0 || tile.x == COLUMNS - 1 || (faction == "thornfolk" && (tile.x == 1 || tile.x == 12)) {
+            terrain::overlay(ui, &map, tile, rect(tile), false);
         }
     }
 }
 
-fn spell_spire(c: Canvas, level: u8) {
-    let height = 55.0 + f32::from(level) * 18.0;
-    c.block(462.0, 235.0, 28.0, height, Color::new(0.55, 0.52, 0.70, 1.0));
-    c.gable(462.0, 235.0 - height, 40.0, 26.0, Color::new(0.30, 0.20, 0.50, 1.0));
-    c.dot(462.0, 235.0 - height - 34.0, 8.0, Color::new(0.65, 0.88, 1.0, 1.0));
-    for i in 0..level {
-        c.rect(459.0, 235.0 - 28.0 - f32::from(i) * 18.0, 6.0, 9.0, GOLD);
-    }
-}
-
-fn palisade(c: Canvas, color: Color) {
-    for i in 0..26 {
-        let x = i as f32 * 20.0 + 2.0;
-        if (220.0..296.0).contains(&x) {
-            continue;
+/// What litters the open ground: loose rocks, and for the Emberkin, brimsalt and rising sparks.
+fn litter(ui: &Ui, c: Canvas, faction: &str, time: f32) {
+    const SPOTS: [(f32, f32); 10] = [
+        (150.0, 134.0), (522.0, 126.0), (160.0, 236.0), (514.0, 246.0), (148.0, 340.0),
+        (528.0, 352.0), (76.0, 462.0), (602.0, 464.0), (268.0, 462.0), (412.0, 466.0),
+    ];
+    let emberkin = faction == "emberkin";
+    for (i, (x, y)) in SPOTS.into_iter().enumerate() {
+        if emberkin {
+            let kind = if i % 3 == 0 { ResourceKind::Brimsalt } else { ResourceKind::Stone };
+            stand(ui, c, &ui.art.pile(kind), x, y, 2.0, 0.0);
         }
-        c.rect(x, 326.0, 15.0, 14.0, MASONRY);
-        c.rect(x, 322.0, 6.0, 5.0, MASONRY);
     }
-    for x in [212.0, 308.0] {
-        c.block(x, 340.0, 24.0, 42.0, MASONRY);
-        c.gable(x, 298.0, 34.0, 20.0, color);
+    if !emberkin {
+        return;
+    }
+    for i in 0..26u32 {
+        let dice = noise(Tile::new(i as i32, 3), 67);
+        let rise = (time * (9.0 + (dice % 7) as f32) + (dice >> 8) as f32 % 300.0) % 300.0;
+        let x = (dice % 640) as f32 + 16.0 + style::bob(time, i as f32) * 4.0;
+        let at = c.at(x, 460.0 - rise);
+        let dot = ui.art_scale(3.0);
+        let alpha = (1.0 - rise / 300.0) * 0.9;
+        draw_rectangle(at.x, at.y, dot, dot, Color::new(1.0, 0.55 + (dice % 3) as f32 * 0.13, 0.12, alpha));
     }
 }
 
-/// Draws `town` into `area`; hovering a building names it.
+/// A name on a dark plate centred under `(x, y)`; returns where it was drawn.
+fn plate(ui: &Ui, c: Canvas, x: f32, y: f32, name: &str) -> Rect {
+    let widest = 164.0 * c.unit;
+    let w = (ui.width_of(name, SMALL) + ui.s(14.0)).min(widest);
+    let top = c.at(x, y);
+    // Kept inside the frame.
+    let margin = ui.s(10.0);
+    let left = (top.x - w / 2.0).min(c.area.right() - margin - w).max(c.area.x + margin);
+    let r = snap(Rect::new(left, top.y + ui.s(2.0), w, ui.s(21.0)));
+    draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.11, 0.06, 0.07, 0.88));
+    draw_rectangle(r.x, r.bottom() - ui.art_scale(2.0), r.w, ui.art_scale(2.0), style::BRASS_DARK);
+    ui.text_centered(name, Rect::new(r.x + ui.s(3.0), r.y - ui.s(1.0), r.w - ui.s(6.0), r.h), SMALL, CREAM);
+    r
+}
+
+/// A patch of trodden earth for a building to stand on.
+fn plot_ground(c: Canvas, x: f32, y: f32, half: f32) {
+    let at = c.at(x, y - 6.0);
+    for (grow, alpha) in [(1.12, 0.16), (1.0, 0.24)] {
+        draw_ellipse(at.x, at.y, half * grow * c.unit, half * grow * 0.34 * c.unit, 0.0, Color::new(0.20, 0.11, 0.08, alpha));
+    }
+}
+
+fn stand(ui: &Ui, c: Canvas, sprite: &SpriteRef<'_>, x: f32, y: f32, scale: f32, time: f32) {
+    ui.standing(sprite, c.at(x, y), scale, time);
+}
+
+fn houses() -> FactionId {
+    // An id no faction has: the atlas answers with its plain houses.
+    FactionId::new("")
+}
+
+/// Whose creature a dwelling shelters.
+fn dweller<'a>(content: &'a Content, town: &Town, tier: u8) -> Option<&'a UnitStats> {
+    content.units.iter().find(|u| u.faction == town.faction && u.tier == tier)
+}
+
+/// Draws `town` into `area`, which should keep the picture's shape.
 pub fn draw(ui: &Ui, content: &Content, town: &Town, area: Rect) {
-    let c = Canvas { origin: area.point(), unit: area.w / 520.0 };
-    let color = faction_color(&town.faction);
-    ground(c, color);
+    let c = Canvas { area, unit: area.w / WIDTH };
+    let time = get_time() as f32;
+    let owner = town.owner;
+    ground(ui, c, town.faction.as_str(), time);
+    litter(ui, c, town.faction.as_str(), time);
 
     let built: Vec<&BuildingDef> = town.built.iter().filter_map(|b| content.building(b)).collect();
-    // Hit areas for the hover names, in drawing order.
-    let mut plots: Vec<(Rect, &str)> = Vec::new();
-    let mut plot = |x: f32, y: f32, w: f32, h: f32, name| {
-        let p = c.at(x - w / 2.0, y - h);
-        plots.push((Rect::new(p.x, p.y, w * c.unit, h * c.unit), name));
-    };
-
-    let halls: Vec<_> = built
-        .iter()
-        .filter(|b| b.faction.is_none() && matches!(b.effect, BuildingEffect::Income(_)))
-        .collect();
-    if let Some(best) = halls.last() {
-        hall(c, halls.len(), player_color(town.owner));
-        plot(265.0, 205.0, 110.0, 110.0, best.name.as_str());
-    }
+    // Name plates are drawn last so that no sprite covers them.
+    let mut plates: Vec<(f32, f32, &str)> = Vec::new();
 
     let guild = built
         .iter()
@@ -191,11 +192,59 @@ pub fn draw(ui: &Ui, content: &Content, town: &Town, area: Rect) {
         })
         .max_by_key(|(level, _)| *level);
     if let Some((level, name)) = guild {
-        spell_spire(c, level);
-        plot(462.0, 235.0, 40.0, 70.0 + f32::from(level) * 18.0, name);
+        let (x, y) = GUILD_PLOT;
+        plot_ground(c, x, y, 54.0);
+        stand(ui, c, &ui.art.shrine(), x, y, 4.0, time);
+        // A mote of aether for each circle of study.
+        for i in 0..level {
+            let sway = style::bob(time, f32::from(i) * 1.6) * 3.0;
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let at = c.at(x + side * (38.0 + f32::from(i / 2) * 16.0), y - 40.0 + sway);
+            ui.icon(&ui.art.resource_icon(ResourceKind::Aether), at, 1.0, time);
+        }
+        plates.push((x, y, name));
     }
 
-    // Back rows first so that nearer houses overlap them.
+    let halls: Vec<_> = built
+        .iter()
+        .filter(|b| b.faction.is_none() && matches!(b.effect, BuildingEffect::Income(_)))
+        .collect();
+    if let Some(best) = halls.last() {
+        let (x, y) = HALL_PLOT;
+        plot_ground(c, x, y, 54.0);
+        stand(ui, c, &ui.art.chest(), x - 16.0, y, 4.0, 0.0);
+        for i in 0..halls.len() {
+            stand(ui, c, &ui.art.pile(ResourceKind::Gold), x + 24.0 + i as f32 * 12.0, y - (i % 2) as f32 * 10.0, 3.0, 0.0);
+        }
+        plates.push((x, y, best.name.as_str()));
+    }
+
+    // The keep, with the owner's colours flying from it.
+    let (x, y) = KEEP;
+    plot_ground(c, x, y + 8.0, 112.0);
+    let flag = ui.art.flag();
+    let pole = ui.art_scale(5.0);
+    let colour = player_color(owner);
+    let fort = built.iter().find(|b| matches!(b.effect, BuildingEffect::Fort { .. }));
+    ui.sprite(&flag, c.at(x + 52.0, y - 150.0), pole, time, colour);
+    if fort.is_some() {
+        ui.sprite(&flag, c.at(x - 96.0, y - 120.0), pole, time + 0.5, colour);
+    }
+    // Homes cluster beside the keep.
+    for side in [-1.0, 1.0] {
+        stand(ui, c, &ui.art.town(&houses()), x + side * 92.0, y - 6.0, 4.0, 0.0);
+    }
+    stand(ui, c, &ui.art.town(&town.faction), x, y, 8.0, 0.0);
+    if let Some(fort) = fort {
+        // Sentries hold the gate of a fortified town.
+        if let Some(guard) = dweller(content, town, 1) {
+            for side in [-1.0, 1.0] {
+                stand(ui, c, &ui.art.unit(&guard.id), x + side * 90.0, y + 24.0, 3.0, time + side);
+            }
+        }
+        plates.push((x, y + 6.0, fort.name.as_str()));
+    }
+
     let mut dwellings: Vec<(u8, &BuildingDef)> = built
         .iter()
         .filter_map(|b| match b.effect {
@@ -207,44 +256,73 @@ pub fn draw(ui: &Ui, content: &Content, town: &Town, area: Rect) {
     dwellings.sort_by(|a, b| spot(a.0).1.total_cmp(&spot(b.0).1));
     for (tier, def) in dwellings {
         let (x, y) = spot(tier);
-        dwelling(c, town.faction.as_str(), tier, x, y, color);
-        plot(x, y, 62.0, 64.0, def.name.as_str());
-    }
-
-    // Upgrades hang a lantern beside the dwelling they improve.
-    for b in &built {
-        if let BuildingEffect::DwellingUpgrade { tier, .. } = b.effect {
-            let (x, y) = spot(tier);
-            c.rect(x + 34.0, y - 28.0, 3.0, 28.0, SHADE);
-            c.dot(x + 35.5, y - 32.0, 6.0, GOLD);
-            plot(x + 35.5, y, 14.0, 40.0, b.name.as_str());
+        plot_ground(c, x, y, 66.0);
+        stand(ui, c, &ui.art.town(&houses()), x - 26.0, y - 14.0, 4.5, 0.0);
+        if let Some(unit) = dweller(content, town, tier) {
+            stand(ui, c, &ui.art.unit(&unit.id), x + 28.0, y, 4.0, time + f32::from(tier) * 0.23);
         }
+        plates.push((x, y, def.name.as_str()));
     }
 
     for b in &built {
         match b.effect {
             BuildingEffect::Tavern => {
-                tavern(c);
-                plot(105.0, 322.0, 90.0, 66.0, b.name.as_str());
+                let (x, y) = TAVERN_PLOT;
+                plot_ground(c, x, y, 52.0);
+                stand(ui, c, &ui.art.town(&houses()), x, y, 4.0, 0.0);
+                // The lamp that says the door is open.
+                let flicker = 0.20 + 0.06 * style::bob(time * 3.0, 0.0);
+                let lamp = c.at(x + 38.0, y - 22.0);
+                draw_circle(lamp.x, lamp.y, 11.0 * c.unit, Color { a: flicker, ..GOLD });
+                draw_circle(lamp.x, lamp.y, 4.0 * c.unit, GOLD);
+                plates.push((x, y, b.name.as_str()));
             }
             BuildingEffect::Market => {
-                market(c);
-                plot(430.0, 326.0, 100.0, 40.0, b.name.as_str());
+                let (x, y) = MARKET_PLOT;
+                plot_ground(c, x, y, 56.0);
+                let wares = [ResourceKind::Timber, ResourceKind::Stone, ResourceKind::Brimsalt, ResourceKind::Glimmer];
+                for (i, kind) in wares.into_iter().enumerate() {
+                    let dx = -33.0 + i as f32 * 22.0;
+                    stand(ui, c, &ui.art.pile(kind), x + dx, y - ((i + 1) % 2) as f32 * 14.0, 2.0, 0.0);
+                }
+                plates.push((x, y, b.name.as_str()));
+            }
+            BuildingEffect::DwellingUpgrade { tier, .. } => {
+                let (x, y) = spot(tier);
+                ui.icon(&ui.art.resource_icon(ResourceKind::Glimmer), c.at(x + 56.0, y - 52.0), 2.0, time);
             }
             _ => {}
         }
     }
-    if let Some(fort) = built.iter().find(|b| matches!(b.effect, BuildingEffect::Fort { .. })) {
-        palisade(c, player_color(town.owner));
-        plot(260.0, 340.0, 520.0, 18.0, fort.name.as_str());
+
+    let mut hovered = None;
+    for (x, y, name) in plates {
+        if ui.hovered(plate(ui, c, x, y, name)) {
+            hovered = Some(name);
+        }
+    }
+    style::brass_frame(area, ui.art_scale(2.0));
+    if let Some(name) = hovered {
+        ui.tooltip(&[name.to_string()], area);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_faction_has_its_own_ground() {
+        let looks: Vec<_> = ["emberkin", "tidewardens", "thornfolk"].map(|f| landscape(f).tiles).to_vec();
+        assert!(looks[0] != looks[1] && looks[1] != looks[2] && looks[0] != looks[2]);
     }
 
-    style::frame(area, ui.scale);
-    if let Some((_, name)) = plots.iter().rev().find(|(r, _)| ui.hovered(*r)) {
-        let w = ui.width_of(name, 20.0) + ui.s(16.0);
-        let x = (ui.mouse.x + ui.s(12.0)).min(area.x + area.w - w);
-        let tip = Rect::new(x, (ui.mouse.y - ui.s(30.0)).max(area.y), w, ui.s(26.0));
-        ui.panel(tip);
-        ui.text_centered(name, tip, 20.0, INK);
+    #[test]
+    fn the_picture_is_a_whole_number_of_tiles_and_plots_lie_inside_it() {
+        assert_eq!((WIDTH, HEIGHT), (COLUMNS as f32 * TILE, ROWS as f32 * TILE));
+        let plots = DWELLING_PLOTS.into_iter().chain([GUILD_PLOT, HALL_PLOT, TAVERN_PLOT, MARKET_PLOT, KEEP]);
+        for (x, y) in plots {
+            assert!(x - 82.0 >= 0.0 && x + 82.0 <= WIDTH && y + 24.0 <= HEIGHT, "{x},{y}");
+        }
     }
 }

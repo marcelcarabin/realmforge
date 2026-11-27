@@ -3,11 +3,12 @@
 use super::adventure_panel::{self, PanelAction};
 use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
-use super::theme::{player_color, resource_strip};
-use super::widgets::{layout_scale, Ui};
-use super::{flow, format, go, map_draw, route, saves, terrain};
-use crate::style;
-use crate::app::{save_dir, App, Screen};
+use super::theme::resource_strip;
+use super::fog::{self, FogLayer};
+use super::widgets::{layout_scale, snap, Ui, HEADING, SMALL};
+use super::{flow, format, go, map_draw, route, saves, terrain, Game};
+use crate::style::{self, CREAM, TAN};
+use crate::app::{save_dir, Screen};
 use macroquad::prelude::*;
 use realm_adventure::{AdventureEvent, MapObject, Path};
 use realm_core::{HeroId, PlayerId, Tile};
@@ -15,11 +16,13 @@ use realm_game::GameSession;
 
 /// Keyboard and edge scrolling speed, design pixels per second.
 const SCROLL_SPEED: f32 = 800.0;
-pub const PANEL_W: f32 = 360.0;
-pub const STRIP_H: f32 = 48.0;
+pub const PANEL_W: f32 = 344.0;
+pub const STRIP_H: f32 = 56.0;
 /// The bottom band: the minimap at its left, the chronicle beside it.
-pub const LOG_H: f32 = 180.0;
-const MINIMAP_W: f32 = 196.0;
+pub const LOG_H: f32 = 172.0;
+const MINIMAP_W: f32 = 184.0;
+/// Seconds between zoom steps, so that one trackpad swipe does not run through them all.
+const ZOOM_REPEAT: f64 = 0.18;
 
 #[derive(Default)]
 pub struct AdventureState {
@@ -28,6 +31,9 @@ pub struct AdventureState {
     /// The press began on the minimap.
     scrubbing: bool,
     overview: Overview,
+    fog: FogLayer,
+    outlines: map_draw::Outlines,
+    zoomed_at: f64,
     save_key: TapOrHold,
     /// Whose view this is; selection and camera reset when the seat changes.
     viewer: Option<PlayerId>,
@@ -83,8 +89,8 @@ impl AdventureState {
     }
 }
 
-fn save_game(app: &mut App) {
-    let Some(session) = &app.session else { return };
+fn save_game(app: &mut Game) {
+    let Some(session) = &*app.session else { return };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -93,32 +99,32 @@ fn save_game(app: &mut App) {
         .save_json()
         .map_err(|e| e.to_string())
         .and_then(|json| saves::write_save(&save_dir(), &stem, &json).map_err(|e| e.to_string()));
-    app.notice = Some(match saved {
+    *app.notice = Some(match saved {
         Ok(path) => format!("Saved as {}", path.file_name().unwrap_or_default().to_string_lossy()),
         Err(e) => format!("Could not save: {e}"),
     });
 }
 
-fn end_turn(app: &mut App, state: &mut AdventureState) {
-    let Some(session) = &mut app.session else { return };
+fn end_turn(app: &mut Game, state: &mut AdventureState) {
+    let Some(session) = &mut *app.session else { return };
     match flow::end_turn(session) {
         Ok(screen) => {
             state.sync(session);
             state.replan(session);
-            app.notice = None;
+            *app.notice = None;
             go(app, screen);
         }
-        Err(e) => app.notice = Some(format::error_text(&session.content, &e)),
+        Err(e) => *app.notice = Some(format::error_text(&session.content, &e)),
     }
 }
 
 /// Walks the selected hero to `to` and reacts to what happened.
-fn make_move(app: &mut App, state: &mut AdventureState, to: Tile) {
-    let (Some(session), Some(hero)) = (&mut app.session, state.selected) else { return };
+fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
+    let (Some(session), Some(hero)) = (&mut *app.session, state.selected) else { return };
     let events = match session.move_hero(hero, to) {
         Ok(events) => events,
         Err(e) => {
-            app.notice = Some(format::error_text(&session.content, &e));
+            *app.notice = Some(format::error_text(&session.content, &e));
             return;
         }
     };
@@ -133,11 +139,11 @@ fn make_move(app: &mut App, state: &mut AdventureState, to: Tile) {
     for event in &events {
         match event {
             AdventureEvent::OutOfMovement { .. } if !moved => {
-                app.notice = Some("Not enough movement left for that step today.".into());
+                *app.notice = Some("Not enough movement left for that step today.".into());
             }
-            AdventureEvent::Blocked { .. } => app.notice = Some("The way is blocked.".into()),
+            AdventureEvent::Blocked { .. } => *app.notice = Some("The way is blocked.".into()),
             AdventureEvent::ShrineAlreadyVisited { .. } => {
-                app.notice = Some("This hero has already visited that shrine.".into());
+                *app.notice = Some("This hero has already visited that shrine.".into());
             }
             _ => {}
         }
@@ -168,7 +174,7 @@ fn make_move(app: &mut App, state: &mut AdventureState, to: Tile) {
 
 /// Recentres only when the hero has walked near the edge of what is shown.
 fn keep_in_view(camera: &mut Camera, at: Tile) {
-    let px = camera.zoom * layout_scale();
+    let px = camera.tile_px();
     let view = map_view(layout_scale());
     let r = camera.tile_rect(at, view, px);
     if r.x < view.x + px || r.y < view.y + px || r.x + r.w > view.x + view.w - px || r.y + r.h > view.y + view.h - px {
@@ -178,12 +184,12 @@ fn keep_in_view(camera: &mut Camera, at: Tile) {
 
 fn map_view(scale: f32) -> Rect {
     let top = STRIP_H * scale;
-    Rect::new(0.0, top, screen_width() - PANEL_W * scale, screen_height() - top - LOG_H * scale)
+    snap(Rect::new(0.0, top, screen_width() - PANEL_W * scale, screen_height() - top - LOG_H * scale))
 }
 
 fn minimap_box() -> Rect {
     let scale = layout_scale();
-    Rect::new(0.0, screen_height() - LOG_H * scale, MINIMAP_W * scale, LOG_H * scale)
+    snap(Rect::new(0.0, screen_height() - LOG_H * scale, MINIMAP_W * scale, LOG_H * scale))
 }
 
 fn minimap_of(session: &GameSession) -> Minimap {
@@ -206,8 +212,8 @@ fn minimap_input(ui: &mut Ui, state: &mut AdventureState, map: Minimap) {
 }
 
 /// A click on map tile `tile`.
-fn click_tile(app: &mut App, state: &mut AdventureState, tile: Tile) {
-    let Some(session) = &app.session else { return };
+fn click_tile(app: &mut Game, state: &mut AdventureState, tile: Tile) {
+    let Some(session) = &*app.session else { return };
     let me = session.world.current_player;
     if !session.world.map.contains(tile) || !session.world.visible(me, tile) {
         state.plan = None;
@@ -229,7 +235,7 @@ fn click_tile(app: &mut App, state: &mut AdventureState, tile: Tile) {
     } else {
         state.plan_to(session, tile);
         if state.plan.is_none() {
-            app.notice = Some("There is no path there.".into());
+            *app.notice = Some("There is no path there.".into());
         }
     }
 }
@@ -256,8 +262,9 @@ fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32) -> Option
     let over_map = view.contains(ui.mouse);
     if over_map {
         let wheel = mouse_wheel().1;
-        if wheel != 0.0 {
+        if wheel != 0.0 && get_time() - state.zoomed_at >= ZOOM_REPEAT {
             state.camera.zoom_by(wheel.signum() as i32);
+            state.zoomed_at = get_time();
         }
         if ui.click {
             state.drag.press(ui.mouse);
@@ -277,88 +284,166 @@ fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32) -> Option
     None
 }
 
-fn draw_map(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rect, px: f32) {
+fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
     let world = &session.world;
     let me = world.current_player;
     let (columns, rows) = state.camera.visible_tiles(view, px, world.map.width, world.map.height);
-    let tiles = || rows.clone().flat_map(|y| columns.clone().map(move |x| Tile::new(x, y)));
-    let rect = |tile| state.camera.tile_rect(tile, view, px);
+    // One tile beyond the view, for sprites that reach over their neighbours.
+    let columns = columns.start - 1..columns.end + 1;
+    let rows = rows.start - 1..rows.end + 1;
+    let tiles = || {
+        let columns = columns.clone();
+        rows.clone().flat_map(move |y| columns.clone().map(move |x| Tile::new(x, y)))
+    };
+    let seen = |t: Tile| world.map.contains(t) && world.visible(me, t);
+    let camera = state.camera;
+    let rect = |tile| camera.tile_rect(tile, view, px);
     let time = get_time() as f32;
-    let phase = |tile| (terrain::noise(tile, 7) % 628) as f32 / 100.0;
 
-    for tile in tiles() {
-        if world.visible(me, tile) {
-            terrain::ground(&world.map, tile, rect(tile), time);
-        } else {
-            terrain::fog(tile, rect(tile));
-        }
+    draw_rectangle(view.x, view.y, view.w, view.h, fog::PAPER);
+    let explored: Vec<_> = tiles().filter(|&t| seen(t)).map(|t| (t, rect(t))).collect();
+    terrain::ground(ui, &world.map, &explored, time);
+    for tile in tiles().filter(|&t| seen(t)) {
+        terrain::road(ui, &world.map, tile, rect(tile));
     }
-    // Roads and fog shade go over every neighbour's ground.
-    for tile in tiles().filter(|&t| world.visible(me, t)) {
-        terrain::road(&world.map, tile, rect(tile));
-        terrain::fog_vignette(&world.map, tile, rect(tile), |t| world.visible(me, t));
+    // Trees and peaks, except where something else stands.
+    for tile in tiles().filter(|&t| seen(t) && !world.objects.contains_key(&t)) {
+        terrain::overlay(ui, &world.map, tile, rect(tile), true);
     }
-    for tile in tiles().filter(|&t| world.visible(me, t)) {
-        match world.objects.get(&tile) {
-            Some(MapObject::Town(id)) => {
-                let owner = session.town(*id).and_then(|t| t.owner);
-                map_draw::town(rect(tile), player_color(owner), time);
-            }
-            Some(object) => map_draw::object(ui, rect(tile), object, time, phase(tile)),
-            None => {}
-        }
-    }
+    state.fog.draw(world, camera.origin(view, px), px);
 
-    if let (Some((_, path)), Some(hero)) = (&state.plan, state.selected.and_then(|id| world.hero(id))) {
+    let plan = state.plan.as_ref().zip(state.selected.and_then(|id| world.hero(id)));
+    if let Some(((_, path), hero)) = plan {
         let today = route::today_steps(&world.map, hero.position, &path.tiles, hero.movement);
+        let mut from = hero.position;
         for (i, (&tile, today)) in path.tiles.iter().zip(today).enumerate() {
-            map_draw::path_mark(rect(tile), today, i + 1 == path.tiles.len());
+            if i + 1 < path.tiles.len() {
+                let heading = vec2((tile.x - from.x) as f32, (tile.y - from.y) as f32);
+                map_draw::footsteps(rect(tile), heading, today);
+            }
+            from = tile;
         }
     }
 
-    for hero in world.heroes.iter().filter(|h| world.visible(me, h.position)) {
-        let mut r = rect(hero.position);
-        // A hero in a town stands to one side so that both can be seen.
-        if matches!(world.objects.get(&hero.position), Some(MapObject::Town(_))) {
-            r = Rect::new(r.x + r.w * 0.32, r.y + r.h * 0.32, r.w * 0.72, r.h * 0.72);
+    // Row by row, so that whatever stands lower overlaps what stands behind it.
+    for y in rows.clone() {
+        for tile in columns.clone().map(|x| Tile::new(x, y)).filter(|&t| seen(t)) {
+            match world.objects.get(&tile) {
+                Some(MapObject::Town(id)) => {
+                    if let Some(town) = session.town(*id) {
+                        map_draw::town(ui, rect(tile), &town.faction, town.owner, time);
+                    }
+                }
+                Some(object) => map_draw::object(ui, tile, rect(tile), object, time),
+                None => {}
+            }
         }
-        let selected = state.selected == Some(hero.id);
-        map_draw::hero(r, player_color(Some(hero.owner)), selected, time, hero.id.0 as f32 * 1.7);
+        for hero in world.heroes.iter().filter(|h| h.position.y == y && seen(h.position)) {
+            let mut r = rect(hero.position);
+            // A hero in a town stands to the lower right so that both can be seen.
+            if matches!(world.objects.get(&hero.position), Some(MapObject::Town(_))) {
+                r = r.offset(vec2(r.w * 0.625, r.h * 0.375));
+            }
+            let token = map_draw::HeroToken {
+                def: &hero.def,
+                owner: hero.owner,
+                selected: state.selected == Some(hero.id),
+                phase: hero.id.0 as f32 * 1.7,
+            };
+            map_draw::hero(ui, r, token, &mut state.outlines, time);
+        }
+    }
+
+    if let Some(((to, path), hero)) = state.plan.as_ref().zip(state.selected.and_then(|id| world.hero(id))) {
+        let today = route::today_steps(&world.map, hero.position, &path.tiles, hero.movement);
+        map_draw::destination(ui, rect(*to), today.last().copied().unwrap_or(false), time);
     }
 }
 
-/// The strip, the map's frame, the minimap and the chronicle.
+fn owner_text(session: &GameSession, owner: Option<PlayerId>) -> String {
+    owner
+        .and_then(|id| session.world.player(id))
+        .map_or_else(|| "Unclaimed".to_string(), |p| format!("Held by {}", p.name))
+}
+
+/// What the pointer would say about an explored tile.
+fn describe(session: &GameSession, tile: Tile) -> Vec<String> {
+    let world = &session.world;
+    if let Some(hero) = world.hero_at(tile) {
+        return vec![session.hero_name(hero.id), owner_text(session, Some(hero.owner))];
+    }
+    let Some(object) = world.objects.get(&tile) else { return Vec::new() };
+    match object {
+        MapObject::Town(id) => session
+            .town(*id)
+            .map(|t| vec![t.name.clone(), owner_text(session, t.owner)])
+            .unwrap_or_default(),
+        MapObject::Mine { kind, owner } => {
+            vec![format!("{} mine", format::resource_name(*kind)), owner_text(session, *owner)]
+        }
+        MapObject::Pile { kind, amount } => vec![format!("{amount} {}", format::resource_name(*kind))],
+        MapObject::Chest { .. } => vec!["Treasure chest".to_string()],
+        MapObject::Shrine { attribute, amount } => {
+            vec![format!("Shrine of {attribute:?}"), format!("+{amount} {attribute:?}, once per hero")]
+        }
+        MapObject::Guard { unit, count } => {
+            let name = session.content.unit(unit).map_or_else(|| unit.to_string(), |u| u.name.clone());
+            vec![format!("{count} x {name}"), "Guards the ground around".to_string()]
+        }
+        MapObject::Portal { .. } => vec!["Portal".to_string()],
+    }
+}
+
+fn map_tooltip(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rect, px: f32) {
+    if !view.contains(ui.mouse) || ui.down {
+        return;
+    }
+    let tile = state.camera.tile_at(ui.mouse, view, px);
+    if session.world.map.contains(tile) && session.world.visible(session.world.current_player, tile) {
+        ui.tooltip(&describe(session, tile), view);
+    }
+}
+
+/// The strip, the minimap and the chronicle around the map.
 fn draw_surround(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
-    style::frame(view, ui.scale);
+    // A dark lip where the map meets the woodwork.
+    let lip = ui.art_scale(2.0);
+    draw_rectangle(view.x, view.y, view.w, lip, style::OUTLINE);
+    draw_rectangle(view.x, view.bottom() - lip, view.w, lip, style::OUTLINE);
+    draw_rectangle(view.right() - lip, view.y, lip, view.h, style::OUTLINE);
 
     let player = session.current_player();
     let date = session.world.date;
-    let title = format!("{}  -  Week {}, day {}", player.name, date.week(), date.day_of_week());
-    let strip = Rect::new(0.0, 0.0, screen_width(), view.y);
+    let title = format!("{}  -  Week {}, Day {}", player.name, date.week(), date.day_of_week());
+    let strip = snap(Rect::new(0.0, 0.0, screen_width(), view.y));
     resource_strip(ui, strip, player.id, &title, &player.resources);
 
     let chart = minimap_box();
-    style::wood(chart, ui.scale);
-    style::frame(chart, ui.scale);
+    ui.panel(chart);
     let map = minimap_of(session);
+    let rim = ui.art_scale(2.0) * 5.0;
+    let well = Rect::new(map.rect.x - rim, map.rect.y - rim, map.rect.w + 2.0 * rim, map.rect.h + 2.0 * rim);
+    style::brass_frame(snap(well), ui.art_scale(2.0));
     state.overview.draw(session, map, ui.s(2.6));
     let centre = vec2(state.camera.x, state.camera.y);
-    let seen = map.view_box(centre, view.size() / px);
-    draw_rectangle_lines(seen.x, seen.y, seen.w, seen.h, ui.s(3.0), style::CREAM);
+    let shown = map.view_box(centre, view.size() / px);
+    draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(3.0), CREAM);
 
-    let r = Rect::new(chart.w, chart.y, view.w - chart.w, chart.h);
+    let r = snap(Rect::new(chart.right(), chart.y, view.w - chart.w, chart.h));
     ui.panel(r);
-    ui.heading("Chronicle", r.x + ui.s(22.0), r.y + ui.s(36.0), 28.0, r.w - ui.s(44.0));
+    ui.heading("Chronicle", r.x + ui.s(18.0), r.y + ui.s(34.0), HEADING, r.w - ui.s(36.0));
+    let page = Rect::new(r.x + ui.s(12.0), r.y + ui.s(44.0), r.w - ui.s(24.0), r.h - ui.s(56.0));
+    ui.row(page);
     let lines = &session.log[session.log.len().saturating_sub(5)..];
     for (i, line) in lines.iter().enumerate() {
         // Older entries fade.
-        let ink = if i + 1 == lines.len() { style::INK } else { style::INK_FAINT };
-        ui.text_fit(line, r.x + ui.s(22.0), r.y + ui.s(64.0 + i as f32 * 23.0), 20.0, ink, r.w - ui.s(44.0));
+        let ink = if i + 1 == lines.len() { CREAM } else { TAN };
+        ui.text_fit(line, page.x + ui.s(12.0), page.y + ui.s(22.0 + i as f32 * 21.0), SMALL, ink, page.w - ui.s(24.0));
     }
 }
 
-pub fn frame(app: &mut App, state: &mut AdventureState, ui: &mut Ui) {
-    let Some(session) = &mut app.session else {
+pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
+    let Some(session) = &mut *app.session else {
         go(app, Screen::MainMenu);
         return;
     };
@@ -375,7 +460,7 @@ pub fn frame(app: &mut App, state: &mut AdventureState, ui: &mut Ui) {
     if flow::needs_auto(session) {
         let screen = flow::resume(session);
         if screen != Screen::Adventure || flow::needs_auto(session) {
-            ui.title("The other rulers are moving...", ui.frame_rect(0.0, 420.0, 1440.0, 60.0), 40.0, style::CREAM);
+            ui.display("The other rulers are moving...", ui.frame_rect(0.0, 420.0, 1440.0, 60.0), HEADING, CREAM);
             go(app, screen);
             return;
         }
@@ -384,11 +469,12 @@ pub fn frame(app: &mut App, state: &mut AdventureState, ui: &mut Ui) {
 
     let view = map_view(ui.scale);
     minimap_input(ui, state, minimap_of(session));
-    let clicked = map_input(ui, state, view, ui.s(state.camera.zoom));
-    let px = ui.s(state.camera.zoom);
+    let clicked = map_input(ui, state, view, state.camera.tile_px());
+    let px = state.camera.tile_px();
     state.camera.clamp(view, px, session.world.map.width, session.world.map.height);
     draw_map(ui, session, state, view, px);
     draw_surround(ui, session, state, view, px);
+    map_tooltip(ui, session, state, view, px);
     let action = adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y));
 
     let (save_held, save_tapped) = state.save_key.update(is_key_down(KeyCode::S), get_frame_time());
@@ -413,13 +499,13 @@ pub fn frame(app: &mut App, state: &mut AdventureState, ui: &mut Ui) {
         Some(PanelAction::Save) => save_game(app),
         Some(PanelAction::OpenTown(id)) => go(app, Screen::Town(id)),
         Some(PanelAction::Menu) if state.leaving => {
-            app.session = None;
-            app.notice = None;
+            *app.session = None;
+            *app.notice = None;
             go(app, Screen::MainMenu);
         }
         Some(PanelAction::Menu) => {
             state.leaving = true;
-            app.notice = Some("Unsaved progress will be lost. Press Menu again to leave.".into());
+            *app.notice = Some("Unsaved progress will be lost. Press Menu again to leave.".into());
         }
         None => {
             if let Some(tile) = clicked {
