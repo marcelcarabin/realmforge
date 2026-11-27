@@ -1,0 +1,3 @@
+__pycache__/
+# Plots for checking a render; every run of synth.py remakes them.
+spectrograms/
