@@ -1,23 +1,34 @@
 //! Renders the battle screen. Reads state only; all input is handled elsewhere.
 
 use super::anim::{Tone, FLOAT_SECONDS};
+use super::ground;
 use super::hud;
 use super::ink::{Face, Pen};
 use super::input::Mode;
 use super::layout::HexLayout;
-use super::scenery;
+use super::paint::{disc, faded, fan, rgb, soft_ellipse};
+use super::skin;
 use super::text::spell_name;
-use super::token::{active_ring, draw_body, draw_plaque, faded, TokenPose};
+use super::token::{active_ring, draw_body, draw_plaque, TokenPose};
 use super::View;
-use crate::style;
 use macroquad::prelude::*;
 use realm_combat::field::all_hexes;
 use realm_combat::{Action, AttackKind, BattleEvent, BattleStack, Side};
 use realm_core::{Ability, Hex};
 
+const OUTLINE: Color = rgb(20, 11, 6);
+const STRIKE: Color = rgb(255, 128, 48);
+
 fn fill_hex(layout: &HexLayout, hex: Hex, color: Color) {
     let c = layout.center(hex);
     draw_poly(c.x, c.y, 6, layout.radius * 0.93, 30.0, color);
+}
+
+/// A hex lit from its rim: `heart` in the middle shading to `rim` at the edge.
+fn glow_hex(layout: &HexLayout, hex: Hex, heart: Color, rim: Color) {
+    let centre = layout.center(hex);
+    let edge = layout.corners(hex).map(|p| (p.lerp(centre, 0.07), rim));
+    fan(centre, heart, &edge);
 }
 
 /// Outlines a hex, `inset` (a share of its radius) inside its edge.
@@ -30,11 +41,11 @@ fn ring_hex(layout: &HexLayout, hex: Hex, inset: f32, thickness: f32, color: Col
     }
 }
 
-/// Faint outlines, so that the meadow shows through.
+/// Thin faint lines, so that the painted ground shows through.
 fn grid(layout: &HexLayout) {
     for hex in all_hexes() {
-        fill_hex(layout, hex, Color::new(0.03, 0.09, 0.02, 0.07));
-        ring_hex(layout, hex, 0.045, 1.0, faded(style::CREAM, 0.20));
+        ring_hex(layout, hex, 0.015, 1.0, Color::new(0.0, 0.0, 0.0, 0.15));
+        ring_hex(layout, hex, 0.055, 1.0, Color::new(1.0, 0.97, 0.86, 0.15));
     }
 }
 
@@ -56,22 +67,32 @@ fn highlights(view: &View) {
             }
         }
         for (hex, front) in covered {
-            let strength = if front { 1.0 } else { 0.4 };
-            fill_hex(layout, hex, Color::new(0.93, 0.97, 0.72, 0.19 * strength));
+            let strength = if front { 1.0 } else { 0.45 };
+            glow_hex(
+                layout,
+                hex,
+                Color::new(1.0, 0.96, 0.74, 0.05 * strength),
+                Color::new(1.0, 0.93, 0.62, 0.30 * strength),
+            );
             ring_hex(
                 layout,
                 hex,
-                0.09,
-                1.5,
-                Color::new(0.97, 0.98, 0.80, 0.42 * strength),
+                0.085,
+                1.0,
+                Color::new(1.0, 0.95, 0.72, 0.40 * strength),
             );
         }
     }
     if view.idle {
-        let pulse = 0.65 + 0.35 * (get_time() as f32 * 4.0).sin().abs();
+        let pulse = 0.7 + 0.3 * (get_time() as f32 * 4.0).sin().abs();
         for hex in active.footprint() {
-            fill_hex(layout, hex, faded(style::GOLD, 0.20 * pulse));
-            ring_hex(layout, hex, 0.06, 2.0, faded(style::GOLD, 0.8 * pulse));
+            glow_hex(
+                layout,
+                hex,
+                faded(skin::GOLD, 0.10 * pulse),
+                faded(skin::GOLD, 0.46 * pulse),
+            );
+            ring_hex(layout, hex, 0.06, 2.0, faded(skin::GOLD_PALE, 0.9 * pulse));
         }
     }
 }
@@ -79,7 +100,7 @@ fn highlights(view: &View) {
 /// A bright outline over a dark one, readable on any ground.
 fn bold_ring(layout: &HexLayout, hex: Hex, color: Color) {
     let thick = (layout.radius * 0.09).max(2.0);
-    ring_hex(layout, hex, 0.05, thick + 2.5, faded(style::OUTLINE, 0.8));
+    ring_hex(layout, hex, 0.05, thick + 2.5, faded(OUTLINE, 0.8));
     ring_hex(layout, hex, 0.05, thick, color);
 }
 
@@ -109,8 +130,13 @@ fn aim(view: &View) {
             }
         }
     }
-    fill_hex(layout, hovered, faded(style::CREAM, 0.14));
-    bold_ring(layout, hovered, style::CREAM);
+    glow_hex(
+        layout,
+        hovered,
+        faded(skin::IVORY, 0.08),
+        faded(skin::IVORY, 0.30),
+    );
+    bold_ring(layout, hovered, skin::IVORY);
     let Some(active) = view.active() else {
         return;
     };
@@ -122,7 +148,7 @@ fn aim(view: &View) {
         }
         Some(Action::Attack { from, .. }) => {
             for hex in active.footprint_at(*from) {
-                bold_ring(layout, hex, ORANGE);
+                bold_ring(layout, hex, STRIKE);
             }
             bold_ring(layout, hovered, Color::new(1.0, 0.35, 0.2, 1.0));
         }
@@ -153,8 +179,8 @@ fn aim_line(view: &View) {
             let dots = (a.distance(b) / (layout.radius * 0.55)).max(2.0) as i32;
             for i in 1..dots {
                 let p = a.lerp(b, i as f32 / dots as f32);
-                draw_circle(p.x, p.y, layout.radius * 0.1, style::OUTLINE);
-                draw_circle(p.x, p.y, layout.radius * 0.065, style::GOLD);
+                draw_circle(p.x, p.y, layout.radius * 0.1, OUTLINE);
+                draw_circle(p.x, p.y, layout.radius * 0.065, skin::GOLD);
             }
         }
         _ => {}
@@ -167,7 +193,7 @@ fn arrow(from: Vec2, to: Vec2, radius: f32) {
     let tail = from.lerp(to, 0.2);
     let neck = from.lerp(to, 0.55);
     let tip = from.lerp(to, 0.8);
-    for (grow, color) in [(2.5, style::OUTLINE), (0.0, ORANGE)] {
+    for (grow, color) in [(2.5, OUTLINE), (0.0, STRIKE)] {
         draw_line(tail.x, tail.y, neck.x, neck.y, radius * 0.16 + grow, color);
         draw_triangle(
             tip + direction * grow,
@@ -185,7 +211,7 @@ fn pose(view: &View, stack: &BattleStack) -> Option<TokenPose> {
         return None;
     }
     let mut front = view.animator.front_pixel(stack.id, layout)?;
-    // Lunge towards the target while striking.
+    // Lunge towards the target while striking; rock back while shooting.
     if let Some(playing) = view.animator.current() {
         if let BattleEvent::Attacked {
             attacker,
@@ -193,10 +219,15 @@ fn pose(view: &View, stack: &BattleStack) -> Option<TokenPose> {
             kind,
         } = playing.event
         {
-            if attacker == stack.id && kind != AttackKind::Shot {
+            if attacker == stack.id {
                 if let Some(goal) = view.animator.front_pixel(target, layout) {
                     let swing = (playing.progress() * std::f32::consts::PI).sin();
-                    front += (goal - front).normalize_or_zero() * swing * layout.radius * 0.6;
+                    let reach = if kind == AttackKind::Shot {
+                        -0.22
+                    } else {
+                        0.85
+                    };
+                    front += (goal - front).normalize_or_zero() * swing * layout.radius * reach;
                 }
             }
         }
@@ -213,6 +244,7 @@ fn pose(view: &View, stack: &BattleStack) -> Option<TokenPose> {
         rear,
         radius: layout.radius,
         opacity: view.animator.opacity(stack.id),
+        flash: view.animator.flash(stack.id),
     })
 }
 
@@ -240,14 +272,13 @@ fn standing(view: &View) {
     let acting = view.battle.active().filter(|_| view.idle);
     for (_, thing) in &all {
         match thing {
-            Standing::Rock(hex) => scenery::obstacle(view.sprites, layout, *hex),
+            Standing::Rock(hex) => ground::obstacle(view.pictures, view.theme, layout, *hex),
             Standing::Creature(stack, pose) => {
-                let mut lift = 0.0;
-                if acting == Some(stack.id) {
+                let is_acting = acting == Some(stack.id);
+                if is_acting {
                     active_ring(pose, time);
-                    lift = ((style::bob(time * 1.6, 0.0) + 1.0) * pose.radius * 0.07).round();
                 }
-                draw_body(view.sprites, stack, pose, lift, time);
+                draw_body(view.pictures, stack, pose, is_acting, time);
             }
         }
     }
@@ -262,7 +293,7 @@ fn standing(view: &View) {
         let full = i64::from(stack.initial_count) * shown.unit_hp;
         let health = shown.hp as f32 / full.max(1) as f32;
         let color = view.sides[stack.side.index()].color;
-        draw_plaque(stack, pose, color, shown.count(), health);
+        draw_plaque(view.pictures, stack, pose, color, shown.count(), health);
         status_marks(stack, pose);
     }
     projectile(view);
@@ -274,9 +305,9 @@ fn status_marks(stack: &BattleStack, pose: &TokenPose) {
         return;
     }
     let r = pose.radius;
-    let mut x = pose.front.x - r * 0.5;
+    let mut x = pose.front.x - r * 0.75;
     let y = pose.front.y - r * 0.9;
-    let outline = style::OUTLINE;
+    let outline = OUTLINE;
     if stack.defending {
         for (grow, color) in [(2.0, outline), (0.0, LIGHTGRAY)] {
             draw_triangle(
@@ -297,8 +328,8 @@ fn status_marks(stack: &BattleStack, pose: &TokenPose) {
     }
     if stack.stunned {
         draw_poly(x, y + r * 0.05, 4, r * 0.22, 20.0, outline);
-        draw_poly(x, y + r * 0.05, 4, r * 0.17, 20.0, style::GOLD);
-        draw_poly(x, y + r * 0.05, 4, r * 0.17, 65.0, style::GOLD);
+        draw_poly(x, y + r * 0.05, 4, r * 0.17, 20.0, skin::GOLD);
+        draw_poly(x, y + r * 0.05, 4, r * 0.17, 65.0, skin::GOLD);
         x += r * 0.38;
     }
     for buff in &stack.buffs {
@@ -326,36 +357,55 @@ fn projectile(view: &View) {
         ) else {
             return;
         };
-        let t = playing.progress();
-        let head = a.lerp(b, t);
-        let tail = a.lerp(b, (t - 0.12).max(0.0));
         let r = layout.radius;
-        draw_line(tail.x, tail.y, head.x, head.y, r * 0.18, style::OUTLINE);
-        draw_line(tail.x, tail.y, head.x, head.y, r * 0.09, style::GOLD);
-        draw_circle(head.x, head.y, r * 0.11, style::CREAM);
+        let t = playing.progress();
+        // A glowing shot on a shallow arc, with a fading tail.
+        let along = |t: f32| {
+            let arc = (t * std::f32::consts::PI).sin() * r * 0.9;
+            a.lerp(b, t) - vec2(0.0, r * 0.7 + arc)
+        };
+        for i in (1..9).rev() {
+            let back = (t - i as f32 * 0.028).max(0.0);
+            let share = 1.0 - i as f32 / 9.0;
+            let p = along(back);
+            soft_ellipse(
+                p,
+                Vec2::splat(r * 0.24 * share),
+                0.2,
+                Color::new(1.0, 0.62, 0.2, 0.7 * share),
+            );
+        }
+        let head = along(t);
+        soft_ellipse(
+            head,
+            Vec2::splat(r * 0.46),
+            0.15,
+            Color::new(1.0, 0.75, 0.3, 0.75),
+        );
+        disc(head, r * 0.13, WHITE, skin::GOLD_PALE);
     }
 }
 
 fn floats(view: &View) {
     let layout = &view.screen.hex;
     let u = view.screen.unit;
-    let pen = Pen::new(view.sprites, Face::Body, 24.0 * u);
+    let pen = Pen::new(view.pictures.sprites, Face::Title, 28.0 * u);
     for (i, float) in view.animator.floats().iter().enumerate() {
         let life = float.age / FLOAT_SECONDS;
         let at = layout.center(float.at);
         let base = match float.tone {
-            Tone::Harm => Color::new(1.0, 0.48, 0.36, 1.0),
-            Tone::Help => Color::new(0.65, 1.0, 0.55, 1.0),
-            Tone::Info => style::CREAM,
+            Tone::Harm => rgb(255, 122, 88),
+            Tone::Help => rgb(170, 255, 138),
+            Tone::Info => skin::IVORY,
         };
         let color = faded(base, (2.0 * (1.0 - life)).min(1.0));
         // Neighbouring labels are staggered so they do not sit on each other.
-        let y = at.y - layout.radius * (0.7 + life) - (i % 3) as f32 * 14.0 * u;
-        pen.centered_shadowed(&float.text, at.x, y, color);
+        let y = at.y - layout.radius * (1.3 + life) - (i % 3) as f32 * 18.0 * u;
+        pen.outlined(&float.text, at.x, y, color);
     }
 }
 
-/// A scroll across the top of the field for spells, retreats and new rounds.
+/// A lacquer ribbon across the top of the field for spells, retreats and new rounds.
 fn banner(view: &View) {
     let Some(playing) = view.animator.current() else {
         return;
@@ -371,28 +421,28 @@ fn banner(view: &View) {
         _ => return,
     };
     let u = view.screen.unit;
-    let pen = Pen::new(view.sprites, Face::Title, 38.0 * u);
+    let pen = Pen::new(view.pictures.sprites, Face::Title, 38.0 * u);
     let x = view.screen.size.x * 0.5;
     let y = view.screen.ground.y + 14.0 * u;
-    let width = pen.width(&line) + 80.0 * u;
+    let width = pen.width(&line) + 96.0 * u;
     let rect = Rect::new((x - width * 0.5).round(), y, width.round(), 58.0 * u);
-    style::panel(rect, u);
-    pen.centered(&line, x, rect.y + 40.0 * u, style::RUBRIC);
+    skin::lacquer(rect, 10.0 * u, u, skin::GOLD);
+    skin::filigree(rect, u);
+    pen.centered_shadowed(&line, x, rect.y + 40.0 * u, skin::GOLD_PALE);
 }
 
 /// Draws the whole battle screen.
 pub fn battlefield(view: &View) {
-    clear_background(style::BACKDROP);
+    clear_background(skin::NIGHT);
     let screen = view.screen;
-    scenery::battleground(view.sprites, screen);
+    ground::backdrop(view.pictures, view.theme, screen);
     for side in [Side::Attacker, Side::Defender] {
-        scenery::hero_platform(
-            view.sprites,
+        ground::commander(
+            view.pictures,
             screen,
             side,
             &view.sides[side.index()],
             view.battle.focus(side),
-            get_time() as f32,
         );
     }
     grid(&screen.hex);

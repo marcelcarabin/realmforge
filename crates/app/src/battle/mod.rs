@@ -4,37 +4,42 @@
 //! for screen state, so what must survive between frames is kept in a thread local here.
 
 mod anim;
-mod digits;
 mod draw;
+mod figures;
+mod fx;
+mod ground;
 mod hud;
 mod ink;
 mod input;
 mod layout;
+mod paint;
 mod panels;
-mod scenery;
+mod skin;
 #[cfg(test)]
 mod testkit;
 mod text;
+mod theme;
 mod token;
 mod turns;
 
 use crate::app::{App, Screen};
-use crate::sprites::Sprites;
 use anim::Animator;
+use figures::Pictures;
 use input::{click_action, command_step, key_command, Command, Mode, Step};
 use layout::ScreenLayout;
 use macroquad::prelude::*;
 use panels::{action_buttons, command_at, continue_dialog, dialog, Button, Dialog};
 use realm_combat::{Action, Battle, BattleEvent, BattleStack, Ending, Side};
-use realm_core::{HeroDefId, HeroId, Hex};
+use realm_core::{HeroDefId, HeroId, Hex, UnitId};
 use realm_game::{GameSession, Opponent, PendingBattle};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use text::Names;
+use theme::Theme;
 
 /// Pause between two of the computer's actions, in seconds.
 const COMPUTER_DELAY: f32 = 0.35;
-const LOG_LINES: usize = 6;
+const LOG_LINES: usize = 5;
 /// Longest step playback takes in one frame, so a stalled window does not skip it all.
 const MAX_FRAME_SECONDS: f32 = 0.1;
 /// Far more actions than any battle takes; stops auto-resolve from looping for ever.
@@ -83,6 +88,10 @@ struct SideArt {
     /// Its owner's colour.
     color: Color,
     hero: Option<HeroArt>,
+    /// Its strongest creature, shown when no hero leads it.
+    champion: Option<UnitId>,
+    /// What to call a side without a hero.
+    title: &'static str,
 }
 
 /// What the screen remembers while a battle is fought.
@@ -90,6 +99,7 @@ struct Fight {
     key: BattleKey,
     names: Names,
     sides: [SideArt; 2],
+    theme: Theme,
     animator: Animator,
     mode: Mode,
     log: VecDeque<String>,
@@ -102,6 +112,7 @@ struct Fight {
 struct Report {
     title: String,
     lines: Vec<String>,
+    theme: Theme,
 }
 
 enum Stage {
@@ -115,7 +126,8 @@ thread_local! {
 
 /// Everything the renderer needs for one frame of fighting.
 struct View<'a> {
-    sprites: &'a Sprites,
+    pictures: Pictures<'a>,
+    theme: Theme,
     sides: &'a [SideArt; 2],
     screen: &'a ScreenLayout,
     battle: &'a Battle,
@@ -172,6 +184,7 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
             key,
             names: names_of(session, pending),
             sides: sides_of(session, pending),
+            theme: theme_of(session, pending),
             animator: Animator::new(&pending.battle),
             mode: Mode::Normal,
             log: VecDeque::new(),
@@ -179,7 +192,11 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
             error: None,
         }),
     };
-    match fight.run(session, &app.sprites) {
+    let pictures = Pictures {
+        art: &app.art,
+        sprites: &app.sprites,
+    };
+    match fight.run(session, pictures) {
         Some(report) => Some(Stage::Report(report)),
         None => Some(Stage::Fighting(fight)),
     }
@@ -193,10 +210,14 @@ fn show_report(app: &mut App, report: Report) -> Option<Stage> {
     let confirmed = is_key_pressed(KeyCode::Enter)
         || (is_mouse_button_pressed(MouseButton::Left)
             && command_at(&done.buttons, pointer).is_some());
-    clear_background(crate::style::BACKDROP);
-    scenery::battleground(&app.sprites, &screen.full_ground());
-    hud::window_frame(&screen);
-    hud::message_box(&app.sprites, &screen, &done, &report.lines, pointer);
+    let pictures = Pictures {
+        art: &app.art,
+        sprites: &app.sprites,
+    };
+    clear_background(skin::NIGHT);
+    ground::backdrop(pictures, report.theme, &screen.full_ground());
+    hud::window_frame(pictures, &screen);
+    hud::message_box(pictures, &screen, &done, &report.lines, pointer);
     if confirmed {
         app.after_battle();
         None
@@ -226,6 +247,33 @@ fn names_of(session: &GameSession, pending: &PendingBattle) -> Names {
     }
 }
 
+/// The ground under the defender, or failing that the defender's home ground.
+fn theme_of(session: &GameSession, pending: &PendingBattle) -> Theme {
+    let tile = match pending.opponent {
+        Opponent::Guard(tile) => Some(tile),
+        Opponent::Hero(id) => session.world.hero(id).map(|h| h.position),
+        Opponent::Town(id) => session.town(id).map(|t| t.position),
+    };
+    let terrain = tile.and_then(|t| session.world.map.terrain(t));
+    let faction = pending
+        .battle
+        .stacks()
+        .iter()
+        .find(|s| s.side == Side::Defender)
+        .map(|s| &s.stats.faction);
+    Theme::choose(terrain, faction)
+}
+
+/// A side's highest-tier stack.
+fn champion_of(battle: &Battle, side: Side) -> Option<UnitId> {
+    battle
+        .stacks()
+        .iter()
+        .filter(|s| s.side == side)
+        .max_by_key(|s| (s.stats.tier, s.initial_count))
+        .map(|s| s.stats.id.clone())
+}
+
 /// Each side's colour and hero, attacker first.
 fn sides_of(session: &GameSession, pending: &PendingBattle) -> [SideArt; 2] {
     [Side::Attacker, Side::Defender].map(|side| {
@@ -247,6 +295,11 @@ fn sides_of(session: &GameSession, pending: &PendingBattle) -> [SideArt; 2] {
                     name: session.hero_name(id),
                 })
             }),
+            champion: champion_of(&pending.battle, side),
+            title: match pending.opponent {
+                Opponent::Town(_) => "Town Garrison",
+                _ => "Wild Creatures",
+            },
         }
     })
 }
@@ -265,7 +318,7 @@ fn result_text(session: &GameSession, battle: &Battle, fight: &Fight) -> (String
     let Some(outcome) = battle.outcome() else {
         return (String::new(), Vec::new());
     };
-    let title = format!("{} wins!", fight.names.side(outcome.winner));
+    let title = format!("Victory: {}", fight.names.side(outcome.winner));
     let mut lines = Vec::new();
     match outcome.ending {
         Ending::Retreated => lines.push(format!(
@@ -306,7 +359,7 @@ fn result_text(session: &GameSession, battle: &Battle, fight: &Fight) -> (String
 }
 
 /// Applies the finished battle to the world and words what changed.
-fn finish(session: &mut GameSession, names: &Names) -> Result<Report, String> {
+fn finish(session: &mut GameSession, names: &Names, theme: Theme) -> Result<Report, String> {
     let pending = session.battle.as_ref().ok_or("there is no battle")?;
     let heroes = [Side::Attacker, Side::Defender]
         .map(|side| hero_of(pending, side).map(|id| (id, session.hero_name(id))));
@@ -341,12 +394,13 @@ fn finish(session: &mut GameSession, names: &Names) -> Result<Report, String> {
     Ok(Report {
         title: format!("{} holds the field", names.side(winner)),
         lines,
+        theme,
     })
 }
 
 impl Fight {
     /// One frame of the battle. Returns the report once the player has closed the result.
-    fn run(&mut self, session: &mut GameSession, sprites: &Sprites) -> Option<Report> {
+    fn run(&mut self, session: &mut GameSession, pictures: Pictures) -> Option<Report> {
         let screen = ScreenLayout::new(screen_width(), screen_height());
         let pointer = Vec2::from(mouse_position());
         let clicked = is_mouse_button_pressed(MouseButton::Left);
@@ -361,7 +415,7 @@ impl Fight {
         if !over {
             self.play(session, &screen, pointer, clicked, seconds);
         }
-        self.render(session, sprites, &screen, pointer);
+        self.render(session, pictures, &screen, pointer);
 
         // The result box waits for the last blows to be shown.
         let pending = session.battle.as_ref()?;
@@ -370,7 +424,7 @@ impl Fight {
         }
         let (title, lines) = result_text(session, &pending.battle, self);
         let done = continue_dialog(&screen, &title, hud::lines_height(lines.len(), &screen));
-        hud::message_box(sprites, &screen, &done, &lines, pointer);
+        hud::message_box(pictures, &screen, &done, &lines, pointer);
         // A key or click that ended the battle must not also close the result.
         let confirmed = over
             && (is_key_pressed(KeyCode::Enter)
@@ -378,7 +432,7 @@ impl Fight {
         if !confirmed {
             return None;
         }
-        match finish(session, &self.names) {
+        match finish(session, &self.names, self.theme) {
             Ok(report) => Some(report),
             Err(why) => {
                 self.error = Some(why);
@@ -521,7 +575,7 @@ impl Fight {
     fn render(
         &self,
         session: &GameSession,
-        sprites: &Sprites,
+        pictures: Pictures,
         screen: &ScreenLayout,
         pointer: Vec2,
     ) {
@@ -541,7 +595,8 @@ impl Fight {
             .flatten();
         let tooltip = intent.as_ref().and_then(|a| text::estimate(battle, a));
         draw::battlefield(&View {
-            sprites,
+            pictures,
+            theme: self.theme,
             sides: &self.sides,
             screen,
             battle,

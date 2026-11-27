@@ -86,8 +86,8 @@ fn duration(event: &BattleEvent) -> f32 {
         BattleEvent::Died { .. } => 0.5,
         BattleEvent::SpellCast { .. } => 0.45,
         BattleEvent::Retreated { .. } => 0.4,
-        BattleEvent::Attacked { .. } => 0.25,
-        BattleEvent::Damaged { .. } => 0.2,
+        BattleEvent::Attacked { .. } => 0.3,
+        BattleEvent::Damaged { .. } => 0.3,
         BattleEvent::RoundStarted { .. }
         | BattleEvent::Healed { .. }
         | BattleEvent::Regenerated { .. }
@@ -293,6 +293,16 @@ impl Animator {
         Some(layout.center(view.position))
     }
 
+    /// How red a stack shows: 1 as damage lands on it, fading to 0.
+    pub fn flash(&self, id: StackId) -> f32 {
+        match &self.current {
+            Some(p) if matches!(p.event, BattleEvent::Damaged { stack, .. } if stack == id) => {
+                1.0 - p.progress()
+            }
+            _ => 0.0,
+        }
+    }
+
     /// Opacity of a stack: below 1 while it fades out.
     pub fn opacity(&self, id: StackId) -> f32 {
         match &self.current {
@@ -414,6 +424,25 @@ mod tests {
         assert_eq!(texts, ["-23 (2 slain)"]);
         animator.update(10.0, &b);
         assert!(animator.floats().is_empty());
+    }
+
+    #[test]
+    fn a_struck_stack_flashes_and_the_flash_dies_away() {
+        let b = skirmish();
+        let mut animator = Animator::new(&b);
+        animator.push(vec![BattleEvent::Damaged {
+            stack: StackId(0),
+            damage: 3,
+            killed: 0,
+        }]);
+        animator.update(0.01, &b);
+        let early = animator.flash(StackId(0));
+        assert!(early > 0.8);
+        assert_eq!(animator.flash(StackId(1)), 0.0);
+        animator.update(0.15, &b);
+        assert!(animator.flash(StackId(0)) < early);
+        animator.update(10.0, &b);
+        assert_eq!(animator.flash(StackId(0)), 0.0);
     }
 
     #[test]

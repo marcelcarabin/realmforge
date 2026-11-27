@@ -1,4 +1,4 @@
-//! Text in the game's two pixel fonts, snapped to whole pixels.
+//! Text in the game's two fonts, snapped to whole pixels.
 
 use crate::sprites::Sprites;
 use macroquad::prelude::*;
@@ -62,6 +62,17 @@ impl<'a> Pen<'a> {
 
     pub fn centered_shadowed(&self, s: &str, x: f32, y: f32, color: Color) {
         self.shadowed(s, x - self.width(s) * 0.5, y, color);
+    }
+
+    /// Centred, with a dark edge all round, for text over the painted field.
+    pub fn outlined(&self, s: &str, x: f32, y: f32, color: Color) {
+        let left = x - self.width(s) * 0.5;
+        let edge = (f32::from(self.size) / 14.0).max(1.0);
+        let dark = Color::new(0.07, 0.03, 0.01, color.a);
+        for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, 1.0)] {
+            self.left(s, left + dx * edge, y + dy * edge, dark);
+        }
+        self.left(s, left, y, color);
     }
 
     /// Cuts `s` short with dots so that it fits in `width`.

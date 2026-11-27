@@ -94,7 +94,7 @@ pub fn describe(event: &BattleEvent, battle: &Battle, names: &Names) -> String {
         BattleEvent::Defended { stack } => format!("{} takes a defensive stance", who(stack)),
         BattleEvent::Retreated { side } => format!("{} retreats", names.side(*side)),
         BattleEvent::BattleEnded { winner, .. } => {
-            format!("{} wins the battle", names.side(*winner))
+            format!("The battle goes to {}", names.side(*winner))
         }
     }
 }
