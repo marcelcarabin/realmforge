@@ -10,5 +10,8 @@ for s in 16 32 128 256 512; do
   magick "$T/base.png" -resize $((s*2))x$((s*2)) "$S/icon_${s}x${s}@2x.png"
 done
 iconutil -c icns "$S" -o crates/app/assets/Realmforge.icns
+# Raw RGBA copies for the window/Dock icon set at run time (main.rs window_conf).
+mkdir -p crates/app/assets/icon
+for s in 16 32 64; do magick "$T/base.png" -resize ${s}x${s} -depth 8 rgba:crates/app/assets/icon/icon_$s.rgba; done
 rm -rf "$T"
-echo "wrote crates/app/assets/Realmforge.icns"
+echo "wrote crates/app/assets/Realmforge.icns and assets/icon/*.rgba"
