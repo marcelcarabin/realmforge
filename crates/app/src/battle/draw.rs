@@ -9,6 +9,7 @@ use super::layout::HexLayout;
 use super::paint::{disc, faded, fan, rgb, soft_ellipse};
 use super::skin;
 use super::text::spell_name;
+use super::theme::Theme;
 use super::token::{active_ring, draw_body, draw_plaque, TokenPose};
 use super::View;
 use macroquad::prelude::*;
@@ -18,11 +19,6 @@ use realm_core::{Ability, Hex};
 
 const OUTLINE: Color = rgb(20, 11, 6);
 const STRIKE: Color = rgb(255, 128, 48);
-
-fn fill_hex(layout: &HexLayout, hex: Hex, color: Color) {
-    let c = layout.center(hex);
-    draw_poly(c.x, c.y, 6, layout.radius * 0.93, 30.0, color);
-}
 
 /// A hex lit from its rim: `heart` in the middle shading to `rim` at the edge.
 fn glow_hex(layout: &HexLayout, hex: Hex, heart: Color, rim: Color) {
@@ -41,11 +37,40 @@ fn ring_hex(layout: &HexLayout, hex: Hex, inset: f32, thickness: f32, color: Col
     }
 }
 
+/// The colours of the grid and of reachable hexes on a kind of ground.
+struct Marks {
+    grid: Color,
+    /// Middle, rim and edge line of a reachable hex.
+    reach: [Color; 3],
+}
+
+fn marks(theme: Theme) -> Marks {
+    if theme.pale() {
+        Marks {
+            grid: Color::new(0.10, 0.10, 0.16, 0.17),
+            reach: [
+                Color::new(1.0, 0.76, 0.20, 0.06),
+                Color::new(0.96, 0.62, 0.06, 0.34),
+                Color::new(0.52, 0.30, 0.0, 0.52),
+            ],
+        }
+    } else {
+        Marks {
+            grid: Color::new(1.0, 0.97, 0.86, 0.19),
+            reach: [
+                Color::new(1.0, 0.95, 0.70, 0.08),
+                Color::new(1.0, 0.91, 0.55, 0.38),
+                Color::new(1.0, 0.95, 0.72, 0.56),
+            ],
+        }
+    }
+}
+
 /// Thin faint lines, so that the painted ground shows through.
-fn grid(layout: &HexLayout) {
+fn grid(layout: &HexLayout, marks: &Marks) {
     for hex in all_hexes() {
         ring_hex(layout, hex, 0.015, 1.0, Color::new(0.0, 0.0, 0.0, 0.15));
-        ring_hex(layout, hex, 0.055, 1.0, Color::new(1.0, 0.97, 0.86, 0.15));
+        ring_hex(layout, hex, 0.055, 1.0, marks.grid);
     }
 }
 
@@ -66,21 +91,11 @@ fn highlights(view: &View) {
                 }
             }
         }
+        let [heart, rim, line] = marks(view.theme).reach;
         for (hex, front) in covered {
             let strength = if front { 1.0 } else { 0.45 };
-            glow_hex(
-                layout,
-                hex,
-                Color::new(1.0, 0.96, 0.74, 0.05 * strength),
-                Color::new(1.0, 0.93, 0.62, 0.30 * strength),
-            );
-            ring_hex(
-                layout,
-                hex,
-                0.085,
-                1.0,
-                Color::new(1.0, 0.95, 0.72, 0.40 * strength),
-            );
+            glow_hex(layout, hex, faded(heart, strength), faded(rim, strength));
+            ring_hex(layout, hex, 0.085, 1.0, faded(line, strength));
         }
     }
     if view.idle {
@@ -115,20 +130,23 @@ fn aim(view: &View) {
             .active()
             .and_then(|s| view.battle.spells(s.side).iter().find(|x| &x.id == id))
             .is_some_and(|s| s.target == realm_core::SpellTarget::Hex);
-        let valid = view.intent.is_some();
-        let color = if valid {
-            Color::new(0.70, 0.45, 1.0, 0.45)
+        // Violet where the spell may land, red where it may not, each with an edge that
+        // shows on any ground.
+        let (fill, edge) = if view.intent.is_some() {
+            (rgb(168, 104, 255), rgb(214, 180, 255))
         } else {
-            Color::new(0.85, 0.18, 0.12, 0.35)
+            (rgb(224, 40, 28), rgb(255, 112, 88))
         };
-        fill_hex(layout, hovered, color);
-        if area {
-            for hex in hovered.neighbors() {
-                if realm_combat::field::in_bounds(hex) {
-                    fill_hex(layout, hex, color);
-                }
-            }
+        let around = hovered
+            .neighbors()
+            .into_iter()
+            .filter(|&hex| area && realm_combat::field::in_bounds(hex));
+        for hex in std::iter::once(hovered).chain(around) {
+            glow_hex(layout, hex, faded(fill, 0.34), faded(fill, 0.66));
+            ring_hex(layout, hex, 0.07, 2.0, faded(edge, 0.95));
         }
+        bold_ring(layout, hovered, edge);
+        return;
     }
     glow_hex(
         layout,
@@ -389,7 +407,7 @@ fn projectile(view: &View) {
 fn floats(view: &View) {
     let layout = &view.screen.hex;
     let u = view.screen.unit;
-    let pen = Pen::new(view.pictures.sprites, Face::Title, 28.0 * u);
+    let pen = Pen::new(view.pictures.fonts, Face::Title, 28.0 * u);
     for (i, float) in view.animator.floats().iter().enumerate() {
         let life = float.age / FLOAT_SECONDS;
         let at = layout.center(float.at);
@@ -421,7 +439,7 @@ fn banner(view: &View) {
         _ => return,
     };
     let u = view.screen.unit;
-    let pen = Pen::new(view.pictures.sprites, Face::Title, 38.0 * u);
+    let pen = Pen::new(view.pictures.fonts, Face::Title, 38.0 * u);
     let x = view.screen.size.x * 0.5;
     let y = view.screen.ground.y + 14.0 * u;
     let width = pen.width(&line) + 96.0 * u;
@@ -445,7 +463,7 @@ pub fn battlefield(view: &View) {
             view.battle.focus(side),
         );
     }
-    grid(&screen.hex);
+    grid(&screen.hex, &marks(view.theme));
     highlights(view);
     aim(view);
     standing(view);

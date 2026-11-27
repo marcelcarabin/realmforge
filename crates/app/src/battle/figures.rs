@@ -1,20 +1,20 @@
-//! Puts pictures of creatures and heroes on screen: painted art where there is some, the old
-//! sprites where there is not.
+//! Puts pictures of creatures and heroes on screen. A picture that is missing is replaced by
+//! a plain drawn figure, so a battle can always be fought.
 
 use super::fx::{self, Effect};
-use super::paint::faded;
-use super::theme::{creature_height, head_crop};
+use super::ink::Fonts;
+use super::paint::{disc, fan, rgb};
+use super::theme::{bust_raise, creature_height, head_crop};
 use crate::art::{self, Art, Sprite};
-use crate::sprites::{SpriteRef, Sprites};
 use macroquad::prelude::*;
 use realm_combat::Side;
 use realm_core::{HeroDefId, UnitId};
 
-/// The two places pictures come from.
+/// What the battle is drawn with.
 #[derive(Clone, Copy)]
 pub struct Pictures<'a> {
     pub art: &'a Art,
-    pub sprites: &'a Sprites,
+    pub fonts: &'a Fonts,
 }
 
 /// Painted creatures face right, so the defender, on the right, is mirrored.
@@ -22,26 +22,27 @@ pub fn painted_flip(side: Side) -> bool {
     side == Side::Defender
 }
 
-/// The old atlas faces left, so it mirrors the other side.
-fn atlas_flip(side: Side) -> bool {
-    side == Side::Attacker
-}
-
-/// Draws an old sprite `height` tall with its bottom centre at `feet`.
-fn old_stand(art: &SpriteRef<'_>, feet: Vec2, height: f32, flip: bool, effect: Effect) {
-    let size = art.size * (height / art.size.y.max(1.0));
+/// A hooded shape `height` tall standing on `feet`, for a picture that is missing.
+fn stand_in(feet: Vec2, height: f32, effect: Effect) {
+    let (light, dark) = (rgb(126, 116, 104), rgb(52, 46, 42));
     fx::with(effect, || {
-        draw_texture_ex(
-            art.texture,
-            feet.x - size.x * 0.5,
-            feet.y - size.y,
-            WHITE,
-            DrawTextureParams {
-                dest_size: Some(size),
-                source: Some(art.frames[0]),
-                flip_x: flip,
-                ..Default::default()
-            },
+        let shoulders = feet - vec2(0.0, height * 0.52);
+        let cloak: Vec<_> = [
+            vec2(-0.30, 0.0),
+            vec2(-0.20, -0.46),
+            vec2(0.0, -0.62),
+            vec2(0.20, -0.46),
+            vec2(0.30, 0.0),
+        ]
+        .into_iter()
+        .map(|p| (feet + p * height, dark))
+        .collect();
+        fan(feet - vec2(0.0, height * 0.28), light, &cloak);
+        disc(
+            shoulders - vec2(0.0, height * 0.28),
+            height * 0.20,
+            light,
+            dark,
         );
     });
 }
@@ -67,14 +68,8 @@ impl Figure<'_> {
                 });
             }
             None => {
-                let height = self.hex_width * if self.large { 1.4 } else { 1.0 };
-                old_stand(
-                    &pictures.sprites.unit(self.id),
-                    foot,
-                    height,
-                    atlas_flip(self.side),
-                    effect,
-                );
+                let share = if self.large { 1.4 } else { 1.0 };
+                stand_in(foot, self.hex_width * share, effect);
             }
         }
     }
@@ -88,6 +83,7 @@ pub fn creature_bust(pictures: Pictures, id: &UnitId, side: Side, centre: Vec2, 
             let flip = painted_flip(side);
             let size = sprite.size();
             let (foot, height) = head_crop(size, sprite.anchor(), centre, radius * 2.0);
+            let foot = foot - vec2(0.0, bust_raise(&id.0) * radius * 2.0);
             // The picture is mirrored about its foot point; move the foot so that the same
             // part of the creature stays in the window.
             let scale = height / size.y.max(1.0);
@@ -100,13 +96,7 @@ pub fn creature_bust(pictures: Pictures, id: &UnitId, side: Side, centre: Vec2, 
             };
             fx::with(clip, || art::draw_anchored(sprite, foot, height, flip));
         }
-        None => old_stand(
-            &pictures.sprites.unit(id),
-            centre + vec2(0.0, radius * 0.72),
-            radius * 1.5,
-            atlas_flip(side),
-            clip,
-        ),
+        None => stand_in(centre + vec2(0.0, radius * 0.72), radius * 1.6, clip),
     }
 }
 
@@ -124,18 +114,13 @@ fn painted_bust(sprite: &Sprite, centre: Vec2, radius: f32) {
 }
 
 /// A hero's portrait inside a circle.
-pub fn hero_bust(pictures: Pictures, id: &HeroDefId, side: Side, centre: Vec2, radius: f32) {
+pub fn hero_bust(pictures: Pictures, id: &HeroDefId, centre: Vec2, radius: f32) {
     match pictures.art.portrait(id) {
         Some(sprite) => painted_bust(sprite, centre, radius),
-        None => old_stand(
-            &pictures.sprites.hero(id),
-            centre + vec2(0.0, radius * 0.68),
-            radius * 1.4,
-            atlas_flip(side),
-            Effect {
-                wash: faded(WHITE, 0.0),
-                ..Effect::clipped(centre, radius)
-            },
+        None => stand_in(
+            centre + vec2(0.0, radius * 0.72),
+            radius * 1.6,
+            Effect::clipped(centre, radius),
         ),
     }
 }
@@ -145,8 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn creatures_face_their_enemy_in_both_kinds_of_art() {
+    fn creatures_face_their_enemy() {
         assert!(!painted_flip(Side::Attacker) && painted_flip(Side::Defender));
-        assert!(atlas_flip(Side::Attacker) && !atlas_flip(Side::Defender));
     }
 }
