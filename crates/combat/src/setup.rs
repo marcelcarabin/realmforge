@@ -1,0 +1,131 @@
+//! Building a battle: input validation and deployment.
+
+use crate::field::{from_offset, random_obstacles, WIDTH};
+use crate::state::{Battle, BattleStack, HeroState, Side, StackId};
+use crate::UnitLookup;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+use realm_core::{Ability, Army, Attributes, SpellDef, UnitId};
+use std::collections::VecDeque;
+
+/// The hero leading one side.
+#[derive(Clone, Debug, Default)]
+pub struct HeroSetup {
+    pub attributes: Attributes,
+    /// Spell points available.
+    pub focus: i32,
+    pub spells: Vec<SpellDef>,
+}
+
+/// One side of a battle. `hero` is `None` for neutral creatures.
+#[derive(Clone, Debug, Default)]
+pub struct SideSetup {
+    pub army: Army,
+    pub hero: Option<HeroSetup>,
+}
+
+/// Why a battle could not be built.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetupError {
+    /// A side has no creatures.
+    EmptyArmy(Side),
+    /// The lookup does not know this unit.
+    UnknownUnit(UnitId),
+    /// The unit has non-positive hit points or speed, or a bad damage range.
+    InvalidStats(UnitId),
+}
+
+impl std::fmt::Display for SetupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SetupError::EmptyArmy(side) => write!(f, "{side:?} has no creatures"),
+            SetupError::UnknownUnit(id) => write!(f, "unknown unit {id}"),
+            SetupError::InvalidStats(id) => write!(f, "invalid stats for unit {id}"),
+        }
+    }
+}
+
+impl std::error::Error for SetupError {}
+
+/// Row used by each army slot.
+const DEPLOY_ROWS: [i32; realm_core::ARMY_SLOTS] = [0, 2, 4, 6, 8, 10];
+
+impl Battle {
+    /// Deploys both armies at opposite edges, places obstacles from `seed` and starts round 1.
+    /// Slots holding zero creatures are ignored.
+    pub fn new(
+        attacker: SideSetup,
+        defender: SideSetup,
+        lookup: &dyn UnitLookup,
+        seed: u64,
+    ) -> Result<Battle, SetupError> {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let obstacles = random_obstacles(&mut rng);
+        let mut stacks = Vec::new();
+        let mut heroes = [None, None];
+        for (side, setup) in [(Side::Attacker, attacker), (Side::Defender, defender)] {
+            let before = stacks.len();
+            for (slot, entry) in setup.army.slots.iter().enumerate() {
+                let Some(entry) = entry.as_ref().filter(|s| s.count > 0) else {
+                    continue;
+                };
+                let stats = lookup
+                    .unit(&entry.unit)
+                    .ok_or_else(|| SetupError::UnknownUnit(entry.unit.clone()))?;
+                if stats.hit_points <= 0
+                    || stats.speed <= 0
+                    || stats.damage_min < 0
+                    || stats.damage_max < stats.damage_min
+                {
+                    return Err(SetupError::InvalidStats(entry.unit.clone()));
+                }
+                // A large creature starts one column in, leaving room for its rear hex.
+                let inset = i32::from(stats.has(Ability::Large));
+                let column = match side {
+                    Side::Attacker => inset,
+                    Side::Defender => WIDTH - 1 - inset,
+                };
+                stacks.push(BattleStack {
+                    id: StackId(stacks.len()),
+                    side,
+                    slot,
+                    count: entry.count,
+                    initial_count: entry.count,
+                    top_hp: stats.hit_points,
+                    position: from_offset(column, DEPLOY_ROWS[slot]),
+                    shots_left: stats.shots.max(0),
+                    stats: stats.clone(),
+                    buffs: Vec::new(),
+                    stunned: false,
+                    defending: false,
+                    waited: false,
+                    retaliated: false,
+                    regenerated: false,
+                });
+            }
+            if stacks.len() == before {
+                return Err(SetupError::EmptyArmy(side));
+            }
+            heroes[side.index()] = setup.hero.map(|h| HeroState {
+                attributes: h.attributes,
+                focus: h.focus,
+                spells: h.spells,
+                has_cast: false,
+            });
+        }
+        let mut battle = Battle {
+            stacks,
+            obstacles,
+            heroes,
+            round: 0,
+            queue: VecDeque::new(),
+            waiting: VecDeque::new(),
+            active: None,
+            outcome: None,
+            rng,
+        };
+        // Nothing animates before the first turn: every stack is fresh.
+        battle.advance_turn(&mut Vec::new());
+        Ok(battle)
+    }
+}
