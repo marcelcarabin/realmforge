@@ -3,7 +3,7 @@
 //!
 //! Plots are given as shares of the picture, so the town keeps its composition at any size.
 
-use super::paint::{self, OldArt};
+use super::paint;
 use super::widgets::{snap, Ui, SMALL};
 use super::backdrop;
 use crate::art::draw_fit;
@@ -36,11 +36,11 @@ pub const PLOTS: [Plot; 13] = [
     plot("keep", 0.500, 0.735, 0.430, 0.680),
     plot("dwelling_5", 0.130, 0.750, 0.245, 0.320),
     plot("dwelling_6", 0.868, 0.762, 0.255, 0.345),
-    plot("tavern", 0.305, 0.828, 0.215, 0.300),
     plot("market", 0.690, 0.836, 0.230, 0.255),
+    plot("tavern", 0.362, 0.848, 0.160, 0.222),
     plot("dwelling_1", 0.115, 0.962, 0.215, 0.250),
     plot("dwelling_3", 0.878, 0.968, 0.225, 0.255),
-    plot("dwelling_2", 0.312, 0.976, 0.215, 0.240),
+    plot("dwelling_2", 0.292, 0.978, 0.215, 0.240),
     plot("fort", 0.570, 0.990, 0.265, 0.275),
 ];
 
@@ -96,6 +96,12 @@ fn foot(area: Rect, plot: Plot) -> Vec2 {
     vec2(area.x + plot.x * area.w, area.y + plot.y * area.h)
 }
 
+/// How dark the shadow under a building is: heavy on the volcano's ash, light on the
+/// bright shore and glade, where a heavy one looks like a smudge.
+fn shadow_strength(faction: &str) -> f32 {
+    if faction == "emberkin" { 0.55 } else { 0.32 }
+}
+
 /// The space the building on `plot` takes up on screen.
 fn footprint(ui: &Ui, area: Rect, faction: &FactionId, plot: Plot) -> Rect {
     let foot = foot(area, plot);
@@ -128,21 +134,19 @@ fn building(ui: &Ui, content: &Content, area: Rect, faction: &FactionId, placed:
         foot - vec2(-space.w * 0.04, space.h * 0.07),
         space.w * 0.60,
         (space.w * 0.17).min(space.h * 0.2),
-        Color::new(0.03, 0.02, 0.0, 0.55),
+        Color::new(0.03, 0.02, 0.0, shadow_strength(faction.as_str())),
     );
     match ui.art.building(faction, plot.key) {
         // Into exactly the box that answers the pointer, wherever the picture's foot is.
         Some(sprite) => draw_fit(sprite, space),
-        None => {
-            // A humble stand-in: the old town or house, with its creature outside.
-            let faction_art = if plot.key == "keep" { faction.clone() } else { FactionId::new("") };
-            OldArt::Town(faction_art).draw(ui, space);
-            if let Some(unit) = placed.tier.and_then(|tier| dweller(content, faction, tier)) {
-                let at = foot + vec2(space.w * 0.34, space.h * 0.04);
-                style::ground_shadow(at, space.w * 0.22);
-                paint::unit_standing(ui, &unit, at, vec2(space.w * 0.75, space.h * 0.80), false);
+        // Without its painting a dwelling shows who lives there; anything else, its initial.
+        None => match placed.tier.and_then(|tier| dweller(content, faction, tier)) {
+            Some(unit) => {
+                style::ground_shadow(foot - vec2(0.0, space.h * 0.05), space.w * 0.34);
+                paint::unit_standing(ui, &unit, foot - vec2(0.0, space.h * 0.04), space.size() * 0.86, false);
             }
-        }
+            None => paint::stand_in(ui, placed.name, space),
+        },
     }
 }
 
@@ -158,6 +162,22 @@ fn name_plate(ui: &Ui, area: Rect, over: Rect, name: &str) {
     style::round_rect(r, ui.s(8.0), Color::new(0.17, 0.10, 0.06, 0.95), Color::new(0.07, 0.04, 0.03, 0.95));
     style::round_ring(r, ui.s(8.0), ui.line(1.8), GOLD, style::BRASS_DARK);
     ui.title_centered(name, r, SMALL + 3.0, CREAM);
+}
+
+/// Plots whose foot is above this share of the picture's height form the back row.
+const BACK_ROW: f32 = 0.66;
+
+/// A bank of haze that lies over the back row and sets everything nearer apart from it.
+fn haze(area: Rect, faction: &str) {
+    let colour = match faction {
+        "emberkin" => Color::new(0.46, 0.22, 0.17, 1.0),
+        "tidewardens" => Color::new(0.72, 0.86, 0.90, 1.0),
+        _ => Color::new(0.68, 0.78, 0.52, 1.0),
+    };
+    let (clear, thick) = (style::faded(colour, 0.0), style::faded(colour, 0.30));
+    let band = |from: f32, to: f32| Rect::new(area.x, area.y + from * area.h, area.w, (to - from) * area.h);
+    style::gradient(band(0.30, 0.57), clear, thick);
+    style::gradient(band(0.57, 0.70), thick, clear);
 }
 
 /// Motes drifting up through the picture: sparks, spray or seeds, by faction.
@@ -192,7 +212,12 @@ pub fn draw(ui: &mut Ui, content: &Content, town: &Town, area: Rect) -> Option<u
     let buildings = placed(content, town);
     // The nearest building under the pointer wins.
     let hovered = buildings.iter().rposition(|b| ui.hovered(hit_box(footprint(ui, area, faction, b.plot))));
+    let mut hazed = false;
     for (i, placed) in buildings.iter().enumerate() {
+        if !hazed && placed.plot.y >= BACK_ROW {
+            haze(area, faction.as_str());
+            hazed = true;
+        }
         building(ui, content, area, faction, placed, hovered == Some(i));
     }
     motes(ui, area, faction.as_str(), time);
@@ -223,6 +248,13 @@ mod tests {
             assert!(p.y - p.h >= 0.0 && p.y <= 1.0, "{p:?}");
         }
         assert!(PLOTS.windows(2).all(|w| w[0].y <= w[1].y));
+    }
+
+    #[test]
+    fn the_keep_stands_in_front_of_the_haze_and_something_behind_it() {
+        let keep = PLOTS.iter().find(|p| p.key == "keep").unwrap();
+        assert!(keep.y >= BACK_ROW);
+        assert!(PLOTS.iter().filter(|p| p.y < BACK_ROW).count() >= 3);
     }
 
     #[test]

@@ -116,7 +116,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     };
 
     let foot = side.bottom() - 58.0;
-    let hire = ui.button(ui.rect(x, foot, half, 44.0), "Hire Hero (2500 gold)", true);
+    let hire = ui.button(ui.rect(x, foot, half, 44.0), "Hire Hero (2500g)", true);
     let back = ui.button(ui.rect(x + half + GAP, foot, half, 44.0), "Back to map", true);
 
     match moved.or(command).or(hire.then_some(Command::Hire)) {
@@ -318,24 +318,19 @@ fn two_lines(ui: &Ui, text: &str, size: f32, width: f32) -> (String, String) {
     (first, rest)
 }
 
-/// The art of a building, or the nearest old sprite.
+/// The art of a building; failing that, a dwelling's creature or the building's initial.
 fn thumbnail(ui: &Ui, content: &Content, town: &Town, building: &BuildingDef, r: Rect) {
     let key = town_scene::plot_key(&building.effect);
-    if let Some(sprite) = key.and_then(|k| ui.art.building(&town.faction, &k)) {
-        crate::art::draw_fit(sprite, r);
-        return;
-    }
-    let inner = Rect::new(r.x + r.w * 0.1, r.y + r.h * 0.1, r.w * 0.8, r.h * 0.8);
-    match building.effect {
+    let painted = key.and_then(|k| ui.art.building(&town.faction, &k));
+    let dweller = match building.effect {
         BuildingEffect::Dwelling { tier } => {
-            if let Some(unit) = content.units.iter().find(|u| u.faction == town.faction && u.tier == tier) {
-                paint::unit(ui, &unit.id, r);
-            }
+            content.units.iter().find(|u| u.faction == town.faction && u.tier == tier)
         }
-        BuildingEffect::Income(_) => paint::resource(ui, realm_core::ResourceKind::Gold, r.center(), inner.w),
-        BuildingEffect::SpellGuild { .. } => paint::OldArt::Shrine.draw(ui, inner),
-        BuildingEffect::Market => paint::resource(ui, realm_core::ResourceKind::Timber, r.center(), inner.w),
-        _ => paint::town_icon(ui, &town.faction, r),
+        _ => None,
+    };
+    match (painted, dweller) {
+        (None, Some(unit)) => paint::unit(ui, &unit.id, r),
+        (painted, _) => paint::fit(ui, painted, &building.name, r),
     }
 }
 
