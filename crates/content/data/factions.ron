@@ -1,0 +1,48 @@
+// The three factions. `units` lists each faction's seven creatures from tier 1 to tier 7.
+[
+    (
+        id: "emberkin",
+        name: "Emberkin",
+        description: "Volcanic artisans who forge their armies in heat. Slow to muster, brutal once the line is lit.",
+        rare_resource: Brimsalt,
+        units: [
+            "emberkin.cinderling",
+            "emberkin.forge_thrower",
+            "emberkin.slag_hauler",
+            "emberkin.ember_kite",
+            "emberkin.anvilguard",
+            "emberkin.kiln_colossus",
+            "emberkin.magma_sovereign",
+        ],
+    ),
+    (
+        id: "tidewardens",
+        name: "Tidewardens",
+        description: "Coastal guardians who hold the shore with tide walls, reed archers and patient sea-wardens.",
+        rare_resource: Glimmer,
+        units: [
+            "tidewardens.shoreling",
+            "tidewardens.reed_archer",
+            "tidewardens.brine_warden",
+            "tidewardens.gull_skirmisher",
+            "tidewardens.coral_bulwark",
+            "tidewardens.surge_lancer",
+            "tidewardens.leviathan_regent",
+        ],
+    ),
+    (
+        id: "thornfolk",
+        name: "Thornfolk",
+        description: "Forest wilds people who fight with bramble, hollow slingers and ancient growth that regrows what it loses.",
+        rare_resource: Aether,
+        units: [
+            "thornfolk.sprout",
+            "thornfolk.hollow_slinger",
+            "thornfolk.bramble_ram",
+            "thornfolk.canopy_hawk",
+            "thornfolk.elder_treant",
+            "thornfolk.wyrdbough_warden",
+            "thornfolk.worldroot_guardian",
+        ],
+    ),
+]
