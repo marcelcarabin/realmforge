@@ -129,6 +129,156 @@
   ],
   "source": "4:True:isnet-general-use:48c4d24ba5eb2b85e4f714b54bcee0b89858a471"
  },
+ "building/thornfolk.dwelling_1": {
+  "file": "building/thornfolk.dwelling_1.png",
+  "width": 512,
+  "height": 463,
+  "anchor": [
+   258.5,
+   452.0
+  ],
+  "source": "4:True:isnet-general-use:1be33f41b52e19dee8598f156be5c14aafb0ad64"
+ },
+ "building/thornfolk.dwelling_2": {
+  "file": "building/thornfolk.dwelling_2.png",
+  "width": 512,
+  "height": 353,
+  "anchor": [
+   259.5,
+   342.0
+  ],
+  "source": "4:True:isnet-general-use:02b8edaad2f18da6093949ca9f6e379fd5acd7a0"
+ },
+ "building/thornfolk.fort": {
+  "file": "building/thornfolk.fort.png",
+  "width": 512,
+  "height": 470,
+  "anchor": [
+   254.5,
+   459.0
+  ],
+  "source": "4:True:isnet-general-use:a8908e8adb71230db539c8087ad36b876dc4f265"
+ },
+ "building/thornfolk.hall": {
+  "file": "building/thornfolk.hall.png",
+  "width": 450,
+  "height": 512,
+  "anchor": [
+   261.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:fe8b2038d5115f3e13e1c3248d75cfaec8722813"
+ },
+ "building/thornfolk.keep": {
+  "file": "building/thornfolk.keep.png",
+  "width": 512,
+  "height": 443,
+  "anchor": [
+   257.0,
+   432.0
+  ],
+  "source": "4:True:isnet-general-use:9fa8024de08c99292c6c5567b9c67f3d4e9aee14"
+ },
+ "building/thornfolk.mage": {
+  "file": "building/thornfolk.mage.png",
+  "width": 512,
+  "height": 509,
+  "anchor": [
+   260.5,
+   498.0
+  ],
+  "source": "4:True:isnet-general-use:32cb3795d7b52e987cd69e20390c50b41a7b8f8c"
+ },
+ "building/thornfolk.market": {
+  "file": "building/thornfolk.market.png",
+  "width": 512,
+  "height": 417,
+  "anchor": [
+   266.5,
+   407.0
+  ],
+  "source": "4:True:isnet-general-use:aa4c3c7f5b5b61024e67f1072fbe6f1a4883ea81"
+ },
+ "building/thornfolk.tavern": {
+  "file": "building/thornfolk.tavern.png",
+  "width": 512,
+  "height": 481,
+  "anchor": [
+   253.0,
+   470.0
+  ],
+  "source": "4:True:isnet-general-use:e68c57b0096f9a1834903bc1eeef4567106004ce"
+ },
+ "building/tidewardens.dwelling_1": {
+  "file": "building/tidewardens.dwelling_1.png",
+  "width": 512,
+  "height": 423,
+  "anchor": [
+   254.5,
+   413.0
+  ],
+  "source": "4:True:isnet-general-use:444c6c61931365b8946a0fb49012aa4546a9c38a"
+ },
+ "building/tidewardens.dwelling_2": {
+  "file": "building/tidewardens.dwelling_2.png",
+  "width": 512,
+  "height": 398,
+  "anchor": [
+   249.5,
+   387.0
+  ],
+  "source": "4:True:isnet-general-use:9b8c652c5bb0626420c78d9d0f11f446fe7c12f9"
+ },
+ "building/tidewardens.dwelling_3": {
+  "file": "building/tidewardens.dwelling_3.png",
+  "width": 512,
+  "height": 336,
+  "anchor": [
+   252.5,
+   326.0
+  ],
+  "source": "4:True:isnet-general-use:919373b9d02093a1c342fdb841fbb07af430a383"
+ },
+ "building/tidewardens.dwelling_4": {
+  "file": "building/tidewardens.dwelling_4.png",
+  "width": 489,
+  "height": 512,
+  "anchor": [
+   247.0,
+   502.0
+  ],
+  "source": "4:True:isnet-general-use:6e1d3d90a8ab721eb9b1a65e1ab5c8f47ec3da41"
+ },
+ "building/tidewardens.dwelling_5": {
+  "file": "building/tidewardens.dwelling_5.png",
+  "width": 512,
+  "height": 415,
+  "anchor": [
+   260.5,
+   405.0
+  ],
+  "source": "4:True:isnet-general-use:cf66179acf4db94d713e7656532abee1ae08b5dc"
+ },
+ "building/tidewardens.dwelling_6": {
+  "file": "building/tidewardens.dwelling_6.png",
+  "width": 512,
+  "height": 436,
+  "anchor": [
+   223.0,
+   425.0
+  ],
+  "source": "4:True:isnet-general-use:e67cb095bfda1db8a90a97a115c6b4b56f847c6b"
+ },
+ "building/tidewardens.dwelling_7": {
+  "file": "building/tidewardens.dwelling_7.png",
+  "width": 512,
+  "height": 505,
+  "anchor": [
+   280.0,
+   495.0
+  ],
+  "source": "4:True:isnet-general-use:8a02d670a6b6924db95371be25f0c227ab6e75fe"
+ },
  "building/tidewardens.fort": {
   "file": "building/tidewardens.fort.png",
   "width": 512,
@@ -158,6 +308,36 @@
    409.0
   ],
   "source": "4:True:isnet-general-use:2d673ad13363c3a6f115064c0574ff0bc55849f4"
+ },
+ "building/tidewardens.mage": {
+  "file": "building/tidewardens.mage.png",
+  "width": 483,
+  "height": 512,
+  "anchor": [
+   242.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:940ecc9944490f4216005ee97217da6eaadc8731"
+ },
+ "building/tidewardens.market": {
+  "file": "building/tidewardens.market.png",
+  "width": 512,
+  "height": 368,
+  "anchor": [
+   248.0,
+   357.0
+  ],
+  "source": "4:True:isnet-general-use:5058889d0909e7711e7a4882bfb857707425819e"
+ },
+ "building/tidewardens.tavern": {
+  "file": "building/tidewardens.tavern.png",
+  "width": 512,
+  "height": 441,
+  "anchor": [
+   258.0,
+   430.0
+  ],
+  "source": "4:True:isnet-general-use:a4f3276750153987663eb1426caf51fe9933d11d"
  },
  "object/chest": {
   "file": "object/chest.png",
