@@ -4,10 +4,9 @@
 //! Plots are given as shares of the picture, so the town keeps its composition at any size.
 
 use super::paint::{self, OldArt};
-use super::theme::{banner_pole, player_color};
 use super::widgets::{snap, Ui, SMALL};
 use super::backdrop;
-use crate::art::draw_anchored;
+use crate::art::draw_fit;
 use crate::style::{self, CREAM, GOLD};
 use macroquad::prelude::*;
 use realm_content::{BuildingDef, BuildingEffect, Content};
@@ -30,19 +29,19 @@ const fn plot(key: &'static str, x: f32, y: f32, w: f32, h: f32) -> Plot {
 
 /// Every plot, back to front: nearer plots are lower and drawn over those behind.
 pub const PLOTS: [Plot; 13] = [
-    plot("dwelling_4", 0.100, 0.590, 0.180, 0.350),
-    plot("dwelling_7", 0.900, 0.595, 0.190, 0.420),
-    plot("mage", 0.268, 0.610, 0.170, 0.390),
-    plot("hall", 0.738, 0.625, 0.205, 0.320),
-    plot("keep", 0.500, 0.745, 0.340, 0.560),
-    plot("dwelling_5", 0.130, 0.770, 0.225, 0.285),
-    plot("dwelling_6", 0.868, 0.778, 0.230, 0.300),
-    plot("tavern", 0.306, 0.822, 0.180, 0.235),
-    plot("market", 0.696, 0.826, 0.190, 0.220),
-    plot("dwelling_1", 0.108, 0.962, 0.190, 0.220),
-    plot("dwelling_3", 0.884, 0.966, 0.200, 0.225),
-    plot("dwelling_2", 0.296, 0.972, 0.195, 0.215),
-    plot("fort", 0.560, 0.988, 0.240, 0.235),
+    plot("dwelling_4", 0.108, 0.545, 0.205, 0.390),
+    plot("dwelling_7", 0.884, 0.550, 0.225, 0.480),
+    plot("mage", 0.280, 0.575, 0.190, 0.460),
+    plot("hall", 0.730, 0.590, 0.235, 0.440),
+    plot("keep", 0.500, 0.735, 0.430, 0.680),
+    plot("dwelling_5", 0.130, 0.750, 0.245, 0.320),
+    plot("dwelling_6", 0.868, 0.762, 0.255, 0.345),
+    plot("tavern", 0.305, 0.828, 0.215, 0.300),
+    plot("market", 0.690, 0.836, 0.230, 0.255),
+    plot("dwelling_1", 0.115, 0.962, 0.215, 0.250),
+    plot("dwelling_3", 0.878, 0.968, 0.225, 0.255),
+    plot("dwelling_2", 0.312, 0.976, 0.215, 0.240),
+    plot("fort", 0.570, 0.990, 0.265, 0.275),
 ];
 
 /// The art key of the plot a building stands on; upgrades have none of their own.
@@ -132,7 +131,8 @@ fn building(ui: &Ui, content: &Content, area: Rect, faction: &FactionId, placed:
         Color::new(0.03, 0.02, 0.0, 0.55),
     );
     match ui.art.building(faction, plot.key) {
-        Some(sprite) => draw_anchored(sprite, foot, space.h, false),
+        // Into exactly the box that answers the pointer, wherever the picture's foot is.
+        Some(sprite) => draw_fit(sprite, space),
         None => {
             // A humble stand-in: the old town or house, with its creature outside.
             let faction_art = if plot.key == "keep" { faction.clone() } else { FactionId::new("") };
@@ -194,11 +194,6 @@ pub fn draw(ui: &mut Ui, content: &Content, town: &Town, area: Rect) -> Option<u
     let hovered = buildings.iter().rposition(|b| ui.hovered(hit_box(footprint(ui, area, faction, b.plot))));
     for (i, placed) in buildings.iter().enumerate() {
         building(ui, content, area, faction, placed, hovered == Some(i));
-        if placed.plot.key == "keep" {
-            let space = footprint(ui, area, faction, placed.plot);
-            let at = vec2(space.right() - space.w * 0.04, foot(area, placed.plot).y - space.h * 0.06);
-            banner_pole(at, area.h * 0.20, player_color(town.owner), time, 0.0);
-        }
     }
     motes(ui, area, faction.as_str(), time);
     style::vignette(area, 0.34);

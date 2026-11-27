@@ -65,16 +65,19 @@ impl Camera {
     }
 
     /// Keeps the viewport on the map; an axis smaller than the viewport is centred.
-    pub fn clamp(&mut self, view: Rect, px: f32, width: u32, height: u32) {
-        let axis = |value: f32, shown: f32, size: f32| {
-            if size <= shown {
+    /// `covered` pixels along the bottom of the view are hidden, so the map may be
+    /// scrolled that much further up.
+    pub fn clamp_over(&mut self, view: Rect, px: f32, width: u32, height: u32, covered: f32) {
+        let axis = |value: f32, shown: f32, size: f32, beyond: f32| {
+            let (low, high) = (shown / 2.0, size - shown / 2.0 + beyond);
+            if high <= low {
                 size / 2.0
             } else {
-                value.clamp(shown / 2.0, size - shown / 2.0)
+                value.clamp(low, high)
             }
         };
-        self.x = axis(self.x, view.w / px, width as f32);
-        self.y = axis(self.y, view.h / px, height as f32);
+        self.x = axis(self.x, view.w / px, width as f32, 0.0);
+        self.y = axis(self.y, view.h / px, height as f32, covered / px);
     }
 
     /// Columns and rows at least partly inside the viewport.
@@ -208,15 +211,26 @@ mod tests {
     #[test]
     fn clamp_keeps_the_viewport_on_the_map() {
         let mut c = at(-100.0, 100.0);
-        c.clamp(VIEW, 40.0, 36, 36);
+        c.clamp_over(VIEW, 40.0, 36, 36, 0.0);
         assert_eq!((c.x, c.y), (5.0, 33.5));
     }
 
     #[test]
     fn clamp_centres_a_map_smaller_than_the_viewport() {
         let mut c = at(0.0, 99.0);
-        c.clamp(VIEW, 40.0, 4, 2);
+        c.clamp_over(VIEW, 40.0, 4, 2, 0.0);
         assert_eq!((c.x, c.y), (2.0, 1.0));
+    }
+
+    #[test]
+    fn the_map_can_be_scrolled_up_past_whatever_covers_the_bottom() {
+        let mut c = at(10.0, 100.0);
+        c.clamp_over(VIEW, 40.0, 36, 36, 80.0);
+        assert_eq!(c.y, 33.5 + 2.0);
+        // Elsewhere it behaves as before.
+        let mut c = at(-100.0, -100.0);
+        c.clamp_over(VIEW, 40.0, 36, 36, 80.0);
+        assert_eq!((c.x, c.y), (5.0, 2.5));
     }
 
     #[test]
