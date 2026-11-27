@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 realm-core.workspace = true
 serde.workspace = true
+ron.workspace = true
