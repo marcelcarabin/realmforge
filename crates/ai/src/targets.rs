@@ -15,6 +15,9 @@ const UNLIMITED: i32 = i32::MAX / 2;
 /// The computer leaves its rivals' towns alone for this many days, so that every player,
 /// human ones included, has time to build up before the first siege.
 const OPENING_DAYS: u32 = 14;
+/// Before besieging a rival the main hero wants at least this share of the strength of
+/// that rival's strongest field army.
+const FIELD_ARMY_PERCENT: u64 = 80;
 /// The most that waiting troops can be worth: less than taking an enemy town.
 const MOST_FOR_TROOPS: u64 = 20_000;
 /// What troops that would at least double the army can be worth: more than any town.
@@ -169,13 +172,32 @@ fn town_value(session: &GameSession, chooser: &Chooser, id: TownId) -> u64 {
         return 0;
     }
     let defenders = army_strength(&session.content, &town.garrison);
-    let winnable =
-        town.garrison.is_empty() || outmatches(chooser.strength, defenders, chooser.percent);
+    let winnable = (town.garrison.is_empty()
+        || outmatches(chooser.strength, defenders, chooser.percent))
+        && town
+            .owner
+            .is_none_or(|rival| dares_leave_home(session, chooser, rival));
     match (winnable, town.owner) {
         (false, _) => 0,
         (true, Some(_)) => 30_000,
         (true, None) => 14_000,
     }
+}
+
+/// A siege takes the army away from home. If the rival keeps a much stronger army in the
+/// field it simply walks into the towns left behind, so the computer does not set out then.
+/// Without this, whoever got the first chance to march usually lost, which made the player
+/// moving first the weaker seat.
+fn dares_leave_home(session: &GameSession, chooser: &Chooser, rival: PlayerId) -> bool {
+    let strongest = session
+        .world
+        .heroes
+        .iter()
+        .filter(|h| h.owner == rival)
+        .map(|h| army_strength(&session.content, &h.army))
+        .max()
+        .unwrap_or(0);
+    outmatches(chooser.strength, strongest, FIELD_ARMY_PERCENT)
 }
 
 /// Whether the hero should win every fight a walk would start: guards on it or watching it.
@@ -247,6 +269,36 @@ mod tests {
         assert_eq!(town_value(&s, &chooser, rival), 0);
         s.world.date.day = OPENING_DAYS + 1;
         assert!(town_value(&s, &chooser, rival) > 0);
+    }
+
+    #[test]
+    fn does_not_march_off_while_a_stronger_army_is_in_the_field() {
+        let mut s = two_computers();
+        s.world.date.day = OPENING_DAYS + 1;
+        let hero = s.world.heroes[0].clone();
+        let rival = s
+            .towns
+            .iter()
+            .find(|t| t.owner == Some(PlayerId(1)))
+            .expect("rival town")
+            .id;
+        let own = army_strength(&s.content, &hero.army);
+        let chooser = Chooser {
+            hero: &hero,
+            strength: own,
+            main: true,
+            percent: 150,
+        };
+        assert!(town_value(&s, &chooser, rival) > 0, "evenly matched");
+        let unit = s.world.heroes[1]
+            .army
+            .stacks()
+            .next()
+            .expect("stack")
+            .unit
+            .clone();
+        s.world.heroes[1].army.add(&unit, 500);
+        assert_eq!(town_value(&s, &chooser, rival), 0);
     }
 
     #[test]
