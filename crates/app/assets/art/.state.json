@@ -1,4 +1,44 @@
 {
+ "building/emberkin.fort": {
+  "file": "building/emberkin.fort.png",
+  "width": 512,
+  "height": 442,
+  "anchor": [
+   266.5,
+   431.0
+  ],
+  "source": "4:True:isnet-general-use:5c97eab00f742f203d482f9784635a871d567dc5"
+ },
+ "building/emberkin.hall": {
+  "file": "building/emberkin.hall.png",
+  "width": 512,
+  "height": 495,
+  "anchor": [
+   286.0,
+   484.0
+  ],
+  "source": "4:True:isnet-general-use:8b7c34bea1b62f2fd83b8e177f8869dcc59cfa6b"
+ },
+ "building/emberkin.keep": {
+  "file": "building/emberkin.keep.png",
+  "width": 512,
+  "height": 495,
+  "anchor": [
+   255.0,
+   484.0
+  ],
+  "source": "4:True:isnet-general-use:01fd1ded6e90ec8f61b3210aa4b57eb27a5c48b4"
+ },
+ "building/emberkin.market": {
+  "file": "building/emberkin.market.png",
+  "width": 512,
+  "height": 351,
+  "anchor": [
+   262.5,
+   341.0
+  ],
+  "source": "4:True:isnet-general-use:8d437479c467fc68cc1684609e08f29cfdd293de"
+ },
  "object/chest": {
   "file": "object/chest.png",
   "width": 512,
@@ -18,6 +58,26 @@
    497.0
   ],
   "source": "4:True:isnet-general-use:defd374ac35a641176173c1195e4f650659b0b5b"
+ },
+ "object/hero.thornfolk": {
+  "file": "object/hero.thornfolk.png",
+  "width": 482,
+  "height": 477,
+  "anchor": [
+   216.8,
+   467.0
+  ],
+  "source": "4:True:isnet-general-use:a4a43fcebb7e787359d635d28a6a993f5c7f7969"
+ },
+ "object/hero.tidewardens": {
+  "file": "object/hero.tidewardens.png",
+  "width": 512,
+  "height": 278,
+  "anchor": [
+   332.0,
+   265.0
+  ],
+  "source": "4:True:isnet-general-use:513ad68352b25abbf25b05e09bca3f38d9f79135"
  },
  "object/hill.1": {
   "file": "object/hill.1.png",
