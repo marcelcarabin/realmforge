@@ -2,7 +2,7 @@
 
 use super::input::{active_spells, can_cast, command_step, Command, Mode, Step};
 use super::layout::ScreenLayout;
-use macroquad::math::{vec2, Rect, Vec2};
+use macroquad::math::{Rect, Vec2};
 use realm_combat::{Action, Battle};
 
 #[derive(Clone, Debug)]
@@ -50,7 +50,7 @@ pub fn action_buttons(
                 area.x + gap + i as f32 * (width + gap),
                 area.y + gap,
                 width,
-                48.0 * u,
+                44.0 * u,
             ),
             label: label.to_owned(),
             detail: format!("[{key}]"),
@@ -71,7 +71,7 @@ fn column(
 ) -> Dialog {
     let u = screen.unit;
     let (width, row, gap) = (560.0 * u, 46.0 * u, 8.0 * u);
-    let height = 48.0 * u + rows.len() as f32 * (row + gap) + gap;
+    let height = 60.0 * u + rows.len() as f32 * (row + gap) + gap;
     let field = screen.hex.origin + screen.hex.size() * 0.5;
     let rect = Rect::new(
         field.x - width * 0.5,
@@ -85,7 +85,7 @@ fn column(
         .map(|(i, (command, label, detail, enabled))| Button {
             rect: Rect::new(
                 rect.x + gap * 2.0,
-                rect.y + 48.0 * u + i as f32 * (row + gap),
+                rect.y + 60.0 * u + i as f32 * (row + gap),
                 width - gap * 4.0,
                 row,
             ),
@@ -158,8 +158,8 @@ pub fn dialog(
 pub fn continue_dialog(screen: &ScreenLayout, title: &str, body_height: f32) -> Dialog {
     let u = screen.unit;
     let width = 640.0 * u;
-    let height = body_height + 120.0 * u;
-    let size = vec2(screen.header.w, screen.log.bottom());
+    let height = body_height + 134.0 * u;
+    let size = screen.size;
     let rect = Rect::new(
         (size.x - width) * 0.5,
         ((size.y - height) * 0.5).max(0.0),
@@ -172,7 +172,7 @@ pub fn continue_dialog(screen: &ScreenLayout, title: &str, body_height: f32) -> 
         buttons: vec![Button {
             rect: Rect::new(
                 rect.x + width * 0.5 - 100.0 * u,
-                rect.bottom() - 58.0 * u,
+                rect.bottom() - 64.0 * u,
                 200.0 * u,
                 44.0 * u,
             ),
