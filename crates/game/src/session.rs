@@ -64,6 +64,8 @@ pub enum GameError {
     /// A stack cannot move between a hero and a garrison (empty slot, no room, or it would
     /// leave the hero with no army).
     Transfer(&'static str),
+    /// A market trade was refused.
+    Trade(realm_town::TradeError),
 }
 
 impl std::fmt::Display for GameError {
@@ -80,6 +82,13 @@ impl std::fmt::Display for GameError {
             GameError::Recruit(e) => write!(f, "cannot recruit: {e:?}"),
             GameError::Transfer(why) => write!(f, "cannot move troops: {why}"),
             GameError::Battle(e) => write!(f, "battle: {e}"),
+            GameError::Trade(e) => f.write_str(match e {
+                realm_town::TradeError::NoMarket => "you need a market to trade",
+                realm_town::TradeError::SameResource => "choose two different resources",
+                realm_town::TradeError::BadAmount => "choose an amount to trade",
+                realm_town::TradeError::TooLittle => "that is too little to buy anything",
+                realm_town::TradeError::CannotAfford => "you do not have that much",
+            }),
         }
     }
 }
@@ -385,10 +394,12 @@ impl GameSession {
         let Some(owner) = self.world.hero(hero).map(|h| h.owner) else { return };
         let Some(t) = self.towns.get(town.0 as usize) else { return };
         if t.owner == Some(owner) {
+            self.teach_at(town);
             return;
         }
         if t.garrison.is_empty() {
             self.capture_town(town, owner);
+            self.teach_at(town);
         } else if let Err(e) = self.start_battle(hero, Opponent::Town(town)) {
             self.log(format!("Siege could not start: {e}"));
         }
@@ -441,6 +452,7 @@ impl GameSession {
         }
         let name = self.content.building(building).map_or_else(|| building.to_string(), |b| b.name.clone());
         self.log(format!("Built {name}."));
+        self.teach_at(town);
         Ok(())
     }
 
@@ -490,6 +502,7 @@ impl GameSession {
         }
         let name = self.hero_name(id);
         self.log(format!("{name} joins your cause."));
+        self.teach_at(town);
         Ok(id)
     }
 
@@ -657,11 +670,25 @@ impl GameSession {
                 (SideSetup { army: t.garrison.clone(), hero: None }, t.owner)
             }
         };
+        let fort = match opponent {
+            Opponent::Town(id) => self.fort_bonus(id),
+            // A hero met in its own town fights from behind the walls too.
+            Opponent::Hero(id) => self
+                .world
+                .hero(id)
+                .and_then(|foe| {
+                    self.town_at(foe.position)
+                        .filter(|t| t.owner == Some(foe.owner))
+                })
+                .map_or(0, |t| self.fort_bonus(t.id)),
+            Opponent::Guard(_) => 0,
+        };
         let attacker_human = self.controller(hero.owner) == Controller::Human;
         let defender_human = defender_owner.is_some_and(|o| self.controller(o) == Controller::Human);
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         let battle = Battle::new(self.hero_side(&hero), defender, &Rules::new(&self.content), self.seed)
-            .map_err(|e| GameError::Setup(e.to_string()))?;
+            .map_err(|e| GameError::Setup(e.to_string()))?
+            .with_fort(fort);
         let name = self.hero_name(attacker);
         self.log(format!("{name} enters battle!"));
         self.battle = Some(PendingBattle { battle, attacker, opponent, human: [attacker_human, defender_human] });
