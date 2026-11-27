@@ -1,7 +1,7 @@
 //! The adventure screen's side panel: calendar, treasury, heroes, towns and commands.
 
 use super::adventure::{AdventureState, PANEL_W};
-use super::style::{BRASS_DARK, CREAM, INK, INK_FAINT, LEAF, RUBRIC, WOOD_DEEP};
+use crate::style::{BRASS_DARK, CREAM, INK, INK_FAINT, LEAF, RUBRIC, WOOD_DEEP};
 use super::theme::unit_badge;
 use super::widgets::Ui;
 use macroquad::prelude::*;

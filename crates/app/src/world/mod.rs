@@ -11,7 +11,6 @@ mod menu;
 mod minimap;
 mod route;
 mod saves;
-mod style;
 mod terrain;
 mod theme;
 mod town;
@@ -23,7 +22,7 @@ use macroquad::prelude::*;
 use realm_content::Content;
 use realm_game::GameSession;
 use std::cell::RefCell;
-use style::{BACKDROP, INK, RUBRIC};
+use crate::style::{BACKDROP, INK, RUBRIC};
 use widgets::Ui;
 
 /// What this module remembers between frames. `App` is shared with the battle screen, so

@@ -2,7 +2,7 @@
 //!
 //! Coordinates are in a 520 x 340 picture that is scaled into the given rectangle.
 
-use super::style::{self, CREAM, GOLD, INK};
+use crate::style::{self, CREAM, GOLD, INK};
 use super::theme::{faction_color, player_color};
 use super::widgets::Ui;
 use macroquad::prelude::*;

@@ -1,7 +1,7 @@
 //! Title, new game, load, hot-seat handover and victory screens.
 
 use super::form::{NewGameForm, MAX_SEATS, MIN_SEATS, SEAT_NAMES};
-use super::style::{self, CREAM, GOLD, INK, INK_FAINT};
+use crate::style::{self, CREAM, GOLD, INK, INK_FAINT};
 use super::theme::{faction_color, player_color};
 use super::widgets::Ui;
 use super::{begin, flow, go, load_content, saves, State};

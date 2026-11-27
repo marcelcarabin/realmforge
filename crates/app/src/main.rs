@@ -3,6 +3,7 @@
 mod app;
 mod battle;
 mod sprites;
+mod style;
 mod world;
 
 use app::{App, Screen};
@@ -24,11 +25,76 @@ fn window_conf() -> Conf {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut app = App::new();
+    // Self-check hooks, used by the build checks; normal launches ignore them.
+    //   REALMFORGE_DEMO=adventure|town|battle  start a seeded game on that screen
+    //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
+    if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
+        if let Err(e) = demo::start(&mut app, &which) {
+            eprintln!("demo setup failed: {e}");
+        }
+    }
+    let shot = std::env::var("REALMFORGE_SHOT").ok();
+    let mut frames = 0u32;
     while !app.quit {
         match app.screen {
             Screen::Battle => battle::frame(&mut app),
             _ => world::frame(&mut app),
         }
+        frames += 1;
+        if let Some(path) = &shot {
+            if frames == 120 {
+                get_screen_data().export_png(path);
+                app.quit = true;
+            }
+        }
         next_frame().await;
+    }
+}
+
+mod demo {
+    use crate::app::{App, Screen};
+    use realm_adventure::MapObject;
+    use realm_content::Content;
+    use realm_core::{Controller, PlayerId, Tile};
+    use realm_game::{GameError, GameSession, MapSize, NewGame, PlayerSetup};
+
+    pub fn start(app: &mut App, which: &str) -> Result<(), GameError> {
+        let content = Content::load_embedded().map_err(|e| GameError::Setup(e.to_string()))?;
+        let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
+        let setup = NewGame {
+            players: vec![
+                PlayerSetup { name: "You".into(), faction: f[0].clone(), controller: Controller::Human },
+                PlayerSetup { name: "Rival".into(), faction: f[1].clone(), controller: Controller::Computer },
+            ],
+            size: MapSize::Small,
+            seed: 2026,
+        };
+        let mut s = GameSession::new_game(content, &setup)?;
+        let me = PlayerId(0);
+        app.screen = Screen::Adventure;
+        match which {
+            "town" => {
+                if let Some(t) = s.towns.iter().find(|t| t.owner == Some(me)) {
+                    app.screen = Screen::Town(t.id);
+                }
+            }
+            "battle" => {
+                let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+                let pos = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
+                let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
+                guards.sort_by_key(|g| (g.x - pos.x).abs().max((g.y - pos.y).abs()));
+                for _ in 0..15 {
+                    let _ = s.move_hero(hero, guards[0]);
+                    if s.battle.is_some() {
+                        app.screen = Screen::Battle;
+                        break;
+                    }
+                    while { s.end_turn()?; s.world.current_player != me } {}
+                }
+            }
+            _ => {}
+        }
+        app.session = Some(s);
+        Ok(())
     }
 }

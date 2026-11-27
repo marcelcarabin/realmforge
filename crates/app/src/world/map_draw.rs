@@ -2,7 +2,7 @@
 //!
 //! Everything is drawn relative to a tile rectangle, so it scales with zoom.
 
-use super::style::{self, CREAM, GOLD};
+use crate::style::{self, CREAM, GOLD};
 use super::theme::{player_color, resource_color};
 use super::widgets::Ui;
 use macroquad::prelude::*;

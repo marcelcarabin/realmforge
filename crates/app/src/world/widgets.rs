@@ -1,6 +1,6 @@
-//! Immediate-mode buttons, panels and text, dressed by [`super::style`].
+//! Immediate-mode buttons, panels and text, dressed by [`crate::style`].
 
-use super::style::{self, Look};
+use crate::style::{self, Look};
 use macroquad::prelude::*;
 
 /// Layouts are authored for this size and scaled to the window.

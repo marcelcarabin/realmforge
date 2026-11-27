@@ -1,7 +1,7 @@
 //! Colours for players, factions and resources, and the small shared emblems.
 
 use super::format::resource_name;
-use super::style;
+use crate::style;
 use super::widgets::Ui;
 use macroquad::prelude::*;
 use realm_core::{FactionId, PlayerId, ResourceKind, Resources, UnitStats};

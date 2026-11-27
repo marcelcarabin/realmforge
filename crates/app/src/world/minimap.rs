@@ -1,7 +1,8 @@
 //! The small overview map: click or drag on it to move the camera.
 
 use super::theme::player_color;
-use super::{style, terrain};
+use super::terrain;
+use crate::style;
 use macroquad::prelude::*;
 use realm_adventure::World;
 use realm_core::{PlayerId, Tile};

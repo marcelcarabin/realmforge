@@ -1,7 +1,7 @@
 //! The town screen: the view of the town, construction, recruiting and hiring.
 
 use super::format::{building_name, cost_text, error_text, max_recruit};
-use super::style::{INK, INK_FAINT, LEAF, RUBRIC, WAX};
+use crate::style::{INK, INK_FAINT, LEAF, RUBRIC, WAX};
 use super::theme::{resource_strip, unit_badge};
 use super::widgets::Ui;
 use super::{go, town_scene, State};

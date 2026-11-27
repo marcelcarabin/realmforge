@@ -1,4 +1,4 @@
-//! Realmforge's look: carved dark wood, brass trim, parchment and brown ink.
+//! Shared look: palette, wood-and-brass frames, parchment, plaque buttons, shadows. Used by every screen.
 //!
 //! The one place colours and ornaments are defined. Everything is drawn from shapes.
 
