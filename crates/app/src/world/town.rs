@@ -1,11 +1,11 @@
 //! The town screen: the view of the town, construction, recruiting and hiring.
 
 use super::format::{building_name, cost_text, error_text, max_recruit};
-use crate::style::{INK, INK_FAINT, LEAF, RUBRIC, WAX};
-use super::theme::{resource_strip, unit_badge};
-use super::widgets::Ui;
-use super::{go, town_scene, State};
-use crate::app::{App, Screen};
+use super::theme::{cost_row, resource_strip};
+use super::widgets::{Ui, BODY, HEADING, SMALL};
+use super::{go, town_scene, Game, State};
+use crate::app::Screen;
+use crate::style::{self, BAD, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_content::Content;
 use realm_core::{Army, BuildingId, TownId, UnitId, UnitStats};
@@ -26,8 +26,8 @@ enum Command {
     Hire,
 }
 
-pub fn frame(app: &mut App, state: &mut State, ui: &mut Ui, id: TownId) {
-    let Some(session) = &mut app.session else {
+pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
+    let Some(session) = &mut *app.session else {
         go(app, Screen::MainMenu);
         return;
     };
@@ -41,15 +41,15 @@ pub fn frame(app: &mut App, state: &mut State, ui: &mut Ui, id: TownId) {
     }
 
     header(ui, session, town);
-    town_scene::draw(ui, &session.content, town, ui.frame_rect(16.0, 70.0, 520.0, 340.0));
+    town_scene::draw(ui, &session.content, town, ui.frame_rect(16.0, 68.0, town_scene::WIDTH, town_scene::HEIGHT));
     armies(ui, session, town);
     let mut command = build_list(ui, session, town);
     command = recruit_list(ui, session, town, &mut state.town.counts).or(command);
 
-    if ui.button(ui.frame_rect(16.0, 770.0, 520.0, 44.0), "Hire Hero (2500 gold)", true) {
+    if ui.button(ui.frame_rect(30.0, 836.0, 318.0, 44.0), "Hire Hero  (2500 gold)", true) {
         command = Some(Command::Hire);
     }
-    let back = ui.button(ui.frame_rect(16.0, 830.0, 520.0, 48.0), "Back to map", true);
+    let back = ui.button(ui.frame_rect(356.0, 836.0, 318.0, 44.0), "Back to map", true);
 
     match command {
         Some(command) => run(app, state, id, command),
@@ -58,8 +58,8 @@ pub fn frame(app: &mut App, state: &mut State, ui: &mut Ui, id: TownId) {
     }
 }
 
-fn run(app: &mut App, state: &mut State, town: TownId, command: Command) {
-    let Some(session) = &mut app.session else { return };
+fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
+    let Some(session) = &mut *app.session else { return };
     let result = match command {
         Command::Build(building) => session.build(town, &building).map(|()| None),
         Command::Recruit(unit, count) => session.recruit(town, &unit, count).map(|()| {
@@ -71,7 +71,7 @@ fn run(app: &mut App, state: &mut State, town: TownId, command: Command) {
             Some(format!("{} joins your cause.", session.hero_name(hero)))
         }),
     };
-    app.notice = match result {
+    *app.notice = match result {
         Ok(message) => message,
         Err(e) => Some(error_text(&session.content, &e)),
     };
@@ -79,44 +79,57 @@ fn run(app: &mut App, state: &mut State, town: TownId, command: Command) {
 
 fn header(ui: &Ui, session: &GameSession, town: &Town) {
     let player = session.current_player();
-    resource_strip(ui, ui.frame_rect(16.0, 6.0, 1408.0, 50.0), player.id, &town.name, &player.resources);
+    resource_strip(ui, ui.frame_rect(16.0, 6.0, 1408.0, 54.0), player.id, &town.name, &player.resources);
 }
 
 fn army_boxes(ui: &Ui, content: &Content, army: Option<&Army>, title: &str, top: f32) {
-    let r = ui.frame_rect(30.0, top, 492.0, 24.0);
-    ui.heading(title, r.x, r.y + ui.s(18.0), 22.0, r.w);
-    let Some(army) = army else { return };
-    for (i, slot) in army.slots.iter().enumerate() {
-        let cell = ui.frame_rect(30.0 + (i % 3) as f32 * 166.0, top + 30.0 + (i / 3) as f32 * 58.0, 160.0, 52.0);
+    let r = ui.frame_rect(30.0, top, 644.0, 30.0);
+    ui.heading(title, r.x, r.y + ui.s(24.0), HEADING, r.w);
+    let mut hovered = None;
+    for i in 0..6 {
+        let cell = ui.frame_rect(30.0 + i as f32 * 108.0, top + 34.0, 104.0, 80.0);
         ui.row(cell);
+        let slot = army.and_then(|a| a.slots.get(i)).and_then(Option::as_ref);
         let Some(stack) = slot else { continue };
-        let unit = content.unit(&stack.unit);
-        unit_badge(ui, unit, vec2(cell.x + ui.s(25.0), cell.y + cell.h / 2.0), ui.s(19.0));
-        let name = unit.map_or_else(|| stack.unit.to_string(), |u| u.name.clone());
-        ui.text_fit(&name, cell.x + ui.s(50.0), cell.y + ui.s(22.0), 17.0, INK, cell.w - ui.s(54.0));
-        ui.text(&stack.count.to_string(), cell.x + ui.s(50.0), cell.y + ui.s(43.0), 22.0, RUBRIC);
+        let foot = vec2(cell.center().x, cell.y + ui.s(55.0));
+        ui.standing(&ui.art.unit(&stack.unit), foot, 3.0, get_time() as f32 + i as f32 * 0.19);
+        let count = Rect::new(cell.x, cell.y + ui.s(55.0), cell.w, ui.s(24.0));
+        ui.text_centered(&stack.count.to_string(), count, BODY, GOLD);
+        if ui.hovered(cell) {
+            let name = content.unit(&stack.unit).map_or_else(|| stack.unit.to_string(), |u| u.name.clone());
+            hovered = Some(format!("{} x {name}", stack.count));
+        }
+    }
+    if let Some(text) = hovered {
+        ui.tooltip(&[text], ui.frame_rect(0.0, 0.0, 1440.0, 900.0));
     }
 }
 
 fn armies(ui: &Ui, session: &GameSession, town: &Town) {
-    ui.panel(ui.frame_rect(16.0, 416.0, 520.0, 340.0));
-    army_boxes(ui, &session.content, Some(&town.garrison), "Garrison", 424.0);
+    ui.panel(ui.frame_rect(16.0, 556.0, town_scene::WIDTH, 336.0));
+    army_boxes(ui, &session.content, Some(&town.garrison), "Garrison", 566.0);
     let visitor = session.world.heroes.iter().find(|h| h.position == town.position && Some(h.owner) == town.owner);
     match visitor {
         Some(hero) => {
-            let title = format!("Visiting: {} (recruits join this army)", session.hero_name(hero.id));
-            army_boxes(ui, &session.content, Some(&hero.army), &title, 590.0);
+            let title = format!("{} is visiting", session.hero_name(hero.id));
+            army_boxes(ui, &session.content, Some(&hero.army), &title, 698.0);
+            let hint = ui.frame_rect(30.0, 724.0, 644.0, 0.0);
+            ui.text_right("Recruits join this army", hint.right(), hint.y, SMALL, TAN);
         }
-        None => army_boxes(ui, &session.content, None, "No visiting hero: recruits join the garrison.", 590.0),
+        None => {
+            army_boxes(ui, &session.content, None, "No visiting hero", 698.0);
+            let hint = ui.frame_rect(30.0, 724.0, 644.0, 0.0);
+            ui.text_right("Recruits join the garrison", hint.right(), hint.y, SMALL, TAN);
+        }
     }
 }
 
 fn build_list(ui: &mut Ui, session: &GameSession, town: &Town) -> Option<Command> {
-    let panel = ui.frame_rect(552.0, 64.0, 440.0, 826.0);
+    let panel = ui.frame_rect(696.0, 68.0, 372.0, 824.0);
     ui.panel(panel);
-    ui.heading("Construction", panel.x + ui.s(18.0), panel.y + ui.s(30.0), 30.0, ui.s(290.0));
+    ui.heading("Construction", panel.x + ui.s(14.0), panel.y + ui.s(36.0), HEADING, ui.s(240.0));
     if town.built_today {
-        ui.text("Built today", panel.x + ui.s(312.0), panel.y + ui.s(28.0), 19.0, INK_FAINT);
+        ui.text_right("Built today", panel.right() - ui.s(14.0), panel.y + ui.s(32.0), SMALL, TAN);
     }
     let content = &session.content;
     let offered: Vec<_> = content
@@ -124,50 +137,66 @@ fn build_list(ui: &mut Ui, session: &GameSession, town: &Town) -> Option<Command
         .iter()
         .filter(|b| b.faction.as_ref().is_none_or(|f| f == &town.faction))
         .collect();
-    let row_h = (788.0 / offered.len().max(1) as f32).min(50.0);
+    let row_h = (770.0 / offered.len().max(1) as f32).min(50.0);
     let stock = session.current_player().resources;
     let rules = session.rules();
     let mut command = None;
+    let mut hovered = None;
     for (i, building) in offered.iter().enumerate() {
-        let y = 100.0 + i as f32 * row_h;
-        let r = ui.frame_rect(560.0, y, 424.0, row_h - 3.0);
+        let y = 114.0 + i as f32 * row_h;
+        let r = ui.frame_rect(704.0, y, 356.0, row_h - 3.0);
         ui.row(r);
         let built = town.has_building(&building.id);
         let check = can_build(town, &building.id, &stock, &rules);
-        let (status, color) = match &check {
-            _ if built => ("Built".to_string(), LEAF),
-            Ok(()) => ("Ready".to_string(), INK),
+        let name_w = r.w - ui.s(86.0);
+        let upper = r.y + r.h * 0.43;
+        let lower = r.y + r.h * 0.74;
+        ui.text_fit(&building.name, r.x + ui.s(9.0), upper, SMALL, if built { GOOD } else { CREAM }, name_w);
+        let missing = match &check {
             Err(BuildError::MissingRequirement(_)) => {
-                let missing: Vec<_> = building
+                let names: Vec<_> = building
                     .requires
                     .iter()
                     .filter(|b| !town.has_building(b))
                     .map(|b| building_name(content, b))
                     .collect();
-                (format!("Needs {}", missing.join(", ")), WAX)
+                Some(format!("Needs {}", names.join(", ")))
             }
-            Err(BuildError::CannotAfford) => ("Too costly".to_string(), WAX),
-            Err(_) => ("Tomorrow".to_string(), INK_FAINT),
+            _ => None,
         };
-        let text_w = ui.s(336.0);
-        ui.text_fit(&building.name, r.x + ui.s(8.0), r.y + ui.s(18.0), 21.0, if built { LEAF } else { INK }, ui.s(180.0));
-        ui.text_fit(&status, r.x + ui.s(196.0), r.y + ui.s(18.0), 17.0, color, ui.s(148.0));
-        ui.text_fit(&cost_text(&building.cost), r.x + ui.s(8.0), r.y + r.h - ui.s(7.0), 16.0, INK_FAINT, text_w);
-        if !built {
-            let button = Rect::new(r.x + r.w - ui.s(72.0), r.y + ui.s(6.0), ui.s(66.0), r.h - ui.s(12.0));
+        if built {
+            ui.text("Standing", r.x + ui.s(9.0), lower + ui.s(5.0), SMALL, TAN);
+            ui.text_right("Built", r.right() - ui.s(14.0), r.center().y + ui.s(5.0), SMALL, GOOD);
+        } else {
+            match &missing {
+                Some(text) => ui.text_fit(text, r.x + ui.s(9.0), lower + ui.s(5.0), SMALL, BAD, name_w),
+                None => {
+                    cost_row(ui, &building.cost, &stock, r.x + ui.s(8.0), lower);
+                }
+            }
+            let button = Rect::new(r.right() - ui.s(70.0), r.y + ui.s(6.0), ui.s(62.0), r.h - ui.s(12.0));
             if ui.soft_button(button, "Build", check.is_ok()) {
                 command = Some(Command::Build(building.id.clone()));
             }
         }
+        if ui.hovered(r) {
+            let mut lines = vec![building.name.clone(), format!("Cost: {}", cost_text(&building.cost))];
+            lines.extend(missing);
+            hovered = Some(lines);
+        }
+    }
+    if let Some(lines) = hovered {
+        ui.tooltip(&lines, ui.frame_rect(0.0, 0.0, 1440.0, 900.0));
     }
     command
 }
 
-fn stats_text(unit: &UnitStats) -> String {
-    format!(
-        "Atk {}   Def {}   Dmg {}-{}   HP {}   Speed {}",
-        unit.attack, unit.defense, unit.damage_min, unit.damage_max, unit.hit_points, unit.speed
-    )
+/// A creature's numbers in two lines: how it fights, then how it lasts.
+fn stats_text(unit: &UnitStats) -> [String; 2] {
+    [
+        format!("Atk {}  Def {}  Dmg {}-{}", unit.attack, unit.defense, unit.damage_min, unit.damage_max),
+        format!("HP {}  Speed {}", unit.hit_points, unit.speed),
+    ]
 }
 
 fn recruit_list(
@@ -176,11 +205,13 @@ fn recruit_list(
     town: &Town,
     counts: &mut HashMap<UnitId, u32>,
 ) -> Option<Command> {
-    let panel = ui.frame_rect(1008.0, 64.0, 416.0, 826.0);
+    let panel = ui.frame_rect(1076.0, 68.0, 348.0, 824.0);
     ui.panel(panel);
-    ui.heading("Recruitment", panel.x + ui.s(18.0), panel.y + ui.s(30.0), 30.0, ui.s(380.0));
+    ui.heading("Recruitment", panel.x + ui.s(14.0), panel.y + ui.s(36.0), HEADING, ui.s(320.0));
     if town.available.is_empty() {
-        ui.text("No creatures are waiting.", panel.x + ui.s(18.0), panel.y + ui.s(70.0), 21.0, INK_FAINT);
+        let note = ui.frame_rect(1084.0, 114.0, 332.0, 60.0);
+        ui.row(note);
+        ui.text_centered("No creatures are waiting.", note, SMALL, TAN);
     }
     // The pool drops emptied entries and appends new ones, so order it by strength.
     let mut pool: Vec<(&UnitStats, u32)> = town
@@ -191,49 +222,65 @@ fn recruit_list(
     pool.sort_by_key(|(u, _)| u.tier);
     let stock = session.current_player().resources;
     let mut command = None;
+    let mut hovered = None;
     for (i, (unit, waiting)) in pool.into_iter().take(7).enumerate() {
-        let r = ui.frame_rect(1016.0, 100.0 + i as f32 * 112.0, 400.0, 107.0);
+        let r = ui.frame_rect(1084.0, 112.0 + i as f32 * 111.0, 332.0, 109.0);
         ui.row(r);
-        let x = r.x + ui.s(8.0);
-        let wide = r.w - ui.s(16.0);
-        unit_badge(ui, Some(unit), vec2(x + ui.s(12.0), r.y + ui.s(15.0)), ui.s(12.0));
-        ui.text_fit(&unit.name, x + ui.s(30.0), r.y + ui.s(21.0), 22.0, INK, ui.s(240.0));
-        ui.text(&format!("{waiting} waiting"), r.x + r.w - ui.s(100.0), r.y + ui.s(21.0), 19.0, RUBRIC);
-        ui.text_fit(&stats_text(unit), x, r.y + ui.s(40.0), 16.0, INK, wide);
-        let mut traits: Vec<String> = unit.abilities.iter().map(|a| format!("{a:?}")).collect();
-        if unit.shots > 0 {
-            traits.push(format!("{} shots", unit.shots));
+        let place = |ui: &Ui, dx: f32, dy: f32| vec2(r.x + ui.s(dx), r.y + ui.s(dy));
+
+        let portrait = Rect::new(r.x + ui.s(6.0), r.y + ui.s(5.0), ui.s(66.0), ui.s(70.0));
+        draw_rectangle(portrait.x, portrait.y, portrait.w, portrait.h, Color::new(0.29, 0.20, 0.24, 1.0));
+        ui.standing(&ui.art.unit(&unit.id), vec2(portrait.center().x, portrait.bottom() - ui.s(3.0)), 3.5, get_time() as f32 + i as f32 * 0.21);
+        style::gold_edge(portrait, ui.art_scale(1.0));
+        if ui.hovered(portrait) {
+            let mut lines = vec![unit.name.clone()];
+            lines.extend(unit.abilities.iter().map(|a| format!("{a:?}")));
+            if unit.shots > 0 {
+                lines.push(format!("{} shots", unit.shots));
+            }
+            hovered = Some(lines);
         }
-        let detail = if traits.is_empty() {
-            format!("{} each", cost_text(&unit.cost))
-        } else {
-            format!("{} each | {}", cost_text(&unit.cost), traits.join(", "))
-        };
-        ui.text_fit(&detail, x, r.y + ui.s(58.0), 15.0, INK_FAINT, wide);
+
+        let left = place(ui, 78.0, 21.0);
+        let waiting_text = format!("x{waiting}");
+        let name_w = r.right() - left.x - ui.width_of(&waiting_text, SMALL) - ui.s(14.0);
+        ui.text_fit(&unit.name, left.x, left.y, SMALL, GOLD, name_w);
+        ui.text_right(&waiting_text, r.right() - ui.s(8.0), left.y, SMALL, TAN);
+        for (line, dy) in stats_text(unit).iter().zip([38.0, 55.0]) {
+            ui.text_fit(line, left.x, r.y + ui.s(dy), SMALL, CREAM, r.right() - left.x - ui.s(6.0));
+        }
 
         let most = max_recruit(waiting, &unit.cost, &stock);
         let count = counts.entry(unit.id.clone()).or_insert(0);
         *count = (*count).min(waiting);
         let by = if is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift) { 10 } else { 1 };
-        let cell = |ui: &Ui, dx: f32, w: f32| Rect::new(x + ui.s(dx), r.y + ui.s(68.0), ui.s(w), ui.s(32.0));
-        if ui.button(cell(ui, 0.0, 36.0), "-", *count > 0) {
+        // The price of one, or of the number chosen.
+        let (label, price) = match *count {
+            0 => ("Each", unit.cost),
+            n => ("Total", unit.cost.scaled(i64::from(n))),
+        };
+        ui.text(label, left.x, r.y + ui.s(73.0), SMALL, TAN);
+        cost_row(ui, &price, &stock, left.x + ui.s(44.0), r.y + ui.s(67.0));
+
+        let cell = |ui: &Ui, dx: f32, w: f32| Rect::new(r.x + ui.s(dx), r.y + ui.s(79.0), ui.s(w), ui.s(27.0));
+        if ui.button(cell(ui, 6.0, 34.0), "-", *count > 0) {
             *count = count.saturating_sub(by);
         }
-        ui.text_centered(&count.to_string(), cell(ui, 40.0, 56.0), 24.0, INK);
-        if ui.button(cell(ui, 100.0, 36.0), "+", *count < waiting) {
+        let number = cell(ui, 43.0, 44.0);
+        ui.row(number);
+        ui.text_centered(&count.to_string(), number, SMALL, CREAM);
+        if ui.button(cell(ui, 90.0, 34.0), "+", *count < waiting) {
             *count = (*count + by).min(waiting);
         }
-        if ui.button(cell(ui, 144.0, 60.0), "Max", true) {
+        if ui.button(cell(ui, 130.0, 60.0), "Max", true) {
             *count = most;
         }
-        let total = unit.cost.scaled(i64::from(*count));
-        if ui.soft_button(cell(ui, 214.0, 100.0), "Recruit", *count > 0 && *count <= most) && *count > 0 {
+        if ui.soft_button(cell(ui, 196.0, 130.0), "Recruit", *count > 0 && *count <= most) && *count > 0 {
             command = Some(Command::Recruit(unit.id.clone(), *count));
         }
-        if *count > 0 {
-            let color = if stock.covers(&total) { INK_FAINT } else { WAX };
-            ui.text_wrapped(&cost_text(&total), vec2(x + ui.s(320.0), r.y + ui.s(78.0)), 14.0, color, ui.s(66.0), 3);
-        }
+    }
+    if let Some(lines) = hovered {
+        ui.tooltip(&lines, ui.frame_rect(0.0, 0.0, 1440.0, 900.0));
     }
     command
 }

@@ -4,10 +4,11 @@ use macroquad::math::{vec2, Rect, Vec2};
 use realm_core::Tile;
 use std::ops::Range;
 
-/// Tile side in design pixels.
-pub const MIN_ZOOM: f32 = 24.0;
-pub const MAX_ZOOM: f32 = 80.0;
-const ZOOM_STEP: f32 = 4.0;
+/// Side of a tile in art pixels.
+const ART: f32 = 16.0;
+/// Zoom is the whole number of screen pixels per art pixel.
+pub const MIN_ZOOM: f32 = 2.0;
+pub const MAX_ZOOM: f32 = 6.0;
 /// Pointer travel, in pixels, beyond which a press is a drag rather than a click.
 const DRAG_SLOP: f32 = 6.0;
 /// Width of the window border that scrolls the map.
@@ -23,7 +24,7 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Self { x: 0.0, y: 0.0, zoom: 48.0 }
+        Self { x: 0.0, y: 0.0, zoom: 3.0 }
     }
 }
 
@@ -33,16 +34,26 @@ impl Camera {
         self.y = tile.y as f32 + 0.5;
     }
 
+    /// Screen pixels per tile.
+    pub fn tile_px(&self) -> f32 {
+        self.zoom * ART
+    }
+
+    /// Where the map's first tile starts on screen, on a whole pixel.
+    pub fn origin(&self, view: Rect, px: f32) -> Vec2 {
+        (view.point() + view.size() * 0.5 - vec2(self.x, self.y) * px).round()
+    }
+
     /// Screen rectangle of `tile`, with tiles `px` pixels wide.
     pub fn tile_rect(&self, tile: Tile, view: Rect, px: f32) -> Rect {
-        let centre = view.point() + view.size() * 0.5;
-        Rect::new(centre.x + (tile.x as f32 - self.x) * px, centre.y + (tile.y as f32 - self.y) * px, px, px)
+        let at = self.origin(view, px) + vec2(tile.x as f32, tile.y as f32) * px;
+        Rect::new(at.x, at.y, px, px)
     }
 
     /// The tile under screen point `at` (possibly off the map).
     pub fn tile_at(&self, at: Vec2, view: Rect, px: f32) -> Tile {
-        let from_centre = (at - view.point() - view.size() * 0.5) / px;
-        Tile::new((self.x + from_centre.x).floor() as i32, (self.y + from_centre.y).floor() as i32)
+        let on_map = (at - self.origin(view, px)) / px;
+        Tile::new(on_map.x.floor() as i32, on_map.y.floor() as i32)
     }
 
     /// Moves the camera by a distance in screen pixels.
@@ -75,7 +86,7 @@ impl Camera {
     }
 
     pub fn zoom_by(&mut self, notches: i32) {
-        self.zoom = (self.zoom + notches as f32 * ZOOM_STEP).clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom = (self.zoom + notches as f32).round().clamp(MIN_ZOOM, MAX_ZOOM);
     }
 }
 
@@ -163,7 +174,7 @@ mod tests {
     const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 200.0 };
 
     fn at(x: f32, y: f32) -> Camera {
-        Camera { x, y, zoom: 48.0 }
+        Camera { x, y, zoom: 3.0 }
     }
 
     #[test]
@@ -214,6 +225,17 @@ mod tests {
         assert_eq!((xs, ys), (5..16, 7..13));
         let (xs, _) = at(35.0, 10.0).visible_tiles(VIEW, 40.0, 36, 36);
         assert_eq!(xs, 30..36);
+    }
+
+    #[test]
+    fn tiles_are_whole_multiples_of_the_art_and_land_on_whole_pixels() {
+        let mut c = at(7.3, 3.9);
+        for _ in 0..8 {
+            assert_eq!(c.tile_px() % ART, 0.0);
+            let r = c.tile_rect(Tile::new(3, 2), VIEW, c.tile_px());
+            assert_eq!((r.x.fract(), r.y.fract()), (0.0, 0.0));
+            c.zoom_by(1);
+        }
     }
 
     #[test]

@@ -1,16 +1,16 @@
-//! The adventure screen's side panel: calendar, treasury, heroes, towns and commands.
+//! The adventure screen's side panel: the chosen hero, their army, your holdings and the
+//! commands.
 
-use super::adventure::{AdventureState, PANEL_W};
-use crate::style::{BRASS_DARK, CREAM, INK, INK_FAINT, LEAF, RUBRIC, WOOD_DEEP};
-use super::theme::unit_badge;
-use super::widgets::Ui;
+use super::adventure::AdventureState;
+use super::widgets::{snap, Ui, BODY, HEADING, SMALL};
+use crate::style::{self, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 use realm_adventure::daily_movement;
 use realm_core::{Hero, HeroClass, TownId};
 use realm_game::GameSession;
 
-/// Rows of the hero and town lists that fit between the details and the buttons.
-const LIST_ROWS: usize = 11;
+/// Rows of the hero and town lists that fit between the army and the buttons.
+const LIST_ROWS: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelAction {
@@ -20,17 +20,24 @@ pub enum PanelAction {
     EndTurn,
 }
 
+/// A box of the panel in design units, measured from the panel's top-left corner.
+fn at(ui: &Ui, area: Rect, x: f32, y: f32, w: f32, h: f32) -> Rect {
+    snap(Rect::new(area.x + ui.s(x), area.y + ui.s(y), ui.s(w), ui.s(h)))
+}
+
 /// Draws the panel into `area`; selecting a hero happens here, other commands are returned.
 pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area: Rect) -> Option<PanelAction> {
     let mut action = None;
     ui.panel(area);
-    let x = area.x + ui.s(18.0);
-    let inner = ui.s(PANEL_W - 36.0);
     let me = session.current_player().id;
 
     match state.selected.and_then(|id| session.world.hero(id)) {
-        Some(hero) => hero_details(ui, session, hero, x, inner),
-        None => ui.text("No hero selected.", x, ui.s(86.0), 22.0, INK_FAINT),
+        Some(hero) => hero_details(ui, session, hero, area),
+        None => {
+            let r = at(ui, area, 14.0, 14.0, 316.0, 96.0);
+            ui.row(r);
+            ui.text_centered("No hero selected.", r, SMALL, TAN);
+        }
     }
 
     let town_here = state
@@ -39,16 +46,16 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
         .and_then(|h| session.town_at(h.position))
         .filter(|t| t.owner == Some(me));
     if let Some(town) = town_here {
-        if ui.button(Rect::new(x, ui.s(354.0), inner, ui.s(34.0)), "Enter Town", true) {
+        if ui.button(at(ui, area, 14.0, 484.0, 316.0, 36.0), "Enter Town", true) {
             action = Some(PanelAction::OpenTown(town.id));
         }
     }
 
-    let column = (inner - ui.s(8.0)) / 2.0;
-    let right = x + column + ui.s(8.0);
-    ui.heading("Heroes", x, ui.s(414.0), 26.0, column);
-    ui.heading("Towns", right, ui.s(414.0), 26.0, column);
-    let row = |ui: &Ui, cx: f32, i: usize| Rect::new(cx, ui.s(424.0 + i as f32 * 28.0), column, ui.s(25.0));
+    let (left, right) = (14.0, 176.0);
+    let heading = at(ui, area, left, 550.0, 0.0, 0.0);
+    ui.heading("Heroes", heading.x, heading.y, HEADING, ui.s(150.0));
+    ui.heading("Towns", heading.x + ui.s(right - left), heading.y, HEADING, ui.s(150.0));
+    let row = |ui: &Ui, x: f32, i: usize| at(ui, area, x, 560.0 + i as f32 * 40.0, 154.0, 37.0);
 
     let heroes: Vec<_> = session.world.heroes.iter().filter(|h| h.owner == me).collect();
     // With more heroes than rows, the list follows the selection.
@@ -56,7 +63,11 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     let first = selected_at.saturating_sub(LIST_ROWS - 1);
     let mut picked = None;
     for (i, hero) in heroes.iter().skip(first).take(LIST_ROWS).enumerate() {
-        if ui.choice(row(ui, x, i), &session.hero_name(hero.id), state.selected == Some(hero.id)) {
+        let r = row(ui, left, i);
+        let sprite = ui.art.hero(&hero.def);
+        let name = session.hero_name(hero.id);
+        let short = name.split_whitespace().next().unwrap_or(&name);
+        if ui.entry(r, &sprite, short, state.selected == Some(hero.id)) {
             picked = Some(hero.id);
         }
     }
@@ -65,59 +76,91 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     }
     let towns = session.towns.iter().filter(|t| t.owner == Some(me));
     for (i, town) in towns.take(LIST_ROWS).enumerate() {
-        if ui.button(row(ui, right, i), &town.name, true) {
+        let sprite = ui.art.town(&town.faction);
+        // "Name (Faction)": the picture already shows the faction.
+        let short = town.name.split(" (").next().unwrap_or(&town.name);
+        if ui.entry(row(ui, right, i), &sprite, short, false) {
             state.camera.center_on(town.position);
             action = Some(PanelAction::OpenTown(town.id));
         }
     }
 
-    let bottom = screen_height();
-    let half = Rect::new(x, bottom - ui.s(108.0), column, ui.s(38.0));
-    if ui.button(half, "Save (S)", true) {
+    let bottom = (area.h / ui.scale).round();
+    if ui.button(at(ui, area, left, bottom - 106.0, 154.0, 38.0), "Save (S)", true) {
         action = Some(PanelAction::Save);
     }
     let menu_label = if state.leaving { "Really leave?" } else { "Menu" };
-    if ui.button(Rect::new(right, half.y, column, half.h), menu_label, true) {
+    if ui.button(at(ui, area, right, bottom - 106.0, 154.0, 38.0), menu_label, true) {
         action = Some(PanelAction::Menu);
     }
-    if ui.button(Rect::new(x, bottom - ui.s(62.0), inner, ui.s(46.0)), "End Turn (Enter)", true) {
+    let end = at(ui, area, left, bottom - 62.0, 316.0, 48.0);
+    if ui.button(end, "End Turn  (Enter)", true) {
         action = Some(PanelAction::EndTurn);
     }
+    style::gold_edge(end, ui.art_scale(2.0));
     action
 }
 
-fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, x: f32, inner: f32) {
-    ui.heading(&session.hero_name(hero.id), x, ui.s(86.0), 32.0, inner);
+/// A bar filled to `share`, labelled across its middle.
+fn bar(ui: &Ui, r: Rect, share: f32, fill: Color, label: &str) {
+    ui.row(r);
+    let px = ui.art_scale(2.0);
+    let inner = Rect::new(r.x + px, r.y + px, ((r.w - 2.0 * px) * share.clamp(0.0, 1.0)).round(), r.h - 2.0 * px);
+    draw_rectangle(inner.x, inner.y, inner.w, inner.h, fill);
+    draw_rectangle(inner.x, inner.y, inner.w, px * 2.0, Color::new(1.0, 1.0, 0.85, 0.22));
+    draw_rectangle(inner.x, inner.bottom() - px * 2.0, inner.w, px * 2.0, Color::new(0.0, 0.0, 0.0, 0.22));
+    ui.text_centered(label, r, SMALL, CREAM);
+}
+
+fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
+    // The portrait.
+    let frame = at(ui, area, 14.0, 14.0, 96.0, 96.0);
+    draw_rectangle(frame.x, frame.y, frame.w, frame.h, Color::new(0.20, 0.13, 0.20, 1.0));
+    draw_rectangle(frame.x, frame.y + frame.h * 0.70, frame.w, frame.h * 0.30, Color::new(0.30, 0.19, 0.16, 1.0));
+    ui.standing(&ui.art.hero(&hero.def), vec2(frame.center().x, frame.bottom() - ui.s(8.0)), 5.0, get_time() as f32);
+    style::brass_frame(frame, ui.art_scale(2.0));
+
+    let text = at(ui, area, 120.0, 0.0, 212.0, 0.0);
+    let name = session.hero_name(hero.id);
+    let (first, rest) = name.split_once(' ').unwrap_or((&name, ""));
+    ui.heading(first, text.x, area.y + ui.s(42.0), HEADING, text.w);
+    ui.heading(rest, text.x, area.y + ui.s(70.0), HEADING, text.w);
     let class = match session.content.hero(&hero.def).map(|d| d.class) {
         Some(HeroClass::Warden) => "Warden",
         Some(HeroClass::Mystic) => "Mystic",
         None => "Hero",
     };
-    let rank = format!("Level {} {class}  -  {} experience", hero.level, hero.experience);
-    ui.text_fit(&rank, x, ui.s(108.0), 18.0, INK_FAINT, inner);
+    ui.text_fit(&format!("Level {} {class}", hero.level), text.x, area.y + ui.s(91.0), SMALL, TAN, text.w);
+    ui.text_fit(&format!("{} experience", hero.experience), text.x, area.y + ui.s(109.0), SMALL, TAN, text.w);
+
     let a = hero.attributes;
-    let attributes = format!("Might {}  Ward {}  Arcana {}  Lore {}", a.might, a.ward, a.arcana, a.lore);
-    ui.text_fit(&attributes, x, ui.s(130.0), 20.0, INK, inner);
-    ui.text(&format!("Focus {} / {}", hero.focus, a.lore * 10), x, ui.s(151.0), 20.0, RUBRIC);
+    for (i, (label, value)) in
+        [("Might", a.might), ("Ward", a.ward), ("Arcana", a.arcana), ("Lore", a.lore)].into_iter().enumerate()
+    {
+        let cell = at(ui, area, 14.0 + i as f32 * 80.0, 120.0, 76.0, 50.0);
+        ui.row(cell);
+        ui.text_centered(&value.to_string(), Rect::new(cell.x, cell.y + ui.s(1.0), cell.w, cell.h * 0.55), BODY, GOLD);
+        ui.text_centered(label, Rect::new(cell.x, cell.y + cell.h * 0.50, cell.w, cell.h * 0.46), SMALL, TAN);
+    }
 
     let full = daily_movement(hero).max(1);
-    let share = (hero.movement as f32 / full as f32).clamp(0.0, 1.0);
-    let bar = Rect::new(x, ui.s(160.0), inner, ui.s(18.0));
-    draw_rectangle(bar.x, bar.y, bar.w, bar.h, WOOD_DEEP);
-    draw_rectangle(bar.x, bar.y, bar.w * share, bar.h, LEAF);
-    draw_rectangle(bar.x, bar.y, bar.w * share, bar.h * 0.35, Color::new(1.0, 1.0, 0.8, 0.18));
-    draw_rectangle_lines(bar.x, bar.y, bar.w, bar.h, ui.s(2.0), BRASS_DARK);
-    ui.title(&format!("Movement {} / {full}", hero.movement), bar, 17.0, CREAM);
+    let walk = format!("Movement {} / {full}", hero.movement);
+    bar(ui, at(ui, area, 14.0, 176.0, 316.0, 24.0), hero.movement as f32 / full as f32, Color::from_rgba(64, 122, 38, 255), &walk);
+    let focus_full = (a.lore * 10).max(1);
+    let focus = format!("Focus {} / {}", hero.focus, a.lore * 10);
+    bar(ui, at(ui, area, 14.0, 204.0, 316.0, 24.0), hero.focus as f32 / focus_full as f32, Color::from_rgba(66, 82, 160, 255), &focus);
 
+    let title = at(ui, area, 14.0, 258.0, 316.0, 0.0);
+    ui.heading("Army", title.x, title.y, HEADING, title.w);
     for (i, slot) in hero.army.slots.iter().enumerate() {
-        let y = ui.s(184.0 + i as f32 * 27.0);
-        ui.row(Rect::new(x, y, inner, ui.s(25.0)));
+        let r = at(ui, area, 14.0, 268.0 + i as f32 * 35.0, 316.0, 33.0);
+        ui.row(r);
         let Some(stack) = slot else { continue };
+        let sprite = ui.art.unit(&stack.unit);
+        ui.icon(&sprite, vec2(r.x + ui.s(22.0), r.center().y), 2.0, get_time() as f32 + i as f32 * 0.17);
         let unit = session.content.unit(&stack.unit);
-        unit_badge(ui, unit, vec2(x + ui.s(14.0), y + ui.s(12.5)), ui.s(11.0));
         let name = unit.map_or_else(|| stack.unit.to_string(), |u| u.name.clone());
-        ui.text_fit(&name, x + ui.s(34.0), y + ui.s(18.0), 19.0, INK, inner - ui.s(90.0));
-        let count = stack.count.to_string();
-        ui.text(&count, x + inner - ui.width_of(&count, 20.0) - ui.s(8.0), y + ui.s(18.0), 20.0, RUBRIC);
+        ui.text_fit(&name, r.x + ui.s(46.0), r.y + ui.s(22.0), SMALL, CREAM, r.w - ui.s(110.0));
+        ui.text_right(&stack.count.to_string(), r.right() - ui.s(12.0), r.y + ui.s(23.0), BODY, GOLD);
     }
 }

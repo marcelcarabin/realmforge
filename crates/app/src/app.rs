@@ -33,8 +33,6 @@ pub struct App {
     /// Set to leave the main loop.
     pub quit: bool,
     /// All art and fonts, loaded once at start-up.
-    // Until the art workers draw with it; the boss removes this allow at merge.
-    #[allow(dead_code)]
     pub sprites: Sprites,
 }
 
