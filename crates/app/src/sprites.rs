@@ -574,6 +574,7 @@ pub struct Sprites {
     button: Texture2D,
     button_hover: Texture2D,
     button_pressed: Texture2D,
+    display_font: Option<Font>,
     title_font: Option<Font>,
     body_font: Option<Font>,
 }
@@ -584,9 +585,9 @@ fn ui_texture(bytes: &[u8]) -> Texture2D {
     texture
 }
 
-fn font(bytes: &[u8]) -> Option<Font> {
+fn font(bytes: &[u8], filter: FilterMode) -> Option<Font> {
     let mut font = load_ttf_font_from_bytes(bytes).ok()?;
-    font.set_filter(FilterMode::Nearest);
+    font.set_filter(filter);
     Some(font)
 }
 
@@ -609,12 +610,20 @@ impl Sprites {
             button_pressed: ui_texture(png!(
                 "kenney-pixel-ui-pack/9-Slice/Ancient/tan_pressed.png"
             )),
-            title_font: font(include_bytes!(
-                "../assets/font-jacquard12/Jacquard12-Regular.ttf"
-            )),
-            body_font: font(include_bytes!(
-                "../assets/font-pixelifysans/PixelifySans[wght].ttf"
-            )),
+            display_font: font(
+                include_bytes!("../assets/font-jacquard12/Jacquard12-Regular.ttf"),
+                FilterMode::Nearest,
+            ),
+            // Headings and text use a clear humanist face: the pixel fonts were hard to read at
+            // panel sizes. Smooth filtering suits these outline fonts.
+            title_font: font(
+                include_bytes!("../assets/font-alegreya/AlegreyaSansSC-Bold.ttf"),
+                FilterMode::Linear,
+            ),
+            body_font: font(
+                include_bytes!("../assets/font-alegreya/AlegreyaSans-Medium.ttf"),
+                FilterMode::Linear,
+            ),
         }
     }
 
@@ -701,7 +710,12 @@ impl Sprites {
         self.sprite(FLAG)
     }
 
-    /// The decorative heading font, if it loaded; `None` means macroquad's default.
+    /// The blackletter logo font, for the game's name and other large display lettering only.
+    pub fn display_font(&self) -> Option<&Font> {
+        self.display_font.as_ref()
+    }
+
+    /// The heading font, if it loaded; `None` means macroquad's default.
     pub fn title_font(&self) -> Option<&Font> {
         self.title_font.as_ref()
     }

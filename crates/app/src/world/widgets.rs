@@ -1,7 +1,6 @@
 //! Immediate-mode buttons, panels, text and sprites, dressed by the sprite atlas and
 //! [`crate::style`].
 
-use super::digits;
 use crate::sprites::{ButtonState, SpriteRef, Sprites};
 use crate::style::{self, CREAM, GOLD, INK};
 use macroquad::prelude::*;
@@ -10,11 +9,10 @@ use macroquad::prelude::*;
 pub const DESIGN_W: f32 = 1440.0;
 pub const DESIGN_H: f32 = 900.0;
 
-/// Text sizes in design units. Pixelify Sans is drawn on about 11 pixels per em and
-/// Jacquard 12 on 21, so on a 2x display these land on (or next to) whole font pixels.
-pub const SMALL: f32 = 17.0;
-pub const BODY: f32 = 22.0;
-pub const HEADING: f32 = 32.0;
+/// Text sizes in design units (Alegreya Sans for text, its small caps for headings).
+pub const SMALL: f32 = 19.0;
+pub const BODY: f32 = 23.0;
+pub const HEADING: f32 = 30.0;
 
 /// How much the design frame is scaled to fit the window.
 pub fn layout_scale() -> f32 {
@@ -30,6 +28,7 @@ pub fn snap(r: Rect) -> Rect {
 enum Face {
     Body,
     Title,
+    Display,
 }
 
 /// This frame's input, the layout scale and the art.
@@ -211,6 +210,7 @@ impl<'a> Ui<'a> {
         match face {
             Face::Body => self.art.body_font(),
             Face::Title => self.art.title_font(),
+            Face::Display => self.art.display_font(),
         }
     }
 
@@ -225,23 +225,7 @@ impl<'a> Ui<'a> {
     fn put(&self, face: Face, text: &str, x: f32, y: f32, size: f32, color: Color) {
         let font_size = self.font_px(size);
         let params = || TextParams { font: self.font(face), font_size, color, ..Default::default() };
-        let (mut x, y) = (x.round(), y.round());
-        if matches!(face, Face::Title) {
-            draw_text_ex(text, x, y, params());
-            return;
-        }
-        for run in digits::runs(text) {
-            if run.starts_with(|c: char| c.is_ascii_digit()) {
-                for c in run.chars() {
-                    let advance = self.measure(face, c.encode_utf8(&mut [0; 4]), size);
-                    digits::draw(c as u8 - b'0', x, y, f32::from(font_size), advance, color);
-                    x += advance;
-                }
-            } else {
-                draw_text_ex(run, x, y, params());
-                x += self.measure(face, run, size);
-            }
-        }
+        draw_text_ex(text, x.round(), y.round(), params());
     }
 
     /// Light text gets a hard drop shadow; dark text is left clean.
@@ -309,15 +293,15 @@ impl<'a> Ui<'a> {
 
     /// Large centred lettering in the title face over a thick shadow.
     pub fn display(&self, text: &str, r: Rect, size: f32, color: Color) {
-        let text = self.shortened(Face::Title, text, size, r.w);
-        let x = r.x + (r.w - self.measure(Face::Title, &text, size)) / 2.0;
+        let text = self.shortened(Face::Display, text, size, r.w);
+        let x = r.x + (r.w - self.measure(Face::Display, &text, size)) / 2.0;
         let y = r.y + r.h / 2.0 + self.s(size) * 0.28;
         let drop = self.s((size / 21.0).max(1.5)).round();
         let outline = Color::new(0.08, 0.04, 0.05, 1.0);
         for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (1.0, 1.0), (0.0, 2.0)] {
-            self.put(Face::Title, &text, x + dx * drop, y + dy * drop, size, outline);
+            self.put(Face::Display, &text, x + dx * drop, y + dy * drop, size, outline);
         }
-        self.put(Face::Title, &text, x, y, size, color);
+        self.put(Face::Display, &text, x, y, size, color);
     }
 
     /// A small label beside the pointer, kept inside `bounds`.

@@ -4,7 +4,6 @@ mod adventure;
 mod adventure_panel;
 mod backdrop;
 mod camera;
-mod digits;
 mod flow;
 mod fog;
 mod form;

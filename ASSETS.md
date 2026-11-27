@@ -25,8 +25,8 @@ reduced resource picture.
 | DawnLike 16x16 Universal Rogue-like tileset v1.81 | DragonDePlatino; palette by DawnBringer | https://opengameart.org/content/dawnlike-16x16-universal-rogue-like-tileset-v181 | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) | `Characters/{Avian,Demon,Elemental,Humanoid,Plant,Player,Quadraped,Reptile}{0,1}.png`, `Objects/{Decor,Hill,Pit,Tree}{0,1}.png`, `Objects/{Floor,Ground0,Map0}.png`, `Items/{Chest0,Money,Rock}.png`, `LICENSE.txt`, `README.txt` |
 | Tiny Town 1.1 | Kenney (www.kenney.nl) | https://kenney.nl/assets/tiny-town | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | `Tilemap/tilemap_packed.png` (the log: timber pile and sawmill marker), `License.txt` |
 | Pixel UI Pack | Kenney Vleugels (www.kenney.nl), with Lynn Evers | https://kenney.nl/assets/pixel-ui-pack | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | `9-Slice/Ancient/{brown,tan,tan_pressed,white}.png`, `License.txt` |
-| Jacquard 12 (title font) | The Soft Type Project Authors | https://github.com/scfried/soft-type-jacquard | [SIL OFL 1.1](https://openfontlicense.org) | `Jacquard12-Regular.ttf`, `OFL.txt` |
-| Pixelify Sans (body font) | The Pixelify Sans Project Authors | https://github.com/eifetx/Pixelify-Sans | [SIL OFL 1.1](https://openfontlicense.org) | `PixelifySans[wght].ttf` (variable font, used at its default weight), `OFL.txt` |
+| Jacquard 12 (logo font) | The Soft Type Project Authors | https://github.com/scfried/soft-type-jacquard | [SIL OFL 1.1](https://openfontlicense.org) | `Jacquard12-Regular.ttf`, `OFL.txt` |
+| Alegreya Sans (text and heading font) | The Alegreya Sans Project Authors (Huerta Tipográfica) | https://github.com/huertatipografica/Alegreya-Sans | [SIL OFL 1.1](https://openfontlicense.org) | `AlegreyaSans-Medium.ttf`, `AlegreyaSansSC-Bold.ttf`, `OFL.txt` |
 
 The player flag and the mine entrance are drawn by Realmforge's own code.
 

@@ -96,7 +96,7 @@ const OTHER_CREDITS: [(&str, &str); 4] = [
     ("Tiny Town", "Kenney (www.kenney.nl), CC0 1.0"),
     ("Pixel UI Pack", "Kenney Vleugels (www.kenney.nl), with Lynn Evers, CC0 1.0"),
     ("Jacquard 12", "The Soft Type Project Authors, SIL OFL 1.1"),
-    ("Pixelify Sans", "The Pixelify Sans Project Authors, SIL OFL 1.1"),
+    ("Alegreya Sans", "The Alegreya Sans Project Authors, SIL OFL 1.1"),
 ];
 
 fn credits(state: &mut State, ui: &mut Ui) {
