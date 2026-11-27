@@ -8,7 +8,7 @@ use realm_core::Tile;
 use std::f64::consts::TAU;
 
 /// Tiles around a town that are always open grass.
-const HOMELAND: i32 = 3;
+const HOMELAND: i32 = 2;
 
 pub(super) fn chebyshev(a: Tile, b: Tile) -> i32 {
     a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) as i32
@@ -51,11 +51,11 @@ pub(super) fn town_sites(width: u32, height: u32, players: u8, rng: &mut ChaCha8
 /// Patchwork biomes with lakes and mountain ridges, keeping the ground round towns open.
 pub(super) fn landscape(width: u32, height: u32, towns: &[Tile], rng: &mut ChaCha8Rng) -> Map {
     use Terrain::*;
-    const BIOMES: [Terrain; 8] = [Grass, Grass, Grass, Forest, Hills, Sand, Snow, Swamp];
+    const BIOMES: [Terrain; 9] = [Grass, Grass, Forest, Forest, Hills, Sand, Snow, Swamp, Grass];
 
     let mut map = Map::filled(width, height, Grass);
     let area = (width * height) as usize;
-    let seeds: Vec<(Tile, Terrain)> = (0..area / 130)
+    let seeds: Vec<(Tile, Terrain)> = (0..area / 60)
         .map(|_| {
             (
                 random_tile(&map, rng),
@@ -97,6 +97,20 @@ pub(super) fn landscape(width: u32, height: u32, towns: &[Tile], rng: &mut ChaCh
                 rng.gen_range(0..8)
             };
             at = at.neighbors()[direction];
+        }
+    }
+
+    // Groves and knolls break up open ground so no stretch of the map is featureless.
+    for _ in 0..area / 30 {
+        let center = random_tile(&map, rng);
+        if map.terrain(center) != Some(Grass) && map.terrain(center) != Some(Sand) && map.terrain(center) != Some(Snow) {
+            continue;
+        }
+        let feature = if rng.gen_bool(0.7) { Forest } else { Hills };
+        for at in square(center, 1) {
+            if map.terrain(at).is_some_and(|t| t != Water && t != Mountain) && rng.gen_bool(0.55) {
+                map.set_terrain(at, feature);
+            }
         }
     }
 
