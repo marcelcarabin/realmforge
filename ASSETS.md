@@ -26,7 +26,7 @@ reduced resource picture.
 | Tiny Town 1.1 | Kenney (www.kenney.nl) | https://kenney.nl/assets/tiny-town | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | `Tilemap/tilemap_packed.png` (the log: timber pile and sawmill marker), `License.txt` |
 | Pixel UI Pack | Kenney Vleugels (www.kenney.nl), with Lynn Evers | https://kenney.nl/assets/pixel-ui-pack | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | `9-Slice/Ancient/{brown,tan,tan_pressed,white}.png`, `License.txt` |
 | Jacquard 12 (logo font) | The Soft Type Project Authors | https://github.com/scfried/soft-type-jacquard | [SIL OFL 1.1](https://openfontlicense.org) | `Jacquard12-Regular.ttf`, `OFL.txt` |
-| Alegreya Sans (text and heading font) | The Alegreya Sans Project Authors (Huerta Tipográfica) | https://github.com/huertatipografica/Alegreya-Sans | [SIL OFL 1.1](https://openfontlicense.org) | `AlegreyaSans-Medium.ttf`, `AlegreyaSansSC-Bold.ttf`, `OFL.txt` |
+| Alegreya Sans (text and heading font) | The Alegreya Sans Project Authors (Huerta Tipográfica) | https://github.com/huertatipografica/Alegreya-Sans | [SIL OFL 1.1](https://openfontlicense.org) | `AlegreyaSans-Medium.ttf`, `AlegreyaSansSC-Bold.ttf` (modified: lining figures made the default with opentype-feature-freezer), `OFL.txt` |
 
 The player flag and the mine entrance are drawn by Realmforge's own code.
 
