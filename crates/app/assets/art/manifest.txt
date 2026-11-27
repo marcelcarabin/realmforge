@@ -104,7 +104,7 @@ unit/emberkin.kiln_colossus unit/emberkin.kiln_colossus.png 423 512 231.5 511.0
 unit/emberkin.magma_sovereign unit/emberkin.magma_sovereign.png 512 423 299.0 422.0
 unit/emberkin.slag_hauler unit/emberkin.slag_hauler.png 512 500 306.5 499.0
 unit/thornfolk.bramble_ram unit/thornfolk.bramble_ram.png 477 512 214.5 511.0
-unit/thornfolk.canopy_hawk unit/thornfolk.canopy_hawk.png 512 512 267.5 511.0
+unit/thornfolk.canopy_hawk unit/thornfolk.canopy_hawk.png 512 459 226.0 458.0
 unit/thornfolk.elder_treant unit/thornfolk.elder_treant.png 440 512 222.0 511.0
 unit/thornfolk.hollow_slinger unit/thornfolk.hollow_slinger.png 436 512 214.5 511.0
 unit/thornfolk.sprout unit/thornfolk.sprout.png 512 509 279.5 509.0
