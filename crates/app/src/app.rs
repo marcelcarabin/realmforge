@@ -4,6 +4,8 @@
 use realm_core::{PlayerId, TownId};
 use realm_game::GameSession;
 
+use crate::sprites::Sprites;
+
 /// Which screen is showing. Each frame `main` hands control to the module owning the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -30,11 +32,16 @@ pub struct App {
     pub notice: Option<String>,
     /// Set to leave the main loop.
     pub quit: bool,
+    /// All art and fonts, loaded once at start-up.
+    // Until the art workers draw with it; the boss removes this allow at merge.
+    #[allow(dead_code)]
+    pub sprites: Sprites,
 }
 
 impl App {
+    /// Call after the window exists: loading the art creates GPU textures.
     pub fn new() -> Self {
-        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false }
+        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false, sprites: Sprites::load() }
     }
 
     /// Where to go after a battle finishes (the battle module calls this).
