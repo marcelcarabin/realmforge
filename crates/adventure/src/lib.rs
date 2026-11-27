@@ -1,1 +1,24 @@
-//! realm-adventure: see .agents/project.md and CLAUDE.md. Owned by the `adventure` worker.
+//! realm-adventure: pure adventure-map rules for Realmforge.
+//!
+//! The map, the objects on it, map generation, pathfinding, hero movement, fog of war and
+//! turn order. No rendering and no I/O; generation is driven entirely by its seed.
+//! Towns are known only by [`realm_core::TownId`] and position; whoever owns the town rules
+//! tells this crate who owns each one.
+
+mod fog;
+pub mod generate;
+mod map;
+mod movement;
+mod object;
+mod path;
+mod turn;
+mod world;
+
+pub use fog::{Visibility, HERO_SIGHT, TOWN_SIGHT};
+pub use generate::{generate, GenerateError, GeneratedMap, MapParams};
+pub use map::{Map, Terrain, ROAD_COST};
+pub use movement::{AdventureEvent, Foe};
+pub use object::{daily_income, AttributeKind, MapObject};
+pub use path::{path, reachable_today, Path};
+pub use turn::{daily_movement, BASE_MOVEMENT};
+pub use world::World;
