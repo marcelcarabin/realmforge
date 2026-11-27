@@ -136,16 +136,17 @@ impl ScreenLayout {
         let strip = (62.0 * unit).round();
         let turns = Rect::new(edge, panel_top - strip, inner, strip);
         let ground = Rect::new(edge, header.bottom(), inner, turns.y - header.bottom());
-        // Room above the field for the tree line, and beside it for the heroes.
-        let scenery = 58.0 * unit;
+        // Room above the field for the far edge of the backdrop and for the heads of the
+        // back row, and beside it for the commanders.
+        let scenery = 78.0 * unit;
         let wing = 150.0 * unit;
         let hex = HexLayout::fit(Rect::new(
             ground.x + wing,
             ground.y + scenery,
             ground.w - 2.0 * wing,
-            ground.h - scenery - 8.0 * unit,
+            ground.h - scenery - 6.0 * unit,
         ));
-        let platform = vec2(132.0 * unit, 210.0 * unit);
+        let platform = vec2(148.0 * unit, 260.0 * unit);
         let top = hex.origin.y + hex.size().y * 0.32 - platform.y * 0.5;
         let left_margin = hex.origin.x - ground.x;
         let right_start = hex.origin.x + hex.size().x;
