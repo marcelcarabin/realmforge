@@ -2,6 +2,7 @@
 
 mod app;
 mod battle;
+mod sprites;
 mod world;
 
 use app::{App, Screen};

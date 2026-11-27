@@ -2,3 +2,4 @@ target/
 *.app
 /saves/
 .DS_Store
+/assets-src/
