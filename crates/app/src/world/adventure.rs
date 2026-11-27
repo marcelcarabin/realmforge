@@ -5,7 +5,7 @@ use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
 use super::fog::{self, FogLayer};
-use super::widgets::{layout_scale, snap, Ui, HEADING, SMALL};
+use super::widgets::{layout_scale, snap, Ui, BODY, HEADING, TINY};
 use super::{flow, format, go, map_draw, paint, route, saves, terrain, Game};
 use crate::style::{self, CREAM, TAN};
 use crate::app::{save_dir, Screen};
@@ -19,9 +19,13 @@ use realm_town::Town;
 const SCROLL_SPEED: f32 = 800.0;
 pub const PANEL_W: f32 = 344.0;
 pub const STRIP_H: f32 = 56.0;
-/// The bottom band: the minimap at its left, the chronicle beside it.
-pub const LOG_H: f32 = 176.0;
-const MINIMAP_W: f32 = 184.0;
+/// The slim band along the bottom: the chronicle and a few words on the controls.
+pub const LOG_H: f32 = 100.0;
+/// The framed minimap stands in the lower left corner and rises above the band, over the
+/// map.
+const MINIMAP_SIDE: f32 = 210.0;
+/// How many lines of the chronicle are shown.
+const LOG_LINES: usize = 4;
 /// Seconds between zoom steps, so that one trackpad swipe does not run through them all.
 const ZOOM_REPEAT: f64 = 0.18;
 
@@ -178,7 +182,8 @@ fn keep_in_view(camera: &mut Camera, at: Tile) {
     let px = camera.tile_px(layout_scale());
     let view = map_view(layout_scale());
     let r = camera.tile_rect(at, view, px);
-    if r.x < view.x + px || r.y < view.y + px || r.x + r.w > view.x + view.w - px || r.y + r.h > view.y + view.h - px {
+    let under_chart = r.overlaps(&minimap_box());
+    if under_chart || r.x < view.x + px || r.y < view.y + px || r.x + r.w > view.x + view.w - px || r.y + r.h > view.y + view.h - px {
         camera.center_on(at);
     }
 }
@@ -190,14 +195,20 @@ fn map_view(scale: f32) -> Rect {
 
 fn minimap_box() -> Rect {
     let scale = layout_scale();
-    snap(Rect::new(0.0, screen_height() - LOG_H * scale, MINIMAP_W * scale, LOG_H * scale))
+    let side = MINIMAP_SIDE * scale;
+    snap(Rect::new(0.0, screen_height() - side, side, side))
 }
 
 fn minimap_of(session: &GameSession) -> Minimap {
     let b = minimap_box();
-    let inset = 13.0 * layout_scale();
+    let inset = 16.0 * layout_scale();
     let inner = Rect::new(b.x + inset, b.y + inset, b.w - 2.0 * inset, b.h - 2.0 * inset);
     Minimap::fit(inner, session.world.map.width, session.world.map.height)
+}
+
+/// How much of the map view the minimap's corner covers from below, in pixels.
+fn covered(scale: f32) -> f32 {
+    (MINIMAP_SIDE - LOG_H) * scale
 }
 
 /// Pressing or dragging on the minimap moves the camera there.
@@ -205,6 +216,8 @@ fn minimap_input(ui: &mut Ui, state: &mut AdventureState, map: Minimap) {
     if ui.take_click(map.rect) {
         state.scrubbing = true;
     }
+    // Its frame lies over the map: a press there is not a press on the map.
+    ui.take_click(minimap_box());
     if state.scrubbing {
         let at = map.to_map(mouse_position().into());
         (state.camera.x, state.camera.y) = (at.x, at.y);
@@ -260,7 +273,7 @@ fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32) -> Option
     let step = ui.s(SCROLL_SPEED) * get_frame_time().min(0.1);
     state.camera.pan(direction.clamp(Vec2::splat(-1.0), Vec2::splat(1.0)) * step, px);
 
-    let over_map = view.contains(ui.mouse);
+    let over_map = view.contains(ui.mouse) && !minimap_box().contains(ui.mouse);
     if over_map {
         let wheel = mouse_wheel().1;
         if wheel != 0.0 && get_time() - state.zoomed_at >= ZOOM_REPEAT {
@@ -447,7 +460,7 @@ fn describe(session: &GameSession, tile: Tile) -> Vec<String> {
 }
 
 fn map_tooltip(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rect, px: f32) {
-    if !view.contains(ui.mouse) || ui.down {
+    if !view.contains(ui.mouse) || minimap_box().contains(ui.mouse) || ui.down {
         return;
     }
     let tile = state.camera.tile_at(ui.mouse, view, px);
@@ -473,27 +486,50 @@ fn draw_surround(ui: &Ui, session: &GameSession, state: &mut AdventureState, vie
     resource_strip(ui, strip, player.id, &title, &player.resources);
 
     let chart = minimap_box();
+    let band = ui.s(LOG_H);
+    chronicle(ui, session, snap(Rect::new(chart.right(), screen_height() - band, view.w - chart.w, band)));
+
     ui.panel(chart);
     let map = minimap_of(session);
     let rim = ui.line(2.0) * 5.0;
     let well = Rect::new(map.rect.x - rim, map.rect.y - rim, map.rect.w + 2.0 * rim, map.rect.h + 2.0 * rim);
     draw_rectangle(well.x, well.y, well.w, well.h, fog::MIST);
-    state.overview.draw(session, map, ui.s(2.6));
-    style::brass_frame(snap(well), ui.line(2.0));
+    state.overview.draw(session, map, ui.s(3.4));
+    // What the camera shows, in a bright outline over a dark one.
     let centre = vec2(state.camera.x, state.camera.y);
     let shown = map.view_box(centre, view.size() / px);
-    draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(3.0), CREAM);
+    draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(5.0), style::faded(style::OUTLINE, 0.75));
+    draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(2.4), CREAM);
+    style::brass_frame(snap(well), ui.line(2.0));
+}
 
-    let r = snap(Rect::new(chart.right(), chart.y, view.w - chart.w, chart.h));
+/// The latest happenings, and beside them how to get about.
+fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     ui.panel(r);
-    ui.heading("Chronicle", r.x + ui.s(22.0), r.y + ui.s(41.0), HEADING, r.w - ui.s(44.0));
-    let page = Rect::new(r.x + ui.s(16.0), r.y + ui.s(50.0), r.w - ui.s(32.0), r.h - ui.s(64.0));
+    ui.heading("Chronicle", r.x + ui.s(20.0), r.y + ui.s(34.0), BODY, ui.s(104.0));
+    const HINTS: [&str; 4] = [
+        "Click a tile to plan, again to march",
+        "Drag, arrow keys or edges to scroll",
+        "Wheel to zoom, minimap to jump",
+        "Enter ends the turn, S saves",
+    ];
+    let hints_w = HINTS.iter().map(|h| ui.width_of(h, TINY)).fold(0.0, f32::max);
+    let page = Rect::new(
+        r.x + ui.s(132.0),
+        r.y + ui.s(12.0),
+        r.w - ui.s(132.0 + 34.0) - hints_w,
+        r.h - ui.s(22.0),
+    );
     ui.row(page);
-    let lines = &session.log[session.log.len().saturating_sub(5)..];
+    let line_y = |i: usize| page.y + ui.s(16.0 + i as f32 * 18.0);
+    let lines = &session.log[session.log.len().saturating_sub(LOG_LINES)..];
     for (i, line) in lines.iter().enumerate() {
         // Older entries fade.
         let ink = if i + 1 == lines.len() { CREAM } else { TAN };
-        ui.text_fit(line, page.x + ui.s(12.0), page.y + ui.s(21.0 + i as f32 * 20.0), SMALL, ink, page.w - ui.s(24.0));
+        ui.text_fit(line, page.x + ui.s(10.0), line_y(i), TINY, ink, page.w - ui.s(20.0));
+    }
+    for (i, hint) in HINTS.into_iter().enumerate() {
+        ui.text(hint, page.right() + ui.s(14.0), line_y(i), TINY, style::faded(TAN, 0.85));
     }
 }
 
@@ -526,7 +562,8 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     minimap_input(ui, state, minimap_of(session));
     let clicked = map_input(ui, state, view, state.camera.tile_px(ui.scale));
     let px = state.camera.tile_px(ui.scale);
-    state.camera.clamp(view, px, session.world.map.width, session.world.map.height);
+    let (width, height) = (session.world.map.width, session.world.map.height);
+    state.camera.clamp_over(view, px, width, height, covered(ui.scale));
     draw_map(ui, session, state, view, px);
     draw_veil(session, state, view, px);
     draw_surround(ui, session, state, view, px);

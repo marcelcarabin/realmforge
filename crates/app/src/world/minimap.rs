@@ -4,7 +4,7 @@ use super::theme::player_color;
 use super::{fog, terrain};
 use crate::style;
 use macroquad::prelude::*;
-use realm_adventure::World;
+use realm_adventure::{Terrain, World};
 use realm_core::{PlayerId, Tile};
 use realm_game::GameSession;
 
@@ -42,7 +42,21 @@ impl Minimap {
     }
 }
 
-/// The painted ground as one pixel per tile, rebuilt only when more has been explored.
+/// Pixels of the chart's picture along one side of a tile: enough that kinds of land meet
+/// crisply, with filtering to soften the steps.
+const DETAIL: u32 = 4;
+
+/// The colour of a tile on the chart. Unexplored land is only sketched, faintly and
+/// without its roads.
+pub fn chart_colour(kind: Terrain, road: bool, explored: bool) -> Color {
+    match (explored, road) {
+        (true, true) => style::BRASS,
+        (true, false) => terrain::color(kind),
+        (false, _) => style::mix(Color::new(0.13, 0.11, 0.10, 1.0), terrain::color(kind), 0.30),
+    }
+}
+
+/// The painted ground of the whole map, rebuilt only when more has been explored.
 #[derive(Default)]
 pub struct Overview {
     cache: Option<(Key, Texture2D)>,
@@ -64,14 +78,18 @@ impl Overview {
         let key = Key { viewer, explored, width, height };
         if self.cache.as_ref().is_none_or(|(old, _)| *old != key) {
             let mut image = Image::gen_image_color(
-                u16::try_from(width).ok()?,
-                u16::try_from(height).ok()?,
+                u16::try_from(width * DETAIL).ok()?,
+                u16::try_from(height * DETAIL).ok()?,
                 fog::MIST,
             );
-            for t in tiles().filter(|&t| world.visible(viewer, t)) {
+            for t in tiles() {
                 let Some(kind) = world.map.terrain(t) else { continue };
-                let paint = if world.map.has_road(t) { style::BRASS } else { terrain::color(kind) };
-                image.set_pixel(t.x as u32, t.y as u32, paint);
+                let paint = chart_colour(kind, world.map.has_road(t), world.visible(viewer, t));
+                for dy in 0..DETAIL {
+                    for dx in 0..DETAIL {
+                        image.set_pixel(t.x as u32 * DETAIL + dx, t.y as u32 * DETAIL + dy, paint);
+                    }
+                }
             }
             let texture = Texture2D::from_image(&image);
             texture.set_filter(FilterMode::Linear);
@@ -80,7 +98,8 @@ impl Overview {
         self.cache.as_ref().map(|(_, texture)| texture)
     }
 
-    /// Ground, then towns (squares) and heroes (dots) in their owners' colours.
+    /// Ground, then the explored towns (squares) and heroes (dots) in their owners'
+    /// colours.
     pub fn draw(&mut self, session: &GameSession, map: Minimap, dot: f32) {
         let world = &session.world;
         let viewer = world.current_player;
@@ -118,6 +137,21 @@ mod tests {
         let m = Minimap::fit(Rect::new(10.0, 20.0, 216.0, 216.0), 108, 108);
         assert_eq!(m.to_screen(vec2(54.0, 27.0)), vec2(118.0, 74.0));
         assert_eq!(m.to_map(vec2(118.0, 74.0)), vec2(54.0, 27.0));
+    }
+
+    #[test]
+    fn uncharted_land_shows_faintly_and_keeps_its_roads_to_itself() {
+        let grass = chart_colour(Terrain::Grass, false, true);
+        let unknown = chart_colour(Terrain::Grass, false, false);
+        // Far darker than explored ground, yet not the same for all kinds of land.
+        assert!(brightness(unknown) < brightness(grass) * 0.6);
+        assert_ne!(unknown, chart_colour(Terrain::Water, false, false));
+        assert_eq!(unknown, chart_colour(Terrain::Grass, true, false));
+        assert_ne!(grass, chart_colour(Terrain::Grass, true, true));
+    }
+
+    fn brightness(c: Color) -> f32 {
+        c.r + c.g + c.b
     }
 
     #[test]
