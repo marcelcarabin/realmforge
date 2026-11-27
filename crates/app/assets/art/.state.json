@@ -9,6 +9,26 @@
   ],
   "source": "4:True:isnet-general-use:8c74583762624b1697958dae89526a8f1cf7b7df"
  },
+ "object/hero.emberkin": {
+  "file": "object/hero.emberkin.png",
+  "width": 441,
+  "height": 512,
+  "anchor": [
+   299.0,
+   497.0
+  ],
+  "source": "4:True:isnet-general-use:defd374ac35a641176173c1195e4f650659b0b5b"
+ },
+ "object/hill.1": {
+  "file": "object/hill.1.png",
+  "width": 512,
+  "height": 328,
+  "anchor": [
+   253.5,
+   317.0
+  ],
+  "source": "4:True:isnet-general-use:f216eb82134c8520ca499955af44f61427edaa9a"
+ },
  "object/mine.aether": {
   "file": "object/mine.aether.png",
   "width": 512,
@@ -68,6 +88,26 @@
    344.0
   ],
   "source": "4:True:isnet-general-use:0a60984684e80a74bd7d67cf7a457a037ed8aa40"
+ },
+ "object/mountain.1": {
+  "file": "object/mountain.1.png",
+  "width": 512,
+  "height": 410,
+  "anchor": [
+   265.5,
+   400.0
+  ],
+  "source": "4:True:isnet-general-use:bf6070a0e328098314cb1e98b5179bd933b05d8a"
+ },
+ "object/mountain.2": {
+  "file": "object/mountain.2.png",
+  "width": 512,
+  "height": 389,
+  "anchor": [
+   307.5,
+   379.0
+  ],
+  "source": "4:True:isnet-general-use:af726e9c37b13d95c03ba5f6dcf6e086fbf74ff6"
  },
  "object/pile.aether": {
   "file": "object/pile.aether.png",
@@ -129,6 +169,26 @@
   ],
   "source": "4:True:isnet-general-use:3a6a0d81b085fa2df20bd167e1a10fab73557696"
  },
+ "object/portal": {
+  "file": "object/portal.png",
+  "width": 512,
+  "height": 401,
+  "anchor": [
+   253.0,
+   391.0
+  ],
+  "source": "4:True:isnet-general-use:42a99c078413a85135e007c82a5f8c6be18cfe3a"
+ },
+ "object/rock.1": {
+  "file": "object/rock.1.png",
+  "width": 512,
+  "height": 342,
+  "anchor": [
+   248.5,
+   331.0
+  ],
+  "source": "4:True:isnet-general-use:e44464ff58396fd3d96d510352a0f3bdf3cf63be"
+ },
  "object/shrine": {
   "file": "object/shrine.png",
   "width": 512,
@@ -168,6 +228,56 @@
    432.0
   ],
   "source": "4:True:isnet-general-use:8c6c4d124bc91ef86c4e28d4d76f2f665a800be0"
+ },
+ "object/tree.dead": {
+  "file": "object/tree.dead.png",
+  "width": 481,
+  "height": 512,
+  "anchor": [
+   242.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:3ff62eb51ad30fc877cefafe01bb71d155e71f87"
+ },
+ "object/tree.oak": {
+  "file": "object/tree.oak.png",
+  "width": 512,
+  "height": 505,
+  "anchor": [
+   273.0,
+   494.0
+  ],
+  "source": "4:True:isnet-general-use:7c48db19f31a661241c2e153568d6ed0d4069585"
+ },
+ "object/tree.palm": {
+  "file": "object/tree.palm.png",
+  "width": 349,
+  "height": 512,
+  "anchor": [
+   179.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:5fe4d389a3a242a9982655c88d7aba7557554c25"
+ },
+ "object/tree.pine": {
+  "file": "object/tree.pine.png",
+  "width": 297,
+  "height": 512,
+  "anchor": [
+   158.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:d3cc5ccfe08f1aefd8a9926d70efcf5088535cbb"
+ },
+ "object/tree.snowpine": {
+  "file": "object/tree.snowpine.png",
+  "width": 350,
+  "height": 512,
+  "anchor": [
+   189.5,
+   502.0
+  ],
+  "source": "4:True:isnet-general-use:1febcf9a4517d6e54eda6de25ef932c91488c97d"
  },
  "portrait/brinn_wickhollow": {
   "file": "portrait/brinn_wickhollow.png",
