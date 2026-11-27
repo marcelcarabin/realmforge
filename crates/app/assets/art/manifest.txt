@@ -1,8 +1,20 @@
 # id file width height anchor_x anchor_y (written by post.py)
+building/emberkin.dwelling_1 building/emberkin.dwelling_1.png 512 410 239.5 399.0
+building/emberkin.dwelling_2 building/emberkin.dwelling_2.png 512 447 259.5 436.0
+building/emberkin.dwelling_3 building/emberkin.dwelling_3.png 512 427 254.5 416.0
+building/emberkin.dwelling_4 building/emberkin.dwelling_4.png 512 498 256.5 487.0
+building/emberkin.dwelling_5 building/emberkin.dwelling_5.png 512 442 296.0 431.0
+building/emberkin.dwelling_6 building/emberkin.dwelling_6.png 512 479 260.0 469.0
+building/emberkin.dwelling_7 building/emberkin.dwelling_7.png 512 512 259.0 502.0
 building/emberkin.fort building/emberkin.fort.png 512 442 266.5 431.0
 building/emberkin.hall building/emberkin.hall.png 512 495 286.0 484.0
 building/emberkin.keep building/emberkin.keep.png 512 495 255.0 484.0
+building/emberkin.mage building/emberkin.mage.png 493 512 247.0 501.0
 building/emberkin.market building/emberkin.market.png 512 351 262.5 341.0
+building/emberkin.tavern building/emberkin.tavern.png 512 453 242.5 442.0
+building/tidewardens.fort building/tidewardens.fort.png 512 364 244.0 354.0
+building/tidewardens.hall building/tidewardens.hall.png 512 452 255.5 440.0
+building/tidewardens.keep building/tidewardens.keep.png 512 420 256.5 409.0
 object/chest object/chest.png 512 467 222.0 456.0
 object/hero.emberkin object/hero.emberkin.png 441 512 299.0 497.0
 object/hero.thornfolk object/hero.thornfolk.png 482 477 216.8 467.0

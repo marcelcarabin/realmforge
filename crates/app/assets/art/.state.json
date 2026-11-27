@@ -1,4 +1,74 @@
 {
+ "building/emberkin.dwelling_1": {
+  "file": "building/emberkin.dwelling_1.png",
+  "width": 512,
+  "height": 410,
+  "anchor": [
+   239.5,
+   399.0
+  ],
+  "source": "4:True:isnet-general-use:6ef53c00d466bdac677bc2b0dd12eb3e055cea1d"
+ },
+ "building/emberkin.dwelling_2": {
+  "file": "building/emberkin.dwelling_2.png",
+  "width": 512,
+  "height": 447,
+  "anchor": [
+   259.5,
+   436.0
+  ],
+  "source": "4:True:isnet-general-use:27979acc38411af2a4d1f636eab63a54ab5a1c6d"
+ },
+ "building/emberkin.dwelling_3": {
+  "file": "building/emberkin.dwelling_3.png",
+  "width": 512,
+  "height": 427,
+  "anchor": [
+   254.5,
+   416.0
+  ],
+  "source": "4:True:isnet-general-use:344010f04ca82dffdc0df490646a1346acd01ebe"
+ },
+ "building/emberkin.dwelling_4": {
+  "file": "building/emberkin.dwelling_4.png",
+  "width": 512,
+  "height": 498,
+  "anchor": [
+   256.5,
+   487.0
+  ],
+  "source": "4:True:isnet-general-use:15745f85e271a88569b967c6003e39d7b8d3cf7b"
+ },
+ "building/emberkin.dwelling_5": {
+  "file": "building/emberkin.dwelling_5.png",
+  "width": 512,
+  "height": 442,
+  "anchor": [
+   296.0,
+   431.0
+  ],
+  "source": "4:True:isnet-general-use:2daf74b2391427d72690d11f7af733e096a7e215"
+ },
+ "building/emberkin.dwelling_6": {
+  "file": "building/emberkin.dwelling_6.png",
+  "width": 512,
+  "height": 479,
+  "anchor": [
+   260.0,
+   469.0
+  ],
+  "source": "4:True:isnet-general-use:1cc57a1798c1158bccf22e0d5a5aa0cfedcd30c8"
+ },
+ "building/emberkin.dwelling_7": {
+  "file": "building/emberkin.dwelling_7.png",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   259.0,
+   502.0
+  ],
+  "source": "4:True:isnet-general-use:24807ec5e89e556a6abb51d653d9c6ef2414b13d"
+ },
  "building/emberkin.fort": {
   "file": "building/emberkin.fort.png",
   "width": 512,
@@ -29,6 +99,16 @@
   ],
   "source": "4:True:isnet-general-use:01fd1ded6e90ec8f61b3210aa4b57eb27a5c48b4"
  },
+ "building/emberkin.mage": {
+  "file": "building/emberkin.mage.png",
+  "width": 493,
+  "height": 512,
+  "anchor": [
+   247.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:46599261a1badc926bfad3745356c5793a72631a"
+ },
  "building/emberkin.market": {
   "file": "building/emberkin.market.png",
   "width": 512,
@@ -38,6 +118,46 @@
    341.0
   ],
   "source": "4:True:isnet-general-use:8d437479c467fc68cc1684609e08f29cfdd293de"
+ },
+ "building/emberkin.tavern": {
+  "file": "building/emberkin.tavern.png",
+  "width": 512,
+  "height": 453,
+  "anchor": [
+   242.5,
+   442.0
+  ],
+  "source": "4:True:isnet-general-use:48c4d24ba5eb2b85e4f714b54bcee0b89858a471"
+ },
+ "building/tidewardens.fort": {
+  "file": "building/tidewardens.fort.png",
+  "width": 512,
+  "height": 364,
+  "anchor": [
+   244.0,
+   354.0
+  ],
+  "source": "4:True:isnet-general-use:044a153b1b1e75893604a67cce12aa9901d5ca1e"
+ },
+ "building/tidewardens.hall": {
+  "file": "building/tidewardens.hall.png",
+  "width": 512,
+  "height": 452,
+  "anchor": [
+   255.5,
+   440.0
+  ],
+  "source": "4:True:isnet-general-use:258623889a1185a0f50462bb0dddf944327065b1"
+ },
+ "building/tidewardens.keep": {
+  "file": "building/tidewardens.keep.png",
+  "width": 512,
+  "height": 420,
+  "anchor": [
+   256.5,
+   409.0
+  ],
+  "source": "4:True:isnet-general-use:2d673ad13363c3a6f115064c0574ff0bc55849f4"
  },
  "object/chest": {
   "file": "object/chest.png",
