@@ -190,6 +190,10 @@ pub struct BattleOutcome {
 pub struct Battle {
     pub(crate) stacks: Vec<BattleStack>,
     pub(crate) obstacles: Vec<Hex>,
+    /// The obstacles that are a fort's wall.
+    pub(crate) walls: Vec<Hex>,
+    /// Extra defense a fort gives the defender.
+    pub(crate) fort: i32,
     pub(crate) heroes: [Option<HeroState>; 2],
     pub(crate) round: u32,
     pub(crate) queue: VecDeque<StackId>,
@@ -220,6 +224,19 @@ impl Battle {
     /// Impassable hexes.
     pub fn obstacles(&self) -> &[Hex] {
         &self.obstacles
+    }
+
+    /// The part of [`Battle::obstacles`] that is a fort's wall; empty without a fort.
+    pub fn walls(&self) -> &[Hex] {
+        &self.walls
+    }
+
+    /// Extra defense every stack of `side` gets from fighting behind a fort.
+    pub fn fort_bonus(&self, side: Side) -> i32 {
+        match side {
+            Side::Defender => self.fort,
+            Side::Attacker => 0,
+        }
     }
 
     /// Current round, starting at 1.

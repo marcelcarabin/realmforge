@@ -9,6 +9,8 @@
 //! target is more than [`LONG_RANGE`] hexes away or an enemy stands next to the shooter (once,
 //! even if both). A blow always does at least 1 damage.
 //!
+//! A fort adds its bonus to the defense of every defending creature.
+//!
 //! Defending adds `max(2, defense / 5)` defense until the round ends.
 
 use crate::state::{Battle, BattleStack};
@@ -56,7 +58,8 @@ impl Battle {
             .defense
             .saturating_add(ward)
             .saturating_add(target.defense_bonus())
-            .saturating_add(guard);
+            .saturating_add(guard)
+            .saturating_add(self.fort_bonus(target.side));
         attack.saturating_sub(defense)
     }
 

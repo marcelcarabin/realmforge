@@ -1,6 +1,8 @@
 //! Building a battle: input validation and deployment.
 
-use crate::field::{from_offset, random_obstacles, WIDTH};
+use crate::field::{
+    from_offset, random_obstacles, to_offset, wall_hexes, CLEARED_FOR_WALLS, WIDTH,
+};
 use crate::state::{Battle, BattleStack, HeroState, Side, StackId};
 use crate::UnitLookup;
 use rand::SeedableRng;
@@ -116,6 +118,8 @@ impl Battle {
         let mut battle = Battle {
             stacks,
             obstacles,
+            walls: Vec::new(),
+            fort: 0,
             heroes,
             round: 0,
             queue: VecDeque::new(),
@@ -127,5 +131,21 @@ impl Battle {
         // Nothing animates before the first turn: every stack is fresh.
         battle.advance_turn(&mut Vec::new());
         Ok(battle)
+    }
+
+    /// Puts the defender behind a fort: `defense_bonus` extra defense for its creatures, and
+    /// a wall with gates across its side of the field. Call before the first action. A
+    /// bonus of zero or less means there is no fort and changes nothing.
+    pub fn with_fort(mut self, defense_bonus: i32) -> Battle {
+        if defense_bonus <= 0 {
+            return self;
+        }
+        self.fort = defense_bonus;
+        self.walls = wall_hexes();
+        self.obstacles
+            .retain(|&h| to_offset(h).0 < CLEARED_FOR_WALLS);
+        self.obstacles.extend(&self.walls);
+        self.obstacles.sort();
+        self
     }
 }

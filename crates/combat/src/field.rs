@@ -47,6 +47,22 @@ pub(crate) fn index(hex: Hex) -> usize {
     (row * WIDTH + col) as usize
 }
 
+/// Rows of the fort's wall that are solid; the rest are gates.
+const WALL_ROWS: [i32; 6] = [1, 2, 3, 7, 8, 9];
+/// Column the fort's wall runs down, in front of the defender.
+const WALL_COLUMN: i32 = 11;
+/// Random obstacles this far east or further are cleared from a fortified field, so that
+/// none can block a gate.
+pub(crate) const CLEARED_FOR_WALLS: i32 = WALL_COLUMN - 2;
+
+/// The wall of a fortified town.
+pub(crate) fn wall_hexes() -> Vec<Hex> {
+    WALL_ROWS
+        .iter()
+        .map(|&row| from_offset(WALL_COLUMN, row))
+        .collect()
+}
+
 /// Scatters 4 to 8 spaced-out obstacles over the middle of the field.
 pub(crate) fn random_obstacles(rng: &mut ChaCha8Rng) -> Vec<Hex> {
     let wanted = rng.gen_range(4..=8);
