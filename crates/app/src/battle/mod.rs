@@ -1,10 +1,506 @@
 //! The battle screen. Owned by `ui-battle`.
+//!
+//! [`frame`] reads input, drives the [`realm_game::GameSession`] and draws. `App` has no room
+//! for screen state, so what must survive between frames is kept in a thread local here.
 
-use crate::app::App;
+mod anim;
+mod draw;
+mod input;
+mod layout;
+mod panels;
+#[cfg(test)]
+mod testkit;
+mod text;
+mod token;
+
+use crate::app::{App, Screen};
+use anim::Animator;
+use input::{click_action, command_step, key_command, Command, Mode, Step};
+use layout::ScreenLayout;
+use macroquad::prelude::*;
+use panels::{action_buttons, command_at, continue_dialog, dialog, Button, Dialog};
+use realm_combat::{Action, Battle, BattleEvent, BattleStack, Ending, Side};
+use realm_core::{HeroId, Hex};
+use realm_game::{GameSession, Opponent, PendingBattle};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use text::Names;
+
+/// Pause between two of the computer's actions, in seconds.
+const COMPUTER_DELAY: f32 = 0.35;
+const LOG_LINES: usize = 6;
+/// Longest step playback takes in one frame, so a stalled window does not skip it all.
+const MAX_FRAME_SECONDS: f32 = 0.1;
+/// Far more actions than any battle takes; stops auto-resolve from looping for ever.
+const AUTO_LIMIT: u32 = 100_000;
+
+const KEYS: [KeyCode; 18] = [
+    KeyCode::W,
+    KeyCode::D,
+    KeyCode::C,
+    KeyCode::R,
+    KeyCode::A,
+    KeyCode::Enter,
+    KeyCode::Y,
+    KeyCode::Escape,
+    KeyCode::N,
+    KeyCode::Key1,
+    KeyCode::Key2,
+    KeyCode::Key3,
+    KeyCode::Key4,
+    KeyCode::Key5,
+    KeyCode::Key6,
+    KeyCode::Key7,
+    KeyCode::Key8,
+    KeyCode::Key9,
+];
+
+/// Tells one battle from another.
+type BattleKey = (HeroId, Opponent, Vec<Hex>);
+
+fn key_of(pending: &PendingBattle) -> BattleKey {
+    (
+        pending.attacker,
+        pending.opponent,
+        pending.battle.obstacles().to_vec(),
+    )
+}
+
+/// What the screen remembers while a battle is fought.
+struct Fight {
+    key: BattleKey,
+    names: Names,
+    animator: Animator,
+    mode: Mode,
+    log: VecDeque<String>,
+    /// How long the computer has been waiting to act.
+    thinking: f32,
+    error: Option<String>,
+}
+
+/// What to tell the player after the battle has been applied to the world.
+struct Report {
+    title: String,
+    lines: Vec<String>,
+}
+
+enum Stage {
+    Fighting(Box<Fight>),
+    Report(Report),
+}
+
+thread_local! {
+    static STAGE: RefCell<Option<Stage>> = const { RefCell::new(None) };
+}
+
+/// Everything the renderer needs for one frame of fighting.
+struct View<'a> {
+    screen: &'a ScreenLayout,
+    battle: &'a Battle,
+    legal: &'a [Action],
+    names: &'a Names,
+    animator: &'a Animator,
+    mode: &'a Mode,
+    log: &'a VecDeque<String>,
+    error: Option<&'a str>,
+    buttons: &'a [Button],
+    dialog: Option<&'a Dialog>,
+    pointer: Vec2,
+    hovered: Option<Hex>,
+    /// What a click would do now.
+    intent: Option<&'a Action>,
+    tooltip: Option<&'a str>,
+    /// A person is to act.
+    human: bool,
+    /// Playback has caught up with the rules.
+    idle: bool,
+}
+
+impl View<'_> {
+    fn active(&self) -> Option<&BattleStack> {
+        self.battle.active().and_then(|id| self.battle.stack(id))
+    }
+}
 
 /// Draws and handles input for `Screen::Battle`, one frame. When the battle has an outcome
 /// and the player dismisses the result, call `session.finish_battle()` then `app.after_battle()`.
 pub fn frame(app: &mut App) {
-    macroquad::prelude::clear_background(macroquad::prelude::BLACK);
-    let _ = app;
+    let stage = STAGE.with(|cell| cell.borrow_mut().take());
+    let next = step_stage(app, stage);
+    STAGE.with(|cell| *cell.borrow_mut() = next);
+}
+
+/// Runs one frame and returns what to remember for the next.
+fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
+    if let Some(Stage::Report(report)) = stage {
+        return show_report(app, report);
+    }
+    let Some(session) = app.session.as_mut() else {
+        app.screen = Screen::MainMenu;
+        return None;
+    };
+    let Some(pending) = session.battle.as_ref() else {
+        app.after_battle();
+        return None;
+    };
+    let key = key_of(pending);
+    let mut fight = match stage {
+        Some(Stage::Fighting(fight)) if fight.key == key => fight,
+        _ => Box::new(Fight {
+            key,
+            names: names_of(session, pending),
+            animator: Animator::new(&pending.battle),
+            mode: Mode::Normal,
+            log: VecDeque::new(),
+            thinking: 0.0,
+            error: None,
+        }),
+    };
+    match fight.run(session) {
+        Some(report) => Some(Stage::Report(report)),
+        None => Some(Stage::Fighting(fight)),
+    }
+}
+
+fn show_report(app: &mut App, report: Report) -> Option<Stage> {
+    let screen = ScreenLayout::new(screen_width(), screen_height());
+    let pointer = Vec2::from(mouse_position());
+    let height = draw::lines_height(report.lines.len(), &screen);
+    let done = continue_dialog(&screen, &report.title, height);
+    let confirmed = is_key_pressed(KeyCode::Enter)
+        || (is_mouse_button_pressed(MouseButton::Left)
+            && command_at(&done.buttons, pointer).is_some());
+    draw::backdrop();
+    draw::message_box(&done, &report.lines, screen.unit, pointer);
+    if confirmed {
+        app.after_battle();
+        None
+    } else {
+        Some(Stage::Report(report))
+    }
+}
+
+fn player_name(session: &GameSession, hero: HeroId) -> Option<String> {
+    let owner = session.world.hero(hero)?.owner;
+    session.world.player(owner).map(|p| p.name.clone())
+}
+
+fn names_of(session: &GameSession, pending: &PendingBattle) -> Names {
+    let attacker = player_name(session, pending.attacker).unwrap_or_else(|| "Attacker".to_owned());
+    let defender = match pending.opponent {
+        Opponent::Guard(_) => "Wild".to_owned(),
+        Opponent::Hero(id) => player_name(session, id).unwrap_or_else(|| "Defender".to_owned()),
+        Opponent::Town(id) => session
+            .town(id)
+            .and_then(|t| t.owner)
+            .and_then(|owner| session.world.player(owner))
+            .map_or_else(|| "Garrison".to_owned(), |p| p.name.clone()),
+    };
+    Names {
+        sides: [attacker, defender],
+    }
+}
+
+/// The hero leading a side, if it has one.
+fn hero_of(pending: &PendingBattle, side: Side) -> Option<HeroId> {
+    match (side, pending.opponent) {
+        (Side::Attacker, _) => Some(pending.attacker),
+        (Side::Defender, Opponent::Hero(id)) => Some(id),
+        (Side::Defender, _) => None,
+    }
+}
+
+/// Title and casualty lists shown when the fighting stops.
+fn result_text(session: &GameSession, battle: &Battle, fight: &Fight) -> (String, Vec<String>) {
+    let Some(outcome) = battle.outcome() else {
+        return (String::new(), Vec::new());
+    };
+    let title = format!("{} wins!", fight.names.side(outcome.winner));
+    let mut lines = Vec::new();
+    match outcome.ending {
+        Ending::Retreated => lines.push(format!(
+            "{} retreated from the field.",
+            fight.names.side(outcome.winner.opponent())
+        )),
+        Ending::RoundLimit => lines.push("The defenders held out until nightfall.".to_owned()),
+        Ending::Eliminated => {}
+    }
+    for side in [Side::Attacker, Side::Defender] {
+        lines.push(format!("-- {} casualties --", fight.names.side(side)));
+        let losses: Vec<_> = text::casualties(battle, side)
+            .into_iter()
+            .filter(|l| l.lost > 0)
+            .collect();
+        if losses.is_empty() {
+            lines.push("None".to_owned());
+        }
+        for loss in losses {
+            lines.push(format!(
+                "{}: lost {} of {}",
+                loss.name, loss.lost, loss.started
+            ));
+        }
+    }
+    let victor = session
+        .battle
+        .as_ref()
+        .and_then(|p| hero_of(p, outcome.winner));
+    if let Some(hero) = victor {
+        lines.push(format!(
+            "{} earns {} experience.",
+            session.hero_name(hero),
+            outcome.experience
+        ));
+    }
+    (title, lines)
+}
+
+/// Applies the finished battle to the world and words what changed.
+fn finish(session: &mut GameSession, names: &Names) -> Result<Report, String> {
+    let pending = session.battle.as_ref().ok_or("there is no battle")?;
+    let heroes = [Side::Attacker, Side::Defender]
+        .map(|side| hero_of(pending, side).map(|id| (id, session.hero_name(id))));
+    let report = session.finish_battle().map_err(|e| e.to_string())?;
+    let winner = if report.attacker_won {
+        Side::Attacker
+    } else {
+        Side::Defender
+    };
+    let mut lines = Vec::new();
+    if let Some((_, name)) = &heroes[winner.index()] {
+        if report.level_ups > 0 {
+            let levels = if report.level_ups == 1 {
+                "a level".to_owned()
+            } else {
+                format!("{} levels", report.level_ups)
+            };
+            lines.push(format!("{name} gains {levels}!"));
+        }
+    }
+    if let Some(town) = report.captured_town.and_then(|id| session.town(id)) {
+        lines.push(format!("{} has been captured!", town.name));
+    }
+    for (id, name) in heroes.iter().flatten() {
+        if session.world.hero(*id).is_none() {
+            lines.push(format!("{name} is lost."));
+        }
+    }
+    if lines.is_empty() {
+        lines.push("The dust settles.".to_owned());
+    }
+    Ok(Report {
+        title: format!("{} holds the field", names.side(winner)),
+        lines,
+    })
+}
+
+impl Fight {
+    /// One frame of the battle. Returns the report once the player has closed the result.
+    fn run(&mut self, session: &mut GameSession) -> Option<Report> {
+        let screen = ScreenLayout::new(screen_width(), screen_height());
+        let pointer = Vec2::from(mouse_position());
+        let clicked = is_mouse_button_pressed(MouseButton::Left);
+        let seconds = get_frame_time().min(MAX_FRAME_SECONDS);
+
+        let pending = session.battle.as_ref()?;
+        for event in self.animator.update(seconds, &pending.battle) {
+            self.note(&event, &pending.battle);
+        }
+        let over = pending.battle.outcome().is_some();
+
+        if !over {
+            self.play(session, &screen, pointer, clicked, seconds);
+        }
+        self.render(session, &screen, pointer);
+
+        // The result box waits for the last blows to be shown.
+        let pending = session.battle.as_ref()?;
+        if pending.battle.outcome().is_none() || !self.animator.idle() {
+            return None;
+        }
+        let (title, lines) = result_text(session, &pending.battle, self);
+        let done = continue_dialog(&screen, &title, draw::lines_height(lines.len(), &screen));
+        draw::message_box(&done, &lines, screen.unit, pointer);
+        // A key or click that ended the battle must not also close the result.
+        let confirmed = over
+            && (is_key_pressed(KeyCode::Enter)
+                || (clicked && command_at(&done.buttons, pointer).is_some()));
+        if !confirmed {
+            return None;
+        }
+        match finish(session, &self.names) {
+            Ok(report) => Some(report),
+            Err(why) => {
+                self.error = Some(why);
+                None
+            }
+        }
+    }
+
+    /// Handles this frame's input, or lets the computer act.
+    fn play(
+        &mut self,
+        session: &mut GameSession,
+        screen: &ScreenLayout,
+        pointer: Vec2,
+        clicked: bool,
+        seconds: f32,
+    ) {
+        let human = session.battle_wants_human();
+        let ready = self.animator.idle();
+        let Some(pending) = session.battle.as_ref() else {
+            return;
+        };
+        let battle = &pending.battle;
+        let legal = battle.legal_actions();
+
+        let mut commands: Vec<Command> = KEYS
+            .iter()
+            .filter(|&&k| is_key_pressed(k))
+            .filter_map(|&k| key_command(k))
+            .collect();
+        let mut board_click = false;
+        if clicked {
+            match dialog(screen, battle, &legal, &self.mode) {
+                Some(open) => commands.extend(command_at(&open.buttons, pointer)),
+                None => {
+                    let buttons = action_buttons(screen, battle, &legal, human && ready);
+                    commands.extend(command_at(&buttons, pointer));
+                    board_click = true;
+                }
+            }
+        }
+        if is_mouse_button_pressed(MouseButton::Right) {
+            commands.push(Command::Cancel);
+        }
+
+        let mut chosen = None;
+        // One command per frame: the next one must see the state the first one left.
+        if let Some(&command) = commands.first() {
+            match command_step(battle, &legal, &self.mode, command) {
+                Step::AutoResolve => {
+                    self.auto_resolve(session);
+                    return;
+                }
+                // Everything but auto-resolve waits for the player's turn.
+                _ if !(human && ready) => {}
+                Step::Act(action) => chosen = Some(action),
+                Step::Enter(mode) => self.mode = mode,
+                Step::Nothing => {}
+            }
+        } else if board_click && human && ready {
+            let melee = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+            chosen = click_action(battle, &legal, &self.mode, &screen.hex, pointer, melee);
+        }
+
+        if human {
+            self.thinking = 0.0;
+            if let Some(action) = chosen {
+                let result = session.battle_action(action);
+                self.mode = Mode::Normal;
+                self.take(result);
+            }
+        } else if ready {
+            self.mode = Mode::Normal;
+            self.thinking += seconds;
+            if self.thinking >= COMPUTER_DELAY {
+                self.thinking = 0.0;
+                let result = session.battle_ai_step();
+                self.take(result);
+            }
+        }
+    }
+
+    /// Queues the events of an applied action, or shows why it failed.
+    fn take<E: std::fmt::Display>(&mut self, result: Result<Vec<BattleEvent>, E>) {
+        match result {
+            Ok(events) => {
+                self.error = None;
+                self.animator.push(events);
+            }
+            Err(why) => self.error = Some(format!("That order failed: {why}")),
+        }
+    }
+
+    /// Has the computer play both sides to the end, without playback.
+    fn auto_resolve(&mut self, session: &mut GameSession) {
+        // Log what was still waiting to be shown, then everything the computer does.
+        if let Some(pending) = session.battle.as_ref() {
+            for event in self.animator.update(f32::from(u16::MAX), &pending.battle) {
+                self.note(&event, &pending.battle);
+            }
+        }
+        let mut steps = 0;
+        while steps < AUTO_LIMIT
+            && session
+                .battle
+                .as_ref()
+                .is_some_and(|p| p.battle.outcome().is_none())
+        {
+            let result = session.battle_ai_step();
+            let Some(pending) = session.battle.as_ref() else {
+                break;
+            };
+            match result {
+                Ok(events) => {
+                    for event in &events {
+                        self.note(event, &pending.battle);
+                    }
+                }
+                Err(why) => {
+                    self.error = Some(format!("Auto-resolve failed: {why}"));
+                    break;
+                }
+            }
+            steps += 1;
+        }
+        if let Some(pending) = session.battle.as_ref() {
+            self.animator = Animator::new(&pending.battle);
+        }
+        self.mode = Mode::Normal;
+    }
+
+    fn note(&mut self, event: &BattleEvent, battle: &Battle) {
+        self.log
+            .push_back(text::describe(event, battle, &self.names));
+        while self.log.len() > LOG_LINES {
+            self.log.pop_front();
+        }
+    }
+
+    fn render(&self, session: &GameSession, screen: &ScreenLayout, pointer: Vec2) {
+        let Some(pending) = session.battle.as_ref() else {
+            return;
+        };
+        let battle = &pending.battle;
+        let legal = battle.legal_actions();
+        let idle = self.animator.idle();
+        let human = session.battle_wants_human();
+        let buttons = action_buttons(screen, battle, &legal, human && idle);
+        let open = dialog(screen, battle, &legal, &self.mode);
+        let hovered = screen.hex.hex_at(pointer).filter(|_| open.is_none());
+        let melee = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+        let intent = (human && idle && open.is_none())
+            .then(|| click_action(battle, &legal, &self.mode, &screen.hex, pointer, melee))
+            .flatten();
+        let tooltip = intent.as_ref().and_then(|a| text::estimate(battle, a));
+        draw::battlefield(&View {
+            screen,
+            battle,
+            legal: &legal,
+            names: &self.names,
+            animator: &self.animator,
+            mode: &self.mode,
+            log: &self.log,
+            error: self.error.as_deref(),
+            buttons: &buttons,
+            dialog: open.as_ref(),
+            pointer,
+            hovered,
+            intent: intent.as_ref(),
+            tooltip: tooltip.as_deref(),
+            human,
+            idle,
+        });
+    }
 }
