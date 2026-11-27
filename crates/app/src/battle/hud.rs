@@ -46,7 +46,7 @@ fn header(view: &View) {
         Rect::new(area.x, area.bottom() - 5.0 * u, area.w, 5.0 * u),
         u,
     );
-    let name_pen = Pen::new(pictures.sprites, Face::Title, 32.0 * u);
+    let name_pen = Pen::new(pictures.fonts, Face::Title, 32.0 * u);
     for side in [Side::Attacker, Side::Defender] {
         let color = view.sides[side.index()].color;
         let line = view.names.side(side);
@@ -59,7 +59,7 @@ fn header(view: &View) {
         boss(vec2(boss_x, middle), 14.0 * u, color, u);
         name_pen.shadowed(line, name_x, middle + 11.0 * u, skin::IVORY);
         if let Some(focus) = view.battle.focus(side) {
-            let pen = Pen::new(pictures.sprites, Face::Body, 18.0 * u);
+            let pen = Pen::new(pictures.fonts, Face::Body, 18.0 * u);
             let label = format!("Focus {focus}");
             let w = pen.width(&label) + 36.0 * u;
             let x = match side {
@@ -89,7 +89,7 @@ fn header(view: &View) {
         }
         _ => String::new(),
     };
-    let small = Pen::new(pictures.sprites, Face::Body, 17.0 * u);
+    let small = Pen::new(pictures.fonts, Face::Body, 17.0 * u);
     let wide = (small.width(&turn) + 70.0 * u).max(300.0 * u);
     let plate = Rect::new(
         middle - wide * 0.5,
@@ -98,7 +98,7 @@ fn header(view: &View) {
         area.h - 5.0 * u,
     );
     skin::lacquer(plate, 11.0 * u, u, skin::GOLD);
-    Pen::new(pictures.sprites, Face::Title, 26.0 * u).centered_shadowed(
+    Pen::new(pictures.fonts, Face::Title, 26.0 * u).centered_shadowed(
         &format!("Round {}", view.battle.round()),
         middle,
         plate.y + if turn.is_empty() { 32.0 } else { 23.0 } * u,
@@ -163,7 +163,7 @@ fn turn_card(view: &View, id: StackId, centre: Vec2, radius: f32, current: bool)
         .view(id)
         .map_or(i64::from(stack.count), |v| v.count())
         .to_string();
-    let pen = Pen::new(view.pictures.sprites, Face::Title, 15.0 * u);
+    let pen = Pen::new(view.pictures.fonts, Face::Title, 15.0 * u);
     let wide = (pen.width(&count) + 12.0 * u).max(26.0 * u);
     let plate = Rect::new(
         centre.x - wide * 0.5,
@@ -179,10 +179,10 @@ fn turn_card(view: &View, id: StackId, centre: Vec2, radius: f32, current: bool)
 fn turn_strip(view: &View) {
     let u = view.screen.unit;
     let area = view.screen.turns;
-    let sprites = view.pictures.sprites;
+    let fonts = view.pictures.fonts;
     skin::wood(view.pictures.art, area, u);
     skin::rail(Rect::new(area.x, area.y, area.w, 4.0 * u), u);
-    let title = Pen::new(sprites, Face::Title, 24.0 * u);
+    let title = Pen::new(fonts, Face::Title, 24.0 * u);
     title.shadowed(
         "Turn order",
         area.x + 18.0 * u,
@@ -191,7 +191,7 @@ fn turn_strip(view: &View) {
     );
     let mut x = area.x + 42.0 * u + title.width("Turn order");
     if view.battle.outcome().is_some() {
-        Pen::new(sprites, Face::Body, 19.0 * u).shadowed(
+        Pen::new(fonts, Face::Body, 19.0 * u).shadowed(
             "The battle is over.",
             x,
             area.y + area.h * 0.63,
@@ -221,7 +221,7 @@ fn turn_strip(view: &View) {
                     skin::GOLD_PALE,
                     skin::BRASS_DEEP,
                 );
-                Pen::new(sprites, Face::Title, 15.0 * u).centered_shadowed(
+                Pen::new(fonts, Face::Title, 15.0 * u).centered_shadowed(
                     &format!("R{round}"),
                     at,
                     area.bottom() - 11.0 * u,
@@ -257,14 +257,20 @@ fn button(pictures: Pictures, b: &Button, unit: f32, pointer: Vec2, live: bool) 
         pen.centered(&text, middle, y + (1.2 * unit).max(1.0), glint);
         pen.centered(&text, middle, y, color);
     };
+    // Key caps are small; a spell's description is something to read.
+    let detail = if b.detail.starts_with('[') {
+        14.5
+    } else {
+        16.5
+    };
     write(
-        Pen::new(pictures.sprites, Face::Title, 20.0 * unit),
+        Pen::new(pictures.fonts, Face::Title, 20.0 * unit),
         &b.label,
         r.y + r.h * 0.50 + sunk,
         ink,
     );
     write(
-        Pen::new(pictures.sprites, Face::Body, 14.5 * unit),
+        Pen::new(pictures.fonts, Face::Body, detail * unit),
         &b.detail,
         r.y + r.h * 0.80 + sunk,
         faded(ink, 0.85),
@@ -336,7 +342,7 @@ fn hint(view: &View) -> String {
 /// act.
 fn stack_card(view: &View, card: Rect) {
     let u = view.screen.unit;
-    let sprites = view.pictures.sprites;
+    let fonts = view.pictures.fonts;
     let focus = view
         .hovered
         .and_then(|h| view.battle.stack_at(h))
@@ -365,19 +371,19 @@ fn stack_card(view: &View, card: Rect) {
     let left = face.x + radius + 14.0 * u;
     let width = card.right() - left - 12.0 * u;
     let (name, traits, numbers) = stack_lines(view, stack);
-    let pen = Pen::new(sprites, Face::Title, 21.0 * u);
+    let pen = Pen::new(fonts, Face::Title, 21.0 * u);
     let name = pen.fitted(&name, width);
     pen.shadowed(&name, left, card.y + 25.0 * u, skin::GOLD_PALE);
     let after = left + pen.width(&name) + 16.0 * u;
-    let pen = Pen::new(sprites, Face::Body, 16.0 * u);
+    let pen = Pen::new(fonts, Face::Body, 16.0 * u);
     pen.left(
         &pen.fitted(&traits, (card.right() - 12.0 * u - after).max(0.0)),
         after,
         card.y + 24.0 * u,
         skin::IVORY_DIM,
     );
-    let label = Pen::new(sprites, Face::Body, 16.0 * u);
-    let value = Pen::new(sprites, Face::Title, 20.0 * u);
+    let label = Pen::new(fonts, Face::Body, 16.0 * u);
+    let value = Pen::new(fonts, Face::Title, 20.0 * u);
     let mut x = left;
     for (word, number) in numbers {
         let wide = label.width(word) + value.width(&number) + 5.0 * u;
@@ -413,7 +419,7 @@ fn command_panel(view: &View) {
     } else {
         skin::IVORY
     };
-    let pen = Pen::new(view.pictures.sprites, Face::Body, 17.0 * u);
+    let pen = Pen::new(view.pictures.fonts, Face::Body, 17.0 * u);
     pen.shadowed(
         &pen.fitted(&hint(view), area.w - 32.0 * u),
         area.x + 18.0 * u,
@@ -425,7 +431,7 @@ fn command_panel(view: &View) {
 fn log_panel(view: &View) {
     let u = view.screen.unit;
     let area = view.screen.log;
-    let sprites = view.pictures.sprites;
+    let fonts = view.pictures.fonts;
     skin::wood(view.pictures.art, area, u);
     skin::rail(Rect::new(area.x, area.y, area.w, 4.0 * u), u);
     let page = Rect::new(
@@ -436,7 +442,7 @@ fn log_panel(view: &View) {
     );
     skin::parchment(view.pictures.art, page, u);
     skin::moulding(shrink(page, -5.0 * u), 5.0 * u);
-    let title = Pen::new(sprites, Face::Title, 22.0 * u);
+    let title = Pen::new(fonts, Face::Title, 22.0 * u);
     let middle = page.x + page.w * 0.5;
     title.centered("Battle log", middle, page.y + 22.0 * u, skin::RUBRIC);
     let half = title.width("Battle log") * 0.5 + 14.0 * u;
@@ -453,7 +459,7 @@ fn log_panel(view: &View) {
             faded(skin::BRASS_DEEP, 0.7),
         );
     }
-    let pen = Pen::new(sprites, Face::Body, 16.5 * u);
+    let pen = Pen::new(fonts, Face::Body, 16.5 * u);
     let lines = view.log.len();
     let left = page.x + 18.0 * u;
     if lines == 0 {
@@ -485,7 +491,7 @@ fn tooltip(view: &View) {
         return;
     };
     let u = view.screen.unit;
-    let pen = Pen::new(view.pictures.sprites, Face::Body, 19.0 * u);
+    let pen = Pen::new(view.pictures.fonts, Face::Body, 19.0 * u);
     let width = pen.width(tip) + 30.0 * u;
     let x = (view.pointer.x + 18.0 * u).min(view.screen.size.x - view.screen.edge - width);
     let y = (view.pointer.y + 22.0 * u).min(view.screen.turns.y - 40.0 * u);
@@ -511,7 +517,7 @@ fn dialog_frame(pictures: Pictures, screen: &ScreenLayout, dialog: &Dialog) {
     skin::parchment(pictures.art, shrink(r, 4.0 * u), u);
     skin::moulding(outer, 9.0 * u);
     skin::filigree(shrink(r, 4.0 * u), u);
-    let pen = Pen::new(pictures.sprites, Face::Title, 34.0 * u);
+    let pen = Pen::new(pictures.fonts, Face::Title, 34.0 * u);
     pen.centered(
         &pen.fitted(&dialog.title, r.w - 76.0 * u),
         r.x + r.w * 0.5,
@@ -539,7 +545,7 @@ pub fn message_box(
             Some(text) => (text, Face::Title, 21.0, skin::RUBRIC),
             None => (line.as_str(), Face::Body, 19.0, skin::INK),
         };
-        let pen = Pen::new(pictures.sprites, face, size * u);
+        let pen = Pen::new(pictures.fonts, face, size * u);
         let text = pen.fitted(text, r.w - 40.0 * u);
         pen.centered(&text, r.x + r.w * 0.5, y, color);
         if heading.is_some() {

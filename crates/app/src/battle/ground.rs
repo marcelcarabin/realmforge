@@ -9,11 +9,9 @@ use super::skin;
 use super::theme::{boxed_height, Theme};
 use super::SideArt;
 use crate::art;
-use crate::sprites::Sprites;
 use macroquad::prelude::*;
-use realm_adventure::Terrain;
 use realm_combat::Side;
-use realm_core::{Hex, ResourceKind};
+use realm_core::Hex;
 
 /// Shape of the painted backdrops.
 const BACKDROP_ASPECT: f32 = 1344.0 / 768.0;
@@ -75,27 +73,12 @@ pub fn backdrop(pictures: Pictures, theme: Theme, screen: &ScreenLayout) {
                 .min(screen.size.y - area.y)
                 .max(area.h);
             art::draw_cover(picture, Rect::new(area.x, area.y, area.w, tall));
-            // Calm it a little so that the armies stand out.
-            draw_rectangle(
-                area.x,
-                area.y,
-                area.w,
-                area.h,
-                Color::new(0.05, 0.03, 0.02, 0.10),
-            );
         }
         None => plain_ground(theme, area),
     }
-    if theme.pale() {
-        // Pale ground would swallow the grid, the glows and the pale creatures.
-        draw_rectangle(
-            area.x,
-            area.y,
-            area.w,
-            area.h,
-            Color::new(0.05, 0.07, 0.13, 0.18),
-        );
-    }
+    // Calm the ground so that the armies and the markings stand out.
+    let dim = theme.dim();
+    draw_rectangle(area.x, area.y, area.w, area.h, dim);
     let u = screen.unit;
     edge_shade(area, 130.0 * u, Color::new(0.03, 0.02, 0.0, 0.52));
     let shade = Color::new(0.0, 0.0, 0.0, 0.34);
@@ -108,18 +91,20 @@ pub fn backdrop(pictures: Pictures, theme: Theme, screen: &ScreenLayout) {
     );
 }
 
-/// The old sprites' stand-ins for a blocked hex.
-fn old_obstacle(sprites: &Sprites, key: &str, feet: Vec2, hex_width: f32) {
-    let sprite = match key {
-        "rock.1" => Some(sprites.pile(ResourceKind::Stone)),
-        "tree.dead" => sprites.terrain_overlay(Terrain::Swamp, 3),
-        "mountain.1" | "mountain.2" => sprites.terrain_overlay(Terrain::Mountain, 2),
-        _ => sprites.terrain_overlay(Terrain::Forest, 0),
-    };
-    let sprite = sprite.unwrap_or_else(|| sprites.pile(ResourceKind::Stone));
-    let scale = hex_width / sprite.size.x.max(1.0);
-    let at = feet - vec2(sprite.size.x * scale * 0.5, sprite.size.y * scale);
-    sprites.draw_sprite(&sprite, at.x, at.y, scale, 0.0, WHITE);
+/// A plain drawn boulder, should an obstacle's picture be missing.
+fn plain_boulder(feet: Vec2, hex_width: f32) {
+    for (x, y, size) in [
+        (-0.18, -0.20, 0.26),
+        (0.17, -0.15, 0.22),
+        (0.0, -0.32, 0.30),
+    ] {
+        disc(
+            feet + vec2(x, y) * hex_width,
+            size * hex_width,
+            rgb(150, 142, 126),
+            rgb(72, 66, 58),
+        );
+    }
 }
 
 /// Something that cannot be crossed, scaled to its hex.
@@ -143,7 +128,7 @@ pub fn obstacle(pictures: Pictures, theme: Theme, layout: &HexLayout, hex: Hex) 
     );
     let feet = centre + vec2(0.0, r * 0.62);
     let Some(picture) = pictures.art.object(key) else {
-        old_obstacle(pictures.sprites, key, feet, wide * 0.95);
+        plain_boulder(feet, wide * 0.9);
         return;
     };
     let tree = key.starts_with("tree.");
@@ -236,7 +221,7 @@ pub fn commander(
 
     disc(centre, radius * 1.04, rgb(66, 48, 36), skin::NIGHT);
     match (&art.hero, &art.champion) {
-        (Some(hero), _) => hero_bust(pictures, &hero.def, side, centre, radius),
+        (Some(hero), _) => hero_bust(pictures, &hero.def, centre, radius),
         (None, Some(unit)) => creature_bust(pictures, unit, side, centre, radius),
         (None, None) => {}
     }
@@ -263,13 +248,13 @@ pub fn commander(
         ),
         None => (art.title, "No commander".to_owned()),
     };
-    let pen = Pen::new(pictures.sprites, Face::Title, 20.0 * u);
+    let pen = Pen::new(pictures.fonts, Face::Title, 20.0 * u);
     pen.centered_shadowed(
         &pen.fitted(name, plate.w - 12.0 * u),
         middle,
         plate.y + 23.0 * u,
         skin::IVORY,
     );
-    let pen = Pen::new(pictures.sprites, Face::Body, 16.0 * u);
+    let pen = Pen::new(pictures.fonts, Face::Body, 16.0 * u);
     pen.centered(&detail, middle, plate.y + 41.0 * u, skin::GOLD);
 }

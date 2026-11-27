@@ -1,5 +1,6 @@
 //! Which ground a battle is fought on, and how big painted things stand on it.
 
+use macroquad::color::Color;
 use macroquad::math::{vec2, Vec2};
 use realm_adventure::Terrain;
 use realm_core::{FactionId, Hex};
@@ -47,6 +48,17 @@ impl Theme {
     /// Ground so light that markings on it must be darker to show.
     pub fn pale(self) -> bool {
         matches!(self, Theme::Shore | Theme::Snow)
+    }
+
+    /// The wash laid over the backdrop so that creatures and markings stand out from it.
+    pub fn dim(self) -> Color {
+        match self {
+            Theme::Grass => Color::new(0.03, 0.06, 0.03, 0.22),
+            Theme::Forest => Color::new(0.02, 0.05, 0.04, 0.20),
+            Theme::Shore => Color::new(0.08, 0.05, 0.04, 0.10),
+            Theme::Snow => Color::new(0.05, 0.08, 0.16, 0.09),
+            Theme::Volcanic => Color::new(0.05, 0.02, 0.02, 0.03),
+        }
     }
 
     /// The painted object standing on a blocked hex, picked by where it lies.
@@ -139,6 +151,14 @@ mod tests {
             assert!(["mountain.1", "tree.snowpine"].contains(&snow), "{snow}");
             assert_eq!(Theme::Volcanic.obstacle_key(hex), "mountain.2");
         }
+    }
+
+    #[test]
+    fn busy_bright_ground_is_calmed_more_than_dark_ground() {
+        let dim = |t: Theme| t.dim().a;
+        assert!(dim(Theme::Grass) > dim(Theme::Shore));
+        assert!(dim(Theme::Forest) > dim(Theme::Snow));
+        assert!(dim(Theme::Snow) > dim(Theme::Volcanic));
     }
 
     #[test]

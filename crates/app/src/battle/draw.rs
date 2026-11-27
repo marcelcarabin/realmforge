@@ -52,20 +52,20 @@ struct Marks {
 fn marks(theme: Theme) -> Marks {
     if theme.pale() {
         Marks {
-            grid: Color::new(0.10, 0.10, 0.16, 0.24),
+            grid: Color::new(0.10, 0.10, 0.16, 0.17),
             reach: [
-                Color::new(0.98, 0.68, 0.10, 0.10),
-                Color::new(0.92, 0.56, 0.04, 0.46),
-                Color::new(0.50, 0.28, 0.0, 0.62),
+                Color::new(1.0, 0.76, 0.20, 0.06),
+                Color::new(0.96, 0.62, 0.06, 0.34),
+                Color::new(0.52, 0.30, 0.0, 0.52),
             ],
         }
     } else {
         Marks {
-            grid: Color::new(1.0, 0.97, 0.86, 0.15),
+            grid: Color::new(1.0, 0.97, 0.86, 0.19),
             reach: [
-                Color::new(1.0, 0.96, 0.74, 0.05),
-                Color::new(1.0, 0.93, 0.62, 0.30),
-                Color::new(1.0, 0.95, 0.72, 0.40),
+                Color::new(1.0, 0.95, 0.70, 0.08),
+                Color::new(1.0, 0.91, 0.55, 0.38),
+                Color::new(1.0, 0.95, 0.72, 0.56),
             ],
         }
     }
@@ -409,7 +409,7 @@ fn projectile(view: &View) {
 fn floats(view: &View) {
     let layout = &view.screen.hex;
     let u = view.screen.unit;
-    let pen = Pen::new(view.pictures.sprites, Face::Title, 28.0 * u);
+    let pen = Pen::new(view.pictures.fonts, Face::Title, 28.0 * u);
     for (i, float) in view.animator.floats().iter().enumerate() {
         let life = float.age / FLOAT_SECONDS;
         let at = layout.center(float.at);
@@ -441,7 +441,7 @@ fn banner(view: &View) {
         _ => return,
     };
     let u = view.screen.unit;
-    let pen = Pen::new(view.pictures.sprites, Face::Title, 38.0 * u);
+    let pen = Pen::new(view.pictures.fonts, Face::Title, 38.0 * u);
     let x = view.screen.size.x * 0.5;
     let y = view.screen.ground.y + 14.0 * u;
     let width = pen.width(&line) + 96.0 * u;

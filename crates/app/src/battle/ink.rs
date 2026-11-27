@@ -3,6 +3,23 @@
 use crate::sprites::Sprites;
 use macroquad::prelude::*;
 
+/// The game's two fonts; `None` means macroquad's default.
+#[derive(Clone, Copy)]
+pub struct Fonts<'a> {
+    title: Option<&'a Font>,
+    body: Option<&'a Font>,
+}
+
+impl<'a> Fonts<'a> {
+    /// The only place the battle screen reaches into the old atlas, which still holds them.
+    pub fn of(sprites: &'a Sprites) -> Self {
+        Self {
+            title: sprites.title_font(),
+            body: sprites.body_font(),
+        }
+    }
+}
+
 /// Which font to write with.
 #[derive(Clone, Copy)]
 pub enum Face {
@@ -18,10 +35,10 @@ pub struct Pen<'a> {
 }
 
 impl<'a> Pen<'a> {
-    pub fn new(sprites: &'a Sprites, face: Face, size: f32) -> Self {
+    pub fn new(fonts: Fonts<'a>, face: Face, size: f32) -> Self {
         let font = match face {
-            Face::Body => sprites.body_font(),
-            Face::Title => sprites.title_font(),
+            Face::Body => fonts.body,
+            Face::Title => fonts.title,
         };
         Self {
             font,

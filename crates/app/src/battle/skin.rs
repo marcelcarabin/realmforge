@@ -1,6 +1,7 @@
 //! The battle's furniture: dark walnut, turned brass, gold filigree, black lacquer and
 //! parchment. Painted wood and parchment textures are used when they exist.
 
+use super::fx::{self, Effect};
 use super::paint::{
     diamond, disc, edge_shade, faded, gradient_h, gradient_v, metal_ring, polyline, rgb, rounded,
     rounded_glow, rounded_ring, shrink,
@@ -207,14 +208,20 @@ pub fn lacquer(r: Rect, radius: f32, u: f32, edge: Color) {
     );
 }
 
+/// How strongly the painted paper shows over the drawn one. At full strength the blocks in
+/// the picture read as a checkerboard.
+const PAPER_GRAIN: f32 = 0.30;
+
 /// Aged paper set into a frame.
 pub fn parchment(art: &Art, r: Rect, u: f32) {
+    gradient_v(r, PAPER_TOP, PAPER_BOTTOM);
     if let Some(texture) = art.texture("parchment") {
-        tiled(texture, r);
-        // Lift it a little so that ink stays crisp.
-        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.98, 0.92, 0.74, 0.30));
+        let faint = Effect {
+            fade: PAPER_GRAIN,
+            ..Effect::default()
+        };
+        fx::with(faint, || tiled(texture, r));
     } else {
-        gradient_v(r, PAPER_TOP, PAPER_BOTTOM);
         let flecks = ((r.w * r.h) / (u * u * 1500.0)).min(220.0) as u32;
         for i in 0..flecks {
             let at = vec2(

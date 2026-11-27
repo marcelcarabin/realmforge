@@ -165,7 +165,7 @@ pub fn draw_plaque(
 ) {
     let u = (pose.radius / 31.0).max(0.55);
     let a = pose.opacity;
-    let pen = Pen::new(pictures.sprites, Face::Title, 18.0 * u);
+    let pen = Pen::new(pictures.fonts, Face::Title, 18.0 * u);
     let text = count.to_string();
     let width = (pen.width(&text) + 18.0 * u).max(34.0 * u).round();
     let height = (21.0 * u).round();
