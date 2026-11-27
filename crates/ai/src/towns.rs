@@ -3,7 +3,7 @@
 use crate::strength::{army_strength, stack_strength};
 use crate::targets::main_hero;
 use realm_content::{BuildingDef, BuildingEffect, Content};
-use realm_core::{Army, BuildingId, HeroId, ResourceKind, Resources, TownId, UnitId};
+use realm_core::{Army, BuildingId, HeroId, PlayerId, ResourceKind, Resources, TownId, UnitId};
 use realm_game::GameSession;
 use realm_town::Town;
 
@@ -164,6 +164,22 @@ fn next_building(session: &GameSession, town: &Town) -> Option<BuildingId> {
     if let Some(step) = chain.iter().find(|b| ready(b)) {
         return Some(step.id.clone());
     }
+    // Only resources in the way: a market turns gold into them.
+    if session.markets_owned(session.world.current_player) == 0 {
+        if let Some(market) = missing
+            .iter()
+            .find(|b| b.effect == BuildingEffect::Market && ready(b))
+        {
+            let wanting = chain.iter().any(|step| {
+                step.requires.iter().all(|r| town.has_building(r))
+                    && !stock.covers(&step.cost)
+                    && stock.gold >= step.cost.gold + market.cost.gold
+            });
+            if wanting {
+                return Some(market.id.clone());
+            }
+        }
+    }
 
     let reserved = chain
         .iter()
@@ -177,8 +193,16 @@ fn next_building(session: &GameSession, town: &Town) -> Option<BuildingId> {
     missing
         .iter()
         .filter(|b| ready(b) && (chain.is_empty() || spares_the_goal(b)))
-        // Income pays for everything else. The rest waits until every dwelling stands.
-        .filter(|b| chain.is_empty() || matches!(b.effect, BuildingEffect::Income(_)))
+        // Income pays for everything else, and a fort guards it if the gold is spare. The
+        // rest waits until every dwelling stands.
+        .filter(|b| {
+            chain.is_empty()
+                || match b.effect {
+                    BuildingEffect::Income(_) => true,
+                    BuildingEffect::Fort { .. } => stock.gold >= reserved.gold + b.cost.gold,
+                    _ => false,
+                }
+        })
         .min_by_key(|b| (priority(b), b.id.clone()))
         .map(|b| b.id.clone())
 }
@@ -212,14 +236,15 @@ fn priority(building: &BuildingDef) -> (u8, i64) {
         BuildingEffect::Dwelling { tier } => (0, i64::from(tier)),
         BuildingEffect::Income(income) => (1, income.gold),
         BuildingEffect::DwellingUpgrade { tier, .. } => (2, i64::from(tier)),
-        BuildingEffect::Tavern => (3, 0),
-        BuildingEffect::SpellGuild { level } => (4, i64::from(level)),
-        BuildingEffect::Fort { .. } => (5, 0),
+        BuildingEffect::Fort { .. } => (3, 0),
+        BuildingEffect::Tavern => (4, 0),
+        BuildingEffect::SpellGuild { level } => (5, i64::from(level)),
         BuildingEffect::Market => (6, 0),
     }
 }
 
 fn build(session: &mut GameSession, town: TownId) {
+    barter_for_next_step(session, town);
     let choice = session
         .town(town)
         .filter(|t| !t.built_today)
@@ -227,6 +252,100 @@ fn build(session: &mut GameSession, town: TownId) {
     if let Some(building) = choice {
         // `next_building` only offers what the town accepts; a refusal changes nothing.
         let _ = session.build(town, &building);
+    }
+}
+
+/// Buys what tomorrow's step towards the next dwelling is short of, selling only what the
+/// dwelling does not need. Trades nothing unless that covers the whole shortfall.
+fn barter_for_next_step(session: &mut GameSession, town: TownId) {
+    let player = session.world.current_player;
+    let Some(t) = session.town(town).filter(|t| !t.built_today) else {
+        return;
+    };
+    let chain = dwelling_chain(session, t);
+    let Some(step) = chain
+        .iter()
+        .find(|b| b.requires.iter().all(|r| t.has_building(r)))
+    else {
+        return;
+    };
+    let wanted = step.cost;
+    let mut reserved = chain
+        .iter()
+        .fold(Resources::default(), |sum, b| sum + b.cost);
+    // Gold keeps coming in, so only today's price is held back.
+    reserved.gold = wanted.gold + GOLD_RESERVE;
+    if let Some(trades) = shopping_list(session, player, &wanted, &reserved) {
+        for (give, get, amount) in trades {
+            // Priced from the same stock and rates just above; a refusal changes nothing.
+            let _ = session.trade(player, give, get, amount);
+        }
+    }
+}
+
+/// Trades, as `(give, get, offer)`, that would leave the player able to pay `wanted`
+/// without dipping into what is `reserved`. `None` if trading cannot get there.
+fn shopping_list(
+    session: &GameSession,
+    player: PlayerId,
+    wanted: &Resources,
+    reserved: &Resources,
+) -> Option<Vec<(ResourceKind, ResourceKind, i64)>> {
+    let mut stock = session.world.player(player)?.resources;
+    let mut trades = Vec::new();
+    for get in ResourceKind::ALL {
+        // Other resources go first, so that gold is spent only when they run out.
+        let sources = ResourceKind::ALL
+            .into_iter()
+            .skip(1)
+            .chain([ResourceKind::Gold]);
+        for give in sources.filter(|&give| give != get) {
+            let short = wanted.get(get) - stock.get(get);
+            let spare = stock.get(give) - reserved.get(give).max(wanted.get(give));
+            if short <= 0 || spare <= 0 {
+                continue;
+            }
+            let price = session.trade_price(player, give, get, short).ok()?;
+            let Ok(trade) = session.trade_quote(player, give, get, price.min(spare)) else {
+                continue;
+            };
+            *stock.get_mut(give) -= trade.paid;
+            *stock.get_mut(get) += trade.received;
+            trades.push((give, get, trade.paid));
+        }
+        if stock.get(get) < wanted.get(get) {
+            return None;
+        }
+    }
+    Some(trades)
+}
+
+/// Buys the other resources a creature costs when gold is plentiful, for as many of the
+/// `waiting` creatures as the spare gold covers.
+fn barter_for_recruits(session: &mut GameSession, cost: &Resources, reserve: i64, waiting: u32) {
+    let player = session.world.current_player;
+    if session.markets_owned(player) == 0 {
+        return;
+    }
+    if ResourceKind::ALL.iter().skip(1).all(|&k| cost.get(k) == 0) {
+        return;
+    }
+    let stock = session.current_player().resources;
+    for count in (1..=waiting).rev() {
+        let mut wanted = cost.scaled(i64::from(count));
+        // Everything but spare gold stays put.
+        wanted.gold += reserve;
+        let mut reserved = stock;
+        reserved.gold = wanted.gold;
+        if stock.covers(&wanted) {
+            return;
+        }
+        if let Some(trades) = shopping_list(session, player, &wanted, &reserved) {
+            for (give, get, amount) in trades {
+                let _ = session.trade(player, give, get, amount);
+            }
+            return;
+        }
     }
 }
 
@@ -316,6 +435,7 @@ fn recruit(session: &mut GameSession, town: TownId) {
             continue;
         };
         let reserve = gold_reserve(session, town);
+        barter_for_recruits(session, &cost, reserve, waiting);
         let count = affordable(&cost, &session.current_player().resources, reserve, waiting);
         if count > 0 {
             make_room(session, town, &unit, count);
@@ -350,7 +470,6 @@ fn make_room(session: &mut GameSession, town: TownId, unit: &UnitId, count: u32)
 mod tests {
     use super::*;
     use crate::testing::two_computers;
-    use realm_core::PlayerId;
 
     #[test]
     fn affordable_keeps_the_gold_reserve() {
@@ -441,6 +560,75 @@ mod tests {
         s.world.players[0].resources.gold = cost + 100;
         recruit(&mut s, town);
         assert!(s.world.players[0].resources.gold >= cost);
+    }
+
+    /// A town with a market, plenty of gold and nothing else, whose next dwelling needs
+    /// timber it does not have.
+    fn short_of_timber() -> (GameSession, TownId) {
+        let mut s = two_computers();
+        let town = s
+            .towns
+            .iter()
+            .find(|t| t.owner == Some(PlayerId(0)))
+            .expect("town")
+            .id;
+        s.world.players[0].resources = Resources {
+            gold: 100_000,
+            timber: 100,
+            ..Resources::default()
+        };
+        let step = next_step(&s, s.town(town).expect("town")).expect("a step");
+        assert!(step.cost.timber > 0, "{}", step.id);
+        s.world.players[0].resources.timber = 0;
+        (s, town)
+    }
+
+    #[test]
+    fn buys_what_the_next_dwelling_lacks() {
+        let (mut s, town) = short_of_timber();
+        s.world.players[0].resources.timber = 100;
+        s.build(town, &BuildingId::new("common.market"))
+            .expect("market");
+        s.towns[town.0 as usize].built_today = false;
+        s.world.players[0].resources.timber = 0;
+        let next = next_step(&s, s.town(town).expect("town"))
+            .expect("a step")
+            .id
+            .clone();
+        build(&mut s, town);
+        assert!(
+            s.town(town).expect("town").has_building(&next),
+            "{:?}",
+            s.log
+        );
+    }
+
+    #[test]
+    fn puts_up_a_market_when_a_resource_is_all_that_is_missing() {
+        let (mut s, town) = short_of_timber();
+        let market = BuildingId::new("common.market");
+        // Enough timber for the market itself, not enough for the dwelling.
+        s.world.players[0].resources.timber =
+            s.content.building(&market).expect("market").cost.timber;
+        build(&mut s, town);
+        assert!(
+            s.town(town).expect("town").has_building(&market),
+            "{:?}",
+            s.log
+        );
+    }
+
+    #[test]
+    fn does_not_trade_unless_the_whole_shortfall_can_be_covered() {
+        let (mut s, town) = short_of_timber();
+        s.world.players[0].resources.timber = 100;
+        s.build(town, &BuildingId::new("common.market"))
+            .expect("market");
+        s.towns[town.0 as usize].built_today = false;
+        s.world.players[0].resources = Resources::gold(GOLD_RESERVE + 10);
+        let before = s.world.players[0].resources;
+        build(&mut s, town);
+        assert_eq!(s.world.players[0].resources, before);
     }
 
     #[test]

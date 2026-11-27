@@ -1,6 +1,6 @@
 //! Choosing where a hero should go next.
 
-use crate::strength::{army_strength, outmatches, stack_strength, wanted_percent};
+use crate::strength::{army_strength, behind_fort, outmatches, stack_strength, wanted_percent};
 use crate::towns;
 use realm_adventure::{path, reachable_today, AdventureEvent, MapObject, Path, World};
 use realm_core::{Hero, HeroId, PlayerId, ResourceKind, Tile, TownId};
@@ -15,9 +15,9 @@ const UNLIMITED: i32 = i32::MAX / 2;
 /// The computer leaves its rivals' towns alone for this many days, so that every player,
 /// human ones included, has time to build up before the first siege.
 const OPENING_DAYS: u32 = 14;
-/// Before besieging a rival the main hero wants at least this share of the strength of
+/// Before besieging a rival the main hero wants to be at least this strong, in percent of
 /// that rival's strongest field army.
-const FIELD_ARMY_PERCENT: u64 = 80;
+const FIELD_ARMY_PERCENT: u64 = 100;
 /// The most that waiting troops can be worth: less than taking an enemy town.
 const MOST_FOR_TROOPS: u64 = 20_000;
 /// What troops that would at least double the army can be worth: more than any town.
@@ -119,7 +119,13 @@ fn prizes(session: &GameSession, chooser: &Chooser) -> Vec<(Tile, u64)> {
     for foe in world.heroes.iter().filter(|h| h.owner != me) {
         // A battle cannot be fought against a hero without creatures.
         let strength = army_strength(&session.content, &foe.army);
-        if !foe.army.is_empty() && outmatches(chooser.strength, strength, chooser.percent) {
+        // In its own town it fights from behind the fort.
+        let fort = session
+            .town_at(foe.position)
+            .filter(|t| t.owner == Some(foe.owner))
+            .map_or(0, |t| session.fort_bonus(t.id));
+        let defense = behind_fort(strength, fort);
+        if !foe.army.is_empty() && outmatches(chooser.strength, defense, chooser.percent) {
             found.push((foe.position, hero_value(strength)));
         }
     }
@@ -171,7 +177,10 @@ fn town_value(session: &GameSession, chooser: &Chooser, id: TownId) -> u64 {
     if town.owner.is_some() && session.world.date.day <= OPENING_DAYS {
         return 0;
     }
-    let defenders = army_strength(&session.content, &town.garrison);
+    let defenders = behind_fort(
+        army_strength(&session.content, &town.garrison),
+        session.fort_bonus(id),
+    );
     let winnable = (town.garrison.is_empty()
         || outmatches(chooser.strength, defenders, chooser.percent))
         && town
@@ -299,6 +308,35 @@ mod tests {
             .clone();
         s.world.heroes[1].army.add(&unit, 500);
         assert_eq!(town_value(&s, &chooser, rival), 0);
+    }
+
+    #[test]
+    fn a_fort_calls_for_a_stronger_attacker() {
+        let mut s = two_computers();
+        s.world.date.day = OPENING_DAYS + 1;
+        s.world.heroes.retain(|h| h.owner == PlayerId(0));
+        let hero = s.world.heroes[0].clone();
+        let rival = s
+            .towns
+            .iter()
+            .position(|t| t.owner == Some(PlayerId(1)))
+            .expect("rival town");
+        let unit = hero.army.stacks().next().expect("stack").unit.clone();
+        s.towns[rival].garrison.add(&unit, 100);
+        let garrison = army_strength(&s.content, &s.towns[rival].garrison);
+        // Just enough against the garrison in the open.
+        let chooser = Chooser {
+            hero: &hero,
+            strength: garrison * 3 / 2,
+            main: true,
+            percent: 150,
+        };
+        let id = s.towns[rival].id;
+        assert!(town_value(&s, &chooser, id) > 0);
+        s.towns[rival]
+            .built
+            .push(realm_core::BuildingId::new("common.fort"));
+        assert_eq!(town_value(&s, &chooser, id), 0);
     }
 
     #[test]

@@ -37,6 +37,8 @@ struct Record {
     built: BTreeSet<String>,
     /// Creature types that ever served in a hero's army or an owned garrison.
     fielded: BTreeSet<String>,
+    trades: u32,
+    spells_learnt: u32,
     /// Longest single computer turn, in milliseconds, and all turns together.
     slowest_turn_ms: u128,
     turn_ms: u128,
@@ -152,6 +154,12 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
             }
             if line.ends_with("has been captured.") {
                 r.captures += 1;
+            }
+            if line.starts_with("Traded ") {
+                r.trades += 1;
+            }
+            if line.contains(" learns ") {
+                r.spells_learnt += 1;
             }
             if line.contains("could not start") {
                 r.errors.push(line.clone());
@@ -549,6 +557,14 @@ fn report(content: &Content, all: &[Spec], results: &[(usize, Result<Record, Str
             std::thread::available_parallelism().map_or(4, |n| n.get()),
         );
     }
+    let per_game = |f: fn(&Record) -> u32| {
+        games.iter().map(|(_, r)| u64::from(f(r))).sum::<u64>() as f64 / games.len().max(1) as f64
+    };
+    println!(
+        "  per game: spells learnt {:.1}, market trades {:.1}",
+        per_game(|r| r.spells_learnt),
+        per_game(|r| r.trades),
+    );
     println!("  stalemate examples:");
     for (spec, r) in games
         .iter()
