@@ -29,7 +29,7 @@ except ImportError:
         raise
     os.execv(REMBG_PYTHON, [str(REMBG_PYTHON), str(Path(__file__).resolve()), *sys.argv[1:]])
 
-VERSION = 1  # bump to reprocess everything after changing how pictures are made
+VERSION = 4  # bump to reprocess everything after changing how pictures are made
 MAX_SIDE = {"unit": 512, "building": 512, "object": 512, "portrait": 384}
 TEXTURE_SIDE = 512
 BACKDROP_WIDTH = 1600
@@ -38,7 +38,30 @@ JPEG_QUALITY = 90
 
 ALPHA_FLOOR = 24  # fainter than this is background haze
 SOLID = 250  # at least this opaque: the colour is the object's own
+CHROMA_SOFT, CHROMA_SOLID = 50, 130  # max-min of RGB: below, trust rembg; above, solid
+OFF_BALANCE = 0.22  # share of the width the feet may sit from the body's middle
 ISLAND_SHARE = 0.01  # detached blobs smaller than this share of the largest one are dropped
+
+
+def firm_up(rgb, rgba):
+    """rembg leaves flames and bright magic half see-through. The raw background and its shadows
+    are neutral grey, so a strongly coloured pixel that rembg partly kept belongs to the figure.
+    `rgb` is the raw picture, `rgba` the cut-out of it."""
+    border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    background = np.median(border, axis=0)
+    pixels = rgb.astype(np.float32)
+    alpha = rgba[..., 3] / np.float32(255)
+    chroma = pixels.max(axis=2) - pixels.min(axis=2)
+    colourful = np.clip((chroma - CHROMA_SOFT) / (CHROMA_SOLID - CHROMA_SOFT), 0, 1)
+    kept = np.clip((alpha * 255 - ALPHA_FLOOR) / ALPHA_FLOOR, 0, 1)
+    firm = alpha + (1 - alpha) * colourful * kept
+    raised = firm > alpha + 1 / 255
+    # What the colour must have been for this opacity to give the raw pixel over the grey.
+    own = background + (pixels - background) / np.maximum(firm, 1e-3)[..., None]
+    out = rgba.copy()
+    out[raised, :3] = np.clip(np.rint(own[raised]), 0, 255)
+    out[..., 3] = np.rint(firm * 255)
+    return out
 
 
 def clean_alpha(rgba):
@@ -99,14 +122,19 @@ def shrink(image, max_side):
 
 
 def foot_point(rgba):
-    """Middle of what touches the ground: the lowest 8% of the visible figure."""
+    """Middle of what touches the ground: the lowest 8% of the visible figure. When that is far
+    to one side of the body (a flyer's trailing tail), the body's own middle is used."""
     visible = rgba[..., 3] >= 128
     if not visible.any():
         visible = rgba[..., 3] > 0
     ys, xs = np.nonzero(visible)
     bottom = ys.max()
     band = ys >= bottom - max(1, round((bottom - ys.min()) * 0.08))
-    return (float(xs[band].min() + xs[band].max() + 1) / 2, float(bottom + 1))
+    x = float(xs[band].min() + xs[band].max() + 1) / 2
+    body = float(xs.mean()) + 0.5
+    if abs(x - body) > (xs.max() - xs.min() + 1) * OFF_BALANCE:
+        x = body
+    return (x, float(bottom + 1))
 
 
 def blend_seam(pixels, axis):
@@ -134,7 +162,10 @@ def seamless(rgb):
 
 
 def cut_out(image, session):
-    return np.array(rembg.remove(image.convert("RGB"), session=session).convert("RGBA"))
+    # By default rembg multiplies colour by alpha, which turns soft glows and flames dark.
+    # Decontaminating recovers their own colour, with the grey background taken out.
+    cut = rembg.remove(image.convert("RGB"), session=session, decontaminate=True)
+    return firm_up(np.array(image.convert("RGB")), np.array(cut.convert("RGBA")))
 
 
 def make(kind, cutout, image, session):
