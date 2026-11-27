@@ -52,7 +52,7 @@ pub fn chart_colour(kind: Terrain, road: bool, explored: bool) -> Color {
     match (explored, road) {
         (true, true) => style::BRASS,
         (true, false) => terrain::color(kind),
-        (false, _) => style::mix(Color::new(0.13, 0.11, 0.10, 1.0), terrain::color(kind), 0.30),
+        (false, _) => Color::new(0.13, 0.11, 0.10, 1.0),
     }
 }
 
@@ -140,12 +140,12 @@ mod tests {
     }
 
     #[test]
-    fn uncharted_land_shows_faintly_and_keeps_its_roads_to_itself() {
+    fn uncharted_land_gives_nothing_away() {
         let grass = chart_colour(Terrain::Grass, false, true);
         let unknown = chart_colour(Terrain::Grass, false, false);
-        // Far darker than explored ground, yet not the same for all kinds of land.
+        // Far darker than explored ground, and the same for every kind of land.
         assert!(brightness(unknown) < brightness(grass) * 0.6);
-        assert_ne!(unknown, chart_colour(Terrain::Water, false, false));
+        assert_eq!(unknown, chart_colour(Terrain::Water, false, false));
         assert_eq!(unknown, chart_colour(Terrain::Grass, true, false));
         assert_ne!(grass, chart_colour(Terrain::Grass, true, true));
     }
