@@ -1,4 +1,104 @@
 {
+ "object/town.emberkin": {
+  "file": "object/town.emberkin.png",
+  "width": 512,
+  "height": 433,
+  "anchor": [
+   257.5,
+   422.0
+  ],
+  "source": "4:True:isnet-general-use:59498231ea97a7f547151d0c9d1217611f3aedd0"
+ },
+ "object/town.tidewardens": {
+  "file": "object/town.tidewardens.png",
+  "width": 512,
+  "height": 443,
+  "anchor": [
+   253.5,
+   432.0
+  ],
+  "source": "4:True:isnet-general-use:8c6c4d124bc91ef86c4e28d4d76f2f665a800be0"
+ },
+ "portrait/brinn_wickhollow": {
+  "file": "portrait/brinn_wickhollow.png",
+  "width": 384,
+  "height": 384,
+  "anchor": [
+   192.0,
+   384.0
+  ],
+  "source": "4:False:-:0e41edd3fedce0d9ec08eae6ca592a4a9efbe71a"
+ },
+ "portrait/dorran_slagwell": {
+  "file": "portrait/dorran_slagwell.png",
+  "width": 384,
+  "height": 384,
+  "anchor": [
+   192.0,
+   384.0
+  ],
+  "source": "4:False:-:0b6843a64685ee25848cfcf60a30628fb7ad0d07"
+ },
+ "portrait/ignis_morrow": {
+  "file": "portrait/ignis_morrow.png",
+  "width": 384,
+  "height": 384,
+  "anchor": [
+   192.0,
+   384.0
+  ],
+  "source": "4:False:-:ded676e1103a0bae48277a0a08e7252e00c89894"
+ },
+ "portrait/kestra_vael": {
+  "file": "portrait/kestra_vael.png",
+  "width": 384,
+  "height": 384,
+  "anchor": [
+   192.0,
+   384.0
+  ],
+  "source": "4:False:-:3daf914573efade92513564414ea44c6d67259a9"
+ },
+ "portrait/maren_tidewell": {
+  "file": "portrait/maren_tidewell.png",
+  "width": 384,
+  "height": 384,
+  "anchor": [
+   192.0,
+   384.0
+  ],
+  "source": "4:False:-:01ad2d3639a36a672f40901d4a25f215230167b1"
+ },
+ "portrait/orla_quillmere": {
+  "file": "portrait/orla_quillmere.png",
+  "width": 384,
+  "height": 384,
+  "anchor": [
+   192.0,
+   384.0
+  ],
+  "source": "4:False:-:814a2c90544ed9738817c3deccff83653d94a4a7"
+ },
+ "portrait/peregrin_moss": {
+  "file": "portrait/peregrin_moss.png",
+  "width": 384,
+  "height": 384,
+  "anchor": [
+   192.0,
+   384.0
+  ],
+  "source": "4:False:-:53faa7c1637f48faf400eb8487dc4111eda59de8"
+ },
+ "portrait/sylvine_ashgrove": {
+  "file": "portrait/sylvine_ashgrove.png",
+  "width": 384,
+  "height": 384,
+  "anchor": [
+   192.0,
+   384.0
+  ],
+  "source": "4:False:-:4baf1c1b45286de4376ae410b3e6c5a69b39c81a"
+ },
  "unit/emberkin.anvilguard": {
   "file": "unit/emberkin.anvilguard.png",
   "width": 394,
@@ -49,6 +149,16 @@
   ],
   "source": "4:True:isnet-general-use:4390c36a069532be031c6cf388c54490b84083c9"
  },
+ "unit/emberkin.magma_sovereign": {
+  "file": "unit/emberkin.magma_sovereign.png",
+  "width": 512,
+  "height": 423,
+  "anchor": [
+   299.0,
+   422.0
+  ],
+  "source": "4:True:isnet-general-use:f5e6b364a21eb3a1ce3d671816c84f55bfb631a5"
+ },
  "unit/emberkin.slag_hauler": {
   "file": "unit/emberkin.slag_hauler.png",
   "width": 512,
@@ -58,5 +168,145 @@
    499.0
   ],
   "source": "4:True:isnet-general-use:ba74cd34700912d7763391777e4c829523333bdd"
+ },
+ "unit/thornfolk.bramble_ram": {
+  "file": "unit/thornfolk.bramble_ram.png",
+  "width": 477,
+  "height": 512,
+  "anchor": [
+   214.5,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:ab8403c607560b88ae1fcbe9bc20a7a028ae72a8"
+ },
+ "unit/thornfolk.canopy_hawk": {
+  "file": "unit/thornfolk.canopy_hawk.png",
+  "width": 512,
+  "height": 500,
+  "anchor": [
+   280.0,
+   499.0
+  ],
+  "source": "4:True:isnet-general-use:af89fe0890459422711aec1f54fa2c165df76492"
+ },
+ "unit/thornfolk.elder_treant": {
+  "file": "unit/thornfolk.elder_treant.png",
+  "width": 440,
+  "height": 512,
+  "anchor": [
+   222.0,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:b6bd25d0da4ddf3bb5f9dd4ace5f30ded5efe03f"
+ },
+ "unit/thornfolk.hollow_slinger": {
+  "file": "unit/thornfolk.hollow_slinger.png",
+  "width": 436,
+  "height": 512,
+  "anchor": [
+   214.5,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:3fb221738a2ca77830f2b2d81163cd9914b65cf8"
+ },
+ "unit/thornfolk.sprout": {
+  "file": "unit/thornfolk.sprout.png",
+  "width": 512,
+  "height": 509,
+  "anchor": [
+   279.5,
+   509.0
+  ],
+  "source": "4:True:isnet-general-use:18c2478fd61f3e6a27f5ac955d7c39752d57cec6"
+ },
+ "unit/thornfolk.worldroot_guardian": {
+  "file": "unit/thornfolk.worldroot_guardian.png",
+  "width": 506,
+  "height": 512,
+  "anchor": [
+   253.0,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:40d6a5b2827ecfd968b7589f2a954835ef713886"
+ },
+ "unit/thornfolk.wyrdbough_warden": {
+  "file": "unit/thornfolk.wyrdbough_warden.png",
+  "width": 338,
+  "height": 512,
+  "anchor": [
+   188.5,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:ce6b2795d8263f9773f352b52212b3dbfabbf7dc"
+ },
+ "unit/tidewardens.brine_warden": {
+  "file": "unit/tidewardens.brine_warden.png",
+  "width": 383,
+  "height": 512,
+  "anchor": [
+   193.5,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:35c3035e86f5757073d3d65fcb431d3a2e4f6072"
+ },
+ "unit/tidewardens.coral_bulwark": {
+  "file": "unit/tidewardens.coral_bulwark.png",
+  "width": 464,
+  "height": 512,
+  "anchor": [
+   214.5,
+   512.0
+  ],
+  "source": "4:True:isnet-general-use:5fc9385a1a3951e34b5240ee94a2c530a1ef78c9"
+ },
+ "unit/tidewardens.gull_skirmisher": {
+  "file": "unit/tidewardens.gull_skirmisher.png",
+  "width": 498,
+  "height": 512,
+  "anchor": [
+   295.0,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:6ce41a8f78d31c9867ea608d789fbdde442b0dd8"
+ },
+ "unit/tidewardens.leviathan_regent": {
+  "file": "unit/tidewardens.leviathan_regent.png",
+  "width": 506,
+  "height": 512,
+  "anchor": [
+   254.0,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:2338610437d198a031840f0eac500fe2976db234"
+ },
+ "unit/tidewardens.reed_archer": {
+  "file": "unit/tidewardens.reed_archer.png",
+  "width": 398,
+  "height": 512,
+  "anchor": [
+   196.0,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:304cf1e2d63bef2b2cd4d4045f641411271ed124"
+ },
+ "unit/tidewardens.shoreling": {
+  "file": "unit/tidewardens.shoreling.png",
+  "width": 370,
+  "height": 512,
+  "anchor": [
+   213.5,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:c555f82337a147f9c224c2ba2328e4f58ff40f98"
+ },
+ "unit/tidewardens.surge_lancer": {
+  "file": "unit/tidewardens.surge_lancer.png",
+  "width": 451,
+  "height": 512,
+  "anchor": [
+   232.0,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:c048004c92ed72fbc496ca8bdac024bbf44895a5"
  }
 }
