@@ -91,8 +91,8 @@ fn load_save(app: &mut Game, state: &mut State, path: &Path) {
 
 fn load_list(app: &mut Game, state: &mut State, ui: &mut Ui) {
     let list = state.menu.saves.clone().unwrap_or_default();
-    ui.panel(ui.frame_rect(470.0, 300.0, 500.0, 570.0));
-    let title = ui.frame_rect(470.0, 312.0, 500.0, 40.0);
+    ui.panel(ui.frame_rect(470.0, 288.0, 500.0, 596.0));
+    let title = ui.frame_rect(470.0, 304.0, 500.0, 40.0);
     ui.display("Saved games", title, HEADING, GOLD);
     if list.is_empty() {
         ui.text_centered("No saves yet.", ui.frame_rect(470.0, 400.0, 500.0, 30.0), BODY, TAN);
@@ -108,14 +108,14 @@ fn load_list(app: &mut Game, state: &mut State, ui: &mut Ui) {
     let mut chosen = None;
     for (row, path) in list.iter().skip(state.menu.first_save).take(SAVES_SHOWN).enumerate() {
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        if ui.button(ui.frame_rect(500.0, 360.0 + row as f32 * 43.0, 440.0, 36.0), &name, true) {
+        if ui.button(ui.frame_rect(500.0, 352.0 + row as f32 * 42.0, 440.0, 36.0), &name, true) {
             chosen = Some(path.clone());
         }
     }
     if list.len() > SAVES_SHOWN {
-        ui.text_centered("Scroll for more", ui.frame_rect(470.0, 792.0, 500.0, 20.0), SMALL, TAN);
+        ui.text_centered("Scroll for more", ui.frame_rect(470.0, 776.0, 500.0, 20.0), SMALL, TAN);
     }
-    if ui.button(ui.frame_rect(620.0, 818.0, 200.0, 40.0), "Back", true) || is_key_pressed(KeyCode::Escape) {
+    if ui.button(ui.frame_rect(620.0, 808.0, 200.0, 40.0), "Back", true) || is_key_pressed(KeyCode::Escape) {
         state.menu.saves = None;
     }
     if let Some(path) = chosen {

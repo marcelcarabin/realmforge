@@ -36,6 +36,24 @@ pub fn clear_view(props: Vec<Prop>) -> Vec<Prop> {
         .collect()
 }
 
+/// A tree standing by itself on open ground, sometimes with a smaller one behind it. No
+/// two are quite the same size.
+fn lone_trees(props: &mut Vec<Prop>, tile: Tile, key: &'static str, size: Vec2) {
+    let roll = |salt| unit_noise(tile, salt);
+    let at = |x: f32, y: f32, grown: f32, salt| Prop {
+        key,
+        foot: vec2(x, y),
+        size: size * grown,
+        flip: noise(tile, salt).is_multiple_of(2),
+    };
+    let (x, y) = (0.30 + 0.40 * roll(171), 0.68 + 0.28 * roll(172));
+    if roll(174) < 0.28 {
+        let aside = if x < 0.5 { 0.30 } else { -0.30 };
+        props.push(at(x + aside, y - 0.26, 0.55 + 0.20 * roll(175), 176));
+    }
+    props.push(at(x, y, 0.74 + 0.52 * roll(177), 173));
+}
+
 /// Draws rises of the land back from something standing beside them: only the main one of
 /// each tile stays, smaller and centred, so that it never swallows its neighbour. Trees are
 /// narrow enough to stay as they are.
@@ -126,22 +144,12 @@ pub fn scenery(map: &Map, tile: Tile) -> Vec<Prop> {
                 add("rock.1", x, y, 0.46, 0.34, 163);
             }
         }
-        Terrain::Snow if roll(170) < 0.34 => {
-            let (x, y) = spot(171);
-            add("tree.snowpine", x, y, 0.62, 0.84, 173);
-        }
-        Terrain::Swamp if roll(170) < 0.38 => {
-            let (x, y) = spot(171);
-            add("tree.dead", x, y, 0.68, 0.80, 173);
-        }
-        Terrain::Sand if roll(170) < 0.09 => {
-            let (x, y) = spot(171);
-            add("tree.palm", x, y, 0.70, 0.88, 173);
-        }
+        Terrain::Snow if roll(170) < 0.34 => lone_trees(&mut props, tile, "tree.snowpine", vec2(0.62, 0.84)),
+        Terrain::Swamp if roll(170) < 0.40 => lone_trees(&mut props, tile, "tree.dead", vec2(0.70, 0.82)),
+        Terrain::Sand if roll(170) < 0.09 => lone_trees(&mut props, tile, "tree.palm", vec2(0.70, 0.88)),
         Terrain::Grass if roll(170) < 0.035 => {
-            let (x, y) = spot(171);
             let key = if snowy { "tree.snowpine" } else { "tree.oak" };
-            add(key, x, y, 0.56, 0.70, 173);
+            lone_trees(&mut props, tile, key, vec2(0.56, 0.70));
         }
         _ => {}
     }
@@ -401,6 +409,21 @@ mod tests {
         let wood = scenery(&Map::filled(3, 3, Terrain::Forest), Tile::new(1, 1));
         assert_eq!(give_room(wood.clone()), wood);
         assert!(give_room(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn lone_trees_differ_in_size_and_some_come_in_pairs() {
+        let bog = Map::filled(12, 12, Terrain::Swamp);
+        let stands: Vec<Vec<Prop>> = (0..144)
+            .map(|i| scenery(&bog, Tile::new(i % 12, i / 12)))
+            .filter(|s| !s.is_empty())
+            .collect();
+        assert!(stands.iter().any(|s| s.len() == 2));
+        let widths: Vec<f32> = stands.iter().filter_map(|s| s.last()).map(|p| p.size.x).collect();
+        let spread = widths.iter().copied().fold(f32::MIN, f32::max) - widths.iter().copied().fold(f32::MAX, f32::min);
+        assert!(spread > 0.25, "{spread}");
+        // The nearer tree is listed last and stands lower.
+        assert!(stands.iter().all(|s| s.windows(2).all(|w| w[0].foot.y < w[1].foot.y)));
     }
 
     #[test]

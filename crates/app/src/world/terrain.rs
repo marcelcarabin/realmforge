@@ -277,6 +277,8 @@ struct Paint {
     texture: Option<&'static str>,
     /// Multiplied into the texture, to keep the ground quieter than what stands on it.
     tint: Color,
+    /// How strongly the texture shows over the flat colour, 0..1.
+    strength: f32,
 }
 
 fn paint_of(kind: Terrain) -> Paint {
@@ -291,7 +293,10 @@ fn paint_of(kind: Terrain) -> Paint {
     // The mountain painting is squared paving, which reads as a road: bare rock is
     // mottled colour instead.
     let texture = (kind != Terrain::Mountain).then(|| terrain_key(kind));
-    Paint { texture, tint }
+    // The bog's painting has round pools that line up into a grid when repeated: it is
+    // laid thinly, so that the mottling underneath breaks the pattern.
+    let strength = if kind == Terrain::Swamp { 0.55 } else { 1.0 };
+    Paint { texture, tint, strength }
 }
 
 fn times(a: Color, b: Color) -> Color {
@@ -337,6 +342,11 @@ fn layer(
     alphas: &[[f32; POINTS]],
 ) {
     let texture: Option<&Texture2D> = paint.texture.and_then(|key| art.texture(key)).map(|s| &**s);
+    if texture.is_some() && paint.strength < 1.0 {
+        for (patch, alpha) in patches.iter().zip(alphas) {
+            patch.paint(None, 1, |i| faded(mottled(fallback, patch.ground.at[i], patch.ground.light[i]), alpha[i]));
+        }
+    }
     for (patch, alpha) in patches.iter().zip(alphas) {
         patch.paint(texture, REPEAT, |i| {
             let light = patch.ground.light[i];
@@ -344,7 +354,8 @@ fn layer(
                 Some(_) => times(light, paint.tint),
                 None => mottled(fallback, patch.ground.at[i], light),
             };
-            faded(colour, alpha[i])
+            let strength = if texture.is_some() { paint.strength } else { 1.0 };
+            faded(colour, alpha[i] * strength)
         });
     }
     // A second copy at another size, fading in and out, so the repeat cannot be picked out.
@@ -352,7 +363,7 @@ fn layer(
         for (patch, alpha) in patches.iter().zip(alphas) {
             patch.paint(texture, SECOND_REPEAT, |i| {
                 let share = smoothstep(0.35, 0.70, value_noise(patch.ground.at[i] * 0.62, 56)) * 0.62;
-                faded(times(patch.ground.light[i], paint.tint), alpha[i] * share)
+                faded(times(patch.ground.light[i], paint.tint), alpha[i] * share * paint.strength)
             });
         }
     }
@@ -460,7 +471,7 @@ fn roads(art: &Art, patches: &[Patch]) {
             tracks.push(*track);
         }
     }
-    let paint = Paint { texture: Some("road"), tint: Color::new(0.90, 0.88, 0.86, 1.0) };
+    let paint = Paint { texture: Some("road"), tint: Color::new(0.90, 0.88, 0.86, 1.0), strength: 1.0 };
     layer(art, paint, Color::new(0.60, 0.47, 0.28, 1.0), &shown, &tracks);
 }
 
