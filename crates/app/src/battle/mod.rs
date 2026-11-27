@@ -23,13 +23,14 @@ mod token;
 mod turns;
 
 use crate::app::{App, Screen};
+use crate::audio::{cue, Sfx};
 use anim::Animator;
 use figures::Pictures;
 use input::{click_action, command_step, key_command, Command, Mode, Step};
 use layout::ScreenLayout;
 use macroquad::prelude::*;
 use panels::{action_buttons, command_at, continue_dialog, dialog, Button, Dialog};
-use realm_combat::{Action, Battle, BattleEvent, BattleStack, Ending, Side};
+use realm_combat::{Action, AttackKind, Battle, BattleEvent, BattleStack, Ending, Side};
 use realm_core::{HeroDefId, HeroId, Hex, UnitId};
 use realm_game::{GameSession, Opponent, PendingBattle};
 use std::cell::RefCell;
@@ -106,6 +107,8 @@ struct Fight {
     /// How long the computer has been waiting to act.
     thinking: f32,
     error: Option<String>,
+    /// The result has been sounded.
+    cheered: bool,
 }
 
 /// What to tell the player after the battle has been applied to the world.
@@ -190,6 +193,7 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
             log: VecDeque::new(),
             thinking: 0.0,
             error: None,
+            cheered: false,
         }),
     };
     let pictures = Pictures {
@@ -313,6 +317,30 @@ fn hero_of(pending: &PendingBattle, side: Side) -> Option<HeroId> {
     }
 }
 
+/// What a played-back battle event sounds like.
+fn event_sound(event: &BattleEvent) -> Option<Sfx> {
+    match event {
+        BattleEvent::Moved { .. } => Some(Sfx::Step),
+        BattleEvent::Attacked { kind: AttackKind::Shot, .. } => Some(Sfx::Shot),
+        BattleEvent::Attacked { .. } => Some(Sfx::Melee),
+        BattleEvent::SpellCast { .. } => Some(Sfx::Spell),
+        BattleEvent::Died { .. } => Some(Sfx::Death),
+        _ => None,
+    }
+}
+
+/// True when a person owns `side`.
+fn human_owns(session: &GameSession, pending: &PendingBattle, side: Side) -> bool {
+    let owner = match (side, hero_of(pending, side), pending.opponent) {
+        (_, Some(hero), _) => session.world.hero(hero).map(|h| h.owner),
+        (Side::Defender, None, Opponent::Town(id)) => session.town(id).and_then(|t| t.owner),
+        _ => None,
+    };
+    owner
+        .and_then(|id| session.world.player(id))
+        .is_some_and(|p| p.controller == realm_core::Controller::Human)
+}
+
 /// Title and casualty lists shown when the fighting stops.
 fn result_text(session: &GameSession, battle: &Battle, fight: &Fight) -> (String, Vec<String>) {
     let Some(outcome) = battle.outcome() else {
@@ -408,6 +436,9 @@ impl Fight {
 
         let pending = session.battle.as_ref()?;
         for event in self.animator.update(seconds, &pending.battle) {
+            if let Some(sfx) = event_sound(&event) {
+                cue(sfx);
+            }
             self.note(&event, &pending.battle);
         }
         let over = pending.battle.outcome().is_some();
@@ -421,6 +452,10 @@ impl Fight {
         let pending = session.battle.as_ref()?;
         if pending.battle.outcome().is_none() || !self.animator.idle() {
             return None;
+        }
+        if let (false, Some(outcome)) = (self.cheered, pending.battle.outcome()) {
+            self.cheered = true;
+            cue(if human_owns(session, pending, outcome.winner) { Sfx::Victory } else { Sfx::Defeat });
         }
         let (title, lines) = result_text(session, &pending.battle, self);
         let done = continue_dialog(&screen, &title, hud::lines_height(lines.len(), &screen));
@@ -522,7 +557,10 @@ impl Fight {
                 self.error = None;
                 self.animator.push(events);
             }
-            Err(why) => self.error = Some(format!("That order failed: {why}")),
+            Err(why) => {
+                cue(Sfx::Error);
+                self.error = Some(format!("That order failed: {why}"));
+            }
         }
     }
 
