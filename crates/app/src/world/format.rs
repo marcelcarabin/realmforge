@@ -60,6 +60,7 @@ pub fn error_text(content: &Content, error: &GameError) -> String {
             RecruitError::ArmyFull => "The army has no free slot.".into(),
         },
         GameError::Setup(why) => sentence(why),
+        GameError::Transfer(why) => sentence(why),
         other => sentence(&other.to_string()),
     }
 }

@@ -4,11 +4,12 @@ use macroquad::math::{vec2, Rect, Vec2};
 use realm_core::Tile;
 use std::ops::Range;
 
-/// Side of a tile in art pixels.
-const ART: f32 = 16.0;
-/// Zoom is the whole number of screen pixels per art pixel.
-pub const MIN_ZOOM: f32 = 2.0;
-pub const MAX_ZOOM: f32 = 6.0;
+/// Zoom is the side of a tile in design units.
+pub const MIN_ZOOM: f32 = 64.0;
+pub const MAX_ZOOM: f32 = 160.0;
+const DEFAULT_ZOOM: f32 = 96.0;
+/// How much one notch of the wheel changes the zoom.
+const ZOOM_STEP: f32 = 16.0;
 /// Pointer travel, in pixels, beyond which a press is a drag rather than a click.
 const DRAG_SLOP: f32 = 6.0;
 /// Width of the window border that scrolls the map.
@@ -24,7 +25,7 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Self { x: 0.0, y: 0.0, zoom: 3.0 }
+        Self { x: 0.0, y: 0.0, zoom: DEFAULT_ZOOM }
     }
 }
 
@@ -34,9 +35,10 @@ impl Camera {
         self.y = tile.y as f32 + 0.5;
     }
 
-    /// Screen pixels per tile.
-    pub fn tile_px(&self) -> f32 {
-        self.zoom * ART
+    /// Screen pixels per tile at the layout scale `scale`: a whole number, so that
+    /// neighbouring tiles share their edges exactly.
+    pub fn tile_px(&self, scale: f32) -> f32 {
+        (self.zoom * scale).round().max(8.0)
     }
 
     /// Where the map's first tile starts on screen, on a whole pixel.
@@ -86,7 +88,7 @@ impl Camera {
     }
 
     pub fn zoom_by(&mut self, notches: i32) {
-        self.zoom = (self.zoom + notches as f32).round().clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom = (self.zoom + notches as f32 * ZOOM_STEP).clamp(MIN_ZOOM, MAX_ZOOM);
     }
 }
 
@@ -174,7 +176,7 @@ mod tests {
     const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 200.0 };
 
     fn at(x: f32, y: f32) -> Camera {
-        Camera { x, y, zoom: 3.0 }
+        Camera { x, y, zoom: DEFAULT_ZOOM }
     }
 
     #[test]
@@ -228,14 +230,19 @@ mod tests {
     }
 
     #[test]
-    fn tiles_are_whole_multiples_of_the_art_and_land_on_whole_pixels() {
-        let mut c = at(7.3, 3.9);
+    fn tiles_land_on_whole_pixels_at_every_zoom_and_scale() {
+        let mut c = Camera { zoom: MIN_ZOOM, ..at(7.3, 3.9) };
         for _ in 0..8 {
-            assert_eq!(c.tile_px() % ART, 0.0);
-            let r = c.tile_rect(Tile::new(3, 2), VIEW, c.tile_px());
-            assert_eq!((r.x.fract(), r.y.fract()), (0.0, 0.0));
+            let px = c.tile_px(1.111);
+            let r = c.tile_rect(Tile::new(3, 2), VIEW, px);
+            assert_eq!((px.fract(), r.x.fract(), r.y.fract()), (0.0, 0.0, 0.0));
             c.zoom_by(1);
         }
+    }
+
+    #[test]
+    fn the_default_tile_is_ninety_six_design_units() {
+        assert_eq!(Camera::default().tile_px(1.0), 96.0);
     }
 
     #[test]

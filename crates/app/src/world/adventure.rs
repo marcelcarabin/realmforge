@@ -6,20 +6,21 @@ use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
 use super::fog::{self, FogLayer};
 use super::widgets::{layout_scale, snap, Ui, HEADING, SMALL};
-use super::{flow, format, go, map_draw, route, saves, terrain, Game};
+use super::{flow, format, go, map_draw, paint, route, saves, terrain, Game};
 use crate::style::{self, CREAM, TAN};
 use crate::app::{save_dir, Screen};
 use macroquad::prelude::*;
 use realm_adventure::{AdventureEvent, MapObject, Path};
-use realm_core::{HeroId, PlayerId, Tile};
+use realm_core::{Hero, HeroId, PlayerId, Tile};
 use realm_game::GameSession;
+use realm_town::Town;
 
 /// Keyboard and edge scrolling speed, design pixels per second.
 const SCROLL_SPEED: f32 = 800.0;
 pub const PANEL_W: f32 = 344.0;
 pub const STRIP_H: f32 = 56.0;
 /// The bottom band: the minimap at its left, the chronicle beside it.
-pub const LOG_H: f32 = 172.0;
+pub const LOG_H: f32 = 176.0;
 const MINIMAP_W: f32 = 184.0;
 /// Seconds between zoom steps, so that one trackpad swipe does not run through them all.
 const ZOOM_REPEAT: f64 = 0.18;
@@ -32,7 +33,7 @@ pub struct AdventureState {
     scrubbing: bool,
     overview: Overview,
     fog: FogLayer,
-    outlines: map_draw::Outlines,
+    ground: terrain::GroundCache,
     zoomed_at: f64,
     save_key: TapOrHold,
     /// Whose view this is; selection and camera reset when the seat changes.
@@ -174,7 +175,7 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
 
 /// Recentres only when the hero has walked near the edge of what is shown.
 fn keep_in_view(camera: &mut Camera, at: Tile) {
-    let px = camera.tile_px();
+    let px = camera.tile_px(layout_scale());
     let view = map_view(layout_scale());
     let r = camera.tile_rect(at, view, px);
     if r.x < view.x + px || r.y < view.y + px || r.x + r.w > view.x + view.w - px || r.y + r.h > view.y + view.h - px {
@@ -284,13 +285,22 @@ fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32) -> Option
     None
 }
 
+/// Something standing on the map, drawn in order of how low its foot is on screen.
+enum Standing<'a> {
+    Prop(Rect, map_draw::Prop),
+    OldScenery(Tile, Rect),
+    Town(Rect, &'a Town),
+    Object(Tile, Rect, &'a MapObject),
+    Hero(Rect, &'a Hero),
+}
+
 fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
     let world = &session.world;
     let me = world.current_player;
     let (columns, rows) = state.camera.visible_tiles(view, px, world.map.width, world.map.height);
-    // One tile beyond the view, for sprites that reach over their neighbours.
-    let columns = columns.start - 1..columns.end + 1;
-    let rows = rows.start - 1..rows.end + 1;
+    // Two tiles beyond the view, for pictures that reach over their neighbours.
+    let columns = columns.start - 2..columns.end + 2;
+    let rows = rows.start - 1..rows.end + 2;
     let tiles = || {
         let columns = columns.clone();
         rows.clone().flat_map(move |y| columns.clone().map(move |x| Tile::new(x, y)))
@@ -300,19 +310,12 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
     let rect = |tile| camera.tile_rect(tile, view, px);
     let time = get_time() as f32;
 
-    draw_rectangle(view.x, view.y, view.w, view.h, fog::PAPER);
+    draw_rectangle(view.x, view.y, view.w, view.h, fog::MIST);
     let explored: Vec<_> = tiles().filter(|&t| seen(t)).map(|t| (t, rect(t))).collect();
-    terrain::ground(ui, &world.map, &explored, time);
-    for tile in tiles().filter(|&t| seen(t)) {
-        terrain::road(ui, &world.map, tile, rect(tile));
-    }
-    // Trees and peaks, except where something else stands.
-    for tile in tiles().filter(|&t| seen(t) && !world.objects.contains_key(&t)) {
-        terrain::overlay(ui, &world.map, tile, rect(tile), true);
-    }
-    state.fog.draw(world, camera.origin(view, px), px);
+    terrain::ground(ui.art, &mut state.ground, &world.map, &explored, time);
 
-    let plan = state.plan.as_ref().zip(state.selected.and_then(|id| world.hero(id)));
+    let selected = state.selected.and_then(|id| world.hero(id));
+    let plan = state.plan.as_ref().zip(selected);
     if let Some(((_, path), hero)) = plan {
         let today = route::today_steps(&world.map, hero.position, &path.tiles, hero.movement);
         let mut from = hero.position;
@@ -325,38 +328,83 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
         }
     }
 
-    // Row by row, so that whatever stands lower overlaps what stands behind it.
-    for y in rows.clone() {
-        for tile in columns.clone().map(|x| Tile::new(x, y)).filter(|&t| seen(t)) {
-            match world.objects.get(&tile) {
-                Some(MapObject::Town(id)) => {
-                    if let Some(town) = session.town(*id) {
-                        map_draw::town(ui, rect(tile), &town.faction, town.owner, time);
-                    }
+    // How low on screen each thing stands, in tiles.
+    let mut standing: Vec<(f32, Standing)> = Vec::new();
+    let painted = map_draw::has_painted_scenery(ui);
+    for &(tile, r) in &explored {
+        let y = tile.y as f32;
+        match world.objects.get(&tile) {
+            Some(MapObject::Town(id)) => {
+                if let Some(town) = session.town(*id) {
+                    standing.push((y + 0.98, Standing::Town(r, town)));
                 }
-                Some(object) => map_draw::object(ui, tile, rect(tile), object, time),
-                None => {}
             }
-        }
-        for hero in world.heroes.iter().filter(|h| h.position.y == y && seen(h.position)) {
-            let mut r = rect(hero.position);
-            // A hero in a town stands to the lower right so that both can be seen.
-            if matches!(world.objects.get(&hero.position), Some(MapObject::Town(_))) {
-                r = r.offset(vec2(r.w * 0.625, r.h * 0.375));
+            Some(object) => standing.push((y + 0.92, Standing::Object(tile, r, object))),
+            // Trees and peaks, except where something else stands.
+            None if painted => {
+                let mut props = map_draw::scenery(&world.map, tile);
+                let above = Tile::new(tile.x, tile.y - 1);
+                if seen(above) && (world.objects.contains_key(&above) || world.hero_at(above).is_some()) {
+                    props = map_draw::clear_view(props);
+                }
+                for prop in props {
+                    standing.push((y + prop.foot.y, Standing::Prop(r, prop)));
+                }
             }
-            let token = map_draw::HeroToken {
-                def: &hero.def,
-                owner: hero.owner,
-                selected: state.selected == Some(hero.id),
-                phase: hero.id.0 as f32 * 1.7,
-            };
-            map_draw::hero(ui, r, token, &mut state.outlines, time);
+            None => standing.push((y + 1.0, Standing::OldScenery(tile, r))),
         }
     }
+    for hero in world.heroes.iter().filter(|h| seen(h.position)) {
+        let mut r = rect(hero.position);
+        let mut y = hero.position.y as f32 + 0.93;
+        // A hero in a town stands to the lower right so that both can be seen.
+        if matches!(world.objects.get(&hero.position), Some(MapObject::Town(_))) {
+            r = r.offset(vec2(r.w * 0.66, r.h * 0.40).round());
+            y += 0.40;
+        }
+        standing.push((y, Standing::Hero(r, hero)));
+    }
+    standing.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // All scenery shadows lie on the ground, so they are laid together first.
+    for (_, thing) in &standing {
+        if let Standing::Prop(r, prop) = thing {
+            map_draw::prop_shadow(ui, *r, prop);
+        }
+    }
+    for (_, thing) in &standing {
+        match thing {
+            Standing::Prop(r, prop) => map_draw::prop(ui, *r, prop),
+            Standing::OldScenery(tile, r) => map_draw::old_scenery(ui, &world.map, *tile, *r),
+            Standing::Town(r, town) => map_draw::town(ui, *r, &town.faction, town.owner, time),
+            Standing::Object(tile, r, object) => map_draw::object(ui, *tile, *r, object, time),
+            Standing::Hero(r, hero) => {
+                let token = map_draw::HeroToken {
+                    def: &hero.def,
+                    faction: paint::hero_faction(&session.content, &hero.def),
+                    owner: hero.owner,
+                    selected: state.selected == Some(hero.id),
+                    phase: hero.id.0 as f32 * 1.7,
+                };
+                map_draw::hero(ui, *r, token, time);
+            }
+        }
+    }
+    for &(tile, r) in &explored {
+        if let Some(MapObject::Guard { count, .. }) = world.objects.get(&tile) {
+            map_draw::guard_count(ui, r, *count);
+        }
+    }
+}
 
-    if let Some(((to, path), hero)) = state.plan.as_ref().zip(state.selected.and_then(|id| world.hero(id))) {
+/// The mist over the unexplored, and the flag at the end of the planned walk.
+fn draw_veil(session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
+    let world = &session.world;
+    state.fog.draw(world, state.camera.origin(view, px), px);
+    let selected = state.selected.and_then(|id| world.hero(id));
+    if let Some(((to, path), hero)) = state.plan.as_ref().zip(selected) {
         let today = route::today_steps(&world.map, hero.position, &path.tiles, hero.movement);
-        map_draw::destination(ui, rect(*to), today.last().copied().unwrap_or(false), time);
+        let r = state.camera.tile_rect(*to, view, px);
+        map_draw::destination(r, today.last().copied().unwrap_or(false), get_time() as f32);
     }
 }
 
@@ -406,11 +454,13 @@ fn map_tooltip(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rec
 
 /// The strip, the minimap and the chronicle around the map.
 fn draw_surround(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
-    // A dark lip where the map meets the woodwork.
-    let lip = ui.art_scale(2.0);
-    draw_rectangle(view.x, view.y, view.w, lip, style::OUTLINE);
-    draw_rectangle(view.x, view.bottom() - lip, view.w, lip, style::OUTLINE);
-    draw_rectangle(view.right() - lip, view.y, lip, view.h, style::OUTLINE);
+    // The woodwork casts a soft shadow onto the map.
+    let lip = ui.s(18.0);
+    let (dark, clear) = (Color::new(0.0, 0.0, 0.0, 0.55), Color::new(0.0, 0.0, 0.0, 0.0));
+    style::gradient(Rect::new(view.x, view.y, view.w, lip), dark, clear);
+    style::gradient(Rect::new(view.x, view.bottom() - lip, view.w, lip), clear, dark);
+    style::gradient_across(Rect::new(view.right() - lip, view.y, lip, view.h), clear, dark);
+    style::gradient_across(Rect::new(view.x, view.y, lip, view.h), dark, clear);
 
     let player = session.current_player();
     let date = session.world.date;
@@ -421,24 +471,25 @@ fn draw_surround(ui: &Ui, session: &GameSession, state: &mut AdventureState, vie
     let chart = minimap_box();
     ui.panel(chart);
     let map = minimap_of(session);
-    let rim = ui.art_scale(2.0) * 5.0;
+    let rim = ui.line(2.0) * 5.0;
     let well = Rect::new(map.rect.x - rim, map.rect.y - rim, map.rect.w + 2.0 * rim, map.rect.h + 2.0 * rim);
-    style::brass_frame(snap(well), ui.art_scale(2.0));
+    draw_rectangle(well.x, well.y, well.w, well.h, fog::MIST);
     state.overview.draw(session, map, ui.s(2.6));
+    style::brass_frame(snap(well), ui.line(2.0));
     let centre = vec2(state.camera.x, state.camera.y);
     let shown = map.view_box(centre, view.size() / px);
     draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(3.0), CREAM);
 
     let r = snap(Rect::new(chart.right(), chart.y, view.w - chart.w, chart.h));
     ui.panel(r);
-    ui.heading("Chronicle", r.x + ui.s(18.0), r.y + ui.s(34.0), HEADING, r.w - ui.s(36.0));
-    let page = Rect::new(r.x + ui.s(12.0), r.y + ui.s(44.0), r.w - ui.s(24.0), r.h - ui.s(56.0));
+    ui.heading("Chronicle", r.x + ui.s(22.0), r.y + ui.s(41.0), HEADING, r.w - ui.s(44.0));
+    let page = Rect::new(r.x + ui.s(16.0), r.y + ui.s(50.0), r.w - ui.s(32.0), r.h - ui.s(64.0));
     ui.row(page);
     let lines = &session.log[session.log.len().saturating_sub(5)..];
     for (i, line) in lines.iter().enumerate() {
         // Older entries fade.
         let ink = if i + 1 == lines.len() { CREAM } else { TAN };
-        ui.text_fit(line, page.x + ui.s(12.0), page.y + ui.s(22.0 + i as f32 * 21.0), SMALL, ink, page.w - ui.s(24.0));
+        ui.text_fit(line, page.x + ui.s(12.0), page.y + ui.s(21.0 + i as f32 * 20.0), SMALL, ink, page.w - ui.s(24.0));
     }
 }
 
@@ -469,10 +520,11 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
 
     let view = map_view(ui.scale);
     minimap_input(ui, state, minimap_of(session));
-    let clicked = map_input(ui, state, view, state.camera.tile_px());
-    let px = state.camera.tile_px();
+    let clicked = map_input(ui, state, view, state.camera.tile_px(ui.scale));
+    let px = state.camera.tile_px(ui.scale);
     state.camera.clamp(view, px, session.world.map.width, session.world.map.height);
     draw_map(ui, session, state, view, px);
+    draw_veil(session, state, view, px);
     draw_surround(ui, session, state, view, px);
     map_tooltip(ui, session, state, view, px);
     let action = adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y));
