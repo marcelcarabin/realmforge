@@ -4,23 +4,29 @@
 //! for screen state, so what must survive between frames is kept in a thread local here.
 
 mod anim;
+mod digits;
 mod draw;
+mod hud;
+mod ink;
 mod input;
 mod layout;
 mod panels;
+mod scenery;
 #[cfg(test)]
 mod testkit;
 mod text;
 mod token;
+mod turns;
 
 use crate::app::{App, Screen};
+use crate::sprites::Sprites;
 use anim::Animator;
 use input::{click_action, command_step, key_command, Command, Mode, Step};
 use layout::ScreenLayout;
 use macroquad::prelude::*;
 use panels::{action_buttons, command_at, continue_dialog, dialog, Button, Dialog};
 use realm_combat::{Action, Battle, BattleEvent, BattleStack, Ending, Side};
-use realm_core::{HeroId, Hex};
+use realm_core::{HeroDefId, HeroId, Hex};
 use realm_game::{GameSession, Opponent, PendingBattle};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -66,10 +72,24 @@ fn key_of(pending: &PendingBattle) -> BattleKey {
     )
 }
 
+/// The hero standing beside the field.
+struct HeroArt {
+    def: HeroDefId,
+    name: String,
+}
+
+/// How a side is shown.
+struct SideArt {
+    /// Its owner's colour.
+    color: Color,
+    hero: Option<HeroArt>,
+}
+
 /// What the screen remembers while a battle is fought.
 struct Fight {
     key: BattleKey,
     names: Names,
+    sides: [SideArt; 2],
     animator: Animator,
     mode: Mode,
     log: VecDeque<String>,
@@ -95,6 +115,8 @@ thread_local! {
 
 /// Everything the renderer needs for one frame of fighting.
 struct View<'a> {
+    sprites: &'a Sprites,
+    sides: &'a [SideArt; 2],
     screen: &'a ScreenLayout,
     battle: &'a Battle,
     legal: &'a [Action],
@@ -149,6 +171,7 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
         _ => Box::new(Fight {
             key,
             names: names_of(session, pending),
+            sides: sides_of(session, pending),
             animator: Animator::new(&pending.battle),
             mode: Mode::Normal,
             log: VecDeque::new(),
@@ -156,7 +179,7 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
             error: None,
         }),
     };
-    match fight.run(session) {
+    match fight.run(session, &app.sprites) {
         Some(report) => Some(Stage::Report(report)),
         None => Some(Stage::Fighting(fight)),
     }
@@ -165,13 +188,15 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
 fn show_report(app: &mut App, report: Report) -> Option<Stage> {
     let screen = ScreenLayout::new(screen_width(), screen_height());
     let pointer = Vec2::from(mouse_position());
-    let height = draw::lines_height(report.lines.len(), &screen);
+    let height = hud::lines_height(report.lines.len(), &screen);
     let done = continue_dialog(&screen, &report.title, height);
     let confirmed = is_key_pressed(KeyCode::Enter)
         || (is_mouse_button_pressed(MouseButton::Left)
             && command_at(&done.buttons, pointer).is_some());
-    draw::backdrop();
-    draw::message_box(&done, &report.lines, screen.unit, pointer);
+    clear_background(crate::style::BACKDROP);
+    scenery::battleground(&app.sprites, &screen.full_ground());
+    hud::window_frame(&screen);
+    hud::message_box(&app.sprites, &screen, &done, &report.lines, pointer);
     if confirmed {
         app.after_battle();
         None
@@ -199,6 +224,31 @@ fn names_of(session: &GameSession, pending: &PendingBattle) -> Names {
     Names {
         sides: [attacker, defender],
     }
+}
+
+/// Each side's colour and hero, attacker first.
+fn sides_of(session: &GameSession, pending: &PendingBattle) -> [SideArt; 2] {
+    [Side::Attacker, Side::Defender].map(|side| {
+        let hero = hero_of(pending, side);
+        let from_town = match (side, pending.opponent) {
+            (Side::Defender, Opponent::Town(id)) => session.town(id).and_then(|t| t.owner),
+            _ => None,
+        };
+        let owner = hero
+            .and_then(|id| session.world.hero(id))
+            .map(|h| h.owner)
+            .or(from_town);
+        SideArt {
+            color: token::banner_color(owner),
+            hero: hero.and_then(|id| {
+                let def = session.world.hero(id)?.def.clone();
+                Some(HeroArt {
+                    def,
+                    name: session.hero_name(id),
+                })
+            }),
+        }
+    })
 }
 
 /// The hero leading a side, if it has one.
@@ -296,7 +346,7 @@ fn finish(session: &mut GameSession, names: &Names) -> Result<Report, String> {
 
 impl Fight {
     /// One frame of the battle. Returns the report once the player has closed the result.
-    fn run(&mut self, session: &mut GameSession) -> Option<Report> {
+    fn run(&mut self, session: &mut GameSession, sprites: &Sprites) -> Option<Report> {
         let screen = ScreenLayout::new(screen_width(), screen_height());
         let pointer = Vec2::from(mouse_position());
         let clicked = is_mouse_button_pressed(MouseButton::Left);
@@ -311,7 +361,7 @@ impl Fight {
         if !over {
             self.play(session, &screen, pointer, clicked, seconds);
         }
-        self.render(session, &screen, pointer);
+        self.render(session, sprites, &screen, pointer);
 
         // The result box waits for the last blows to be shown.
         let pending = session.battle.as_ref()?;
@@ -319,8 +369,8 @@ impl Fight {
             return None;
         }
         let (title, lines) = result_text(session, &pending.battle, self);
-        let done = continue_dialog(&screen, &title, draw::lines_height(lines.len(), &screen));
-        draw::message_box(&done, &lines, screen.unit, pointer);
+        let done = continue_dialog(&screen, &title, hud::lines_height(lines.len(), &screen));
+        hud::message_box(sprites, &screen, &done, &lines, pointer);
         // A key or click that ended the battle must not also close the result.
         let confirmed = over
             && (is_key_pressed(KeyCode::Enter)
@@ -468,7 +518,13 @@ impl Fight {
         }
     }
 
-    fn render(&self, session: &GameSession, screen: &ScreenLayout, pointer: Vec2) {
+    fn render(
+        &self,
+        session: &GameSession,
+        sprites: &Sprites,
+        screen: &ScreenLayout,
+        pointer: Vec2,
+    ) {
         let Some(pending) = session.battle.as_ref() else {
             return;
         };
@@ -485,6 +541,8 @@ impl Fight {
             .flatten();
         let tooltip = intent.as_ref().and_then(|a| text::estimate(battle, a));
         draw::battlefield(&View {
+            sprites,
+            sides: &self.sides,
             screen,
             battle,
             legal: &legal,

@@ -91,34 +91,79 @@ fn round_axial(q: f32, r: f32) -> Hex {
 pub struct ScreenLayout {
     /// Scale for text and widgets: 1.0 at 1440x900.
     pub unit: f32,
+    /// The whole window.
+    pub size: Vec2,
+    /// Thickness of the frame around the window.
+    pub edge: f32,
     pub header: Rect,
+    /// The painted battleground: scenery, hero platforms and the field.
+    pub ground: Rect,
     pub hex: HexLayout,
+    /// Where each side's hero stands, attacker first.
+    pub platforms: [Rect; 2],
+    /// The turn-order strip.
+    pub turns: Rect,
     pub actions: Rect,
     pub log: Rect,
 }
 
 impl ScreenLayout {
-    /// Divides a `width` x `height` screen: header on top, buttons bottom left, log bottom
-    /// right, and the field in the space between.
+    /// The same screen with the battleground filling the whole frame, for the report.
+    pub fn full_ground(mut self) -> Self {
+        let edge = self.edge;
+        self.ground = Rect::new(
+            edge,
+            edge,
+            self.size.x - 2.0 * edge,
+            self.size.y - 2.0 * edge,
+        );
+        self
+    }
+
+    /// Divides a `width` x `height` screen inside its frame: header on top, then the
+    /// battleground with a hero platform at each side, the turn order, and at the bottom the
+    /// buttons (left) and the log (right).
     pub fn new(width: f32, height: f32) -> Self {
         let unit = (width / 1440.0).min(height / 900.0).max(0.5);
-        let margin = 10.0 * unit;
-        let header = Rect::new(0.0, 0.0, width, 56.0 * unit);
-        let panel_height = 170.0 * unit;
-        let panel_top = height - panel_height;
-        let split = width * 0.58;
-        let actions = Rect::new(0.0, panel_top, split, panel_height);
-        let log = Rect::new(split, panel_top, width - split, panel_height);
-        let field = Rect::new(
-            margin,
-            header.bottom() + margin,
-            width - 2.0 * margin,
-            panel_top - header.bottom() - 2.0 * margin,
-        );
+        let edge = (11.0 * unit).round();
+        let inner = width - 2.0 * edge;
+        let header = Rect::new(edge, edge, inner, (54.0 * unit).round());
+        let panel_height = (150.0 * unit).round();
+        let panel_top = height - edge - panel_height;
+        let split = (inner * 0.6).round();
+        let actions = Rect::new(edge, panel_top, split, panel_height);
+        let log = Rect::new(edge + split, panel_top, inner - split, panel_height);
+        let strip = (62.0 * unit).round();
+        let turns = Rect::new(edge, panel_top - strip, inner, strip);
+        let ground = Rect::new(edge, header.bottom(), inner, turns.y - header.bottom());
+        // Room above the field for the tree line, and beside it for the heroes.
+        let scenery = 58.0 * unit;
+        let wing = 150.0 * unit;
+        let hex = HexLayout::fit(Rect::new(
+            ground.x + wing,
+            ground.y + scenery,
+            ground.w - 2.0 * wing,
+            ground.h - scenery - 8.0 * unit,
+        ));
+        let platform = vec2(132.0 * unit, 210.0 * unit);
+        let top = hex.origin.y + hex.size().y * 0.32 - platform.y * 0.5;
+        let left_margin = hex.origin.x - ground.x;
+        let right_start = hex.origin.x + hex.size().x;
+        let right_margin = ground.right() - right_start;
+        let stand = |x: f32| Rect::new(x, top.max(ground.y + scenery), platform.x, platform.y);
+        let platforms = [
+            stand(ground.x + (left_margin - platform.x) * 0.5),
+            stand(right_start + (right_margin - platform.x) * 0.5),
+        ];
         Self {
             unit,
+            size: vec2(width, height),
+            edge,
             header,
-            hex: HexLayout::fit(field),
+            ground,
+            hex,
+            platforms,
+            turns,
             actions,
             log,
         }
@@ -191,6 +236,42 @@ mod tests {
             assert!(screen.hex.origin.y >= screen.header.bottom() - 0.5);
             assert!(end.y <= screen.log.y + 0.5 && end.y <= screen.actions.y + 0.5);
             assert!(screen.actions.right() <= screen.log.x + 0.5);
+        }
+    }
+
+    #[test]
+    fn the_field_turn_strip_and_hero_platforms_do_not_collide() {
+        for (w, h) in [
+            (1440.0, 900.0),
+            (1210.0, 756.0),
+            (800.0, 600.0),
+            (2560.0, 1000.0),
+            (900.0, 1400.0),
+        ] {
+            let s = ScreenLayout::new(w, h);
+            let field = Rect::new(
+                s.hex.origin.x,
+                s.hex.origin.y,
+                s.hex.size().x,
+                s.hex.size().y,
+            );
+            assert!(s.header.bottom() <= s.ground.y + 0.5);
+            assert!(s.ground.bottom() <= s.turns.y + 0.5);
+            assert!(s.turns.bottom() <= s.actions.y + 0.5);
+            assert!(field.y >= s.ground.y && field.bottom() <= s.turns.y + 0.5);
+            for (i, platform) in s.platforms.iter().enumerate() {
+                assert!(platform.x >= s.ground.x && platform.right() <= s.ground.right() + 0.5);
+                assert!(platform.y >= s.ground.y && platform.bottom() <= s.ground.bottom() + 0.5);
+                let clear = if i == 0 {
+                    platform.right() <= field.x + 0.5
+                } else {
+                    platform.x >= field.right() - 0.5
+                };
+                assert!(clear, "platform {i} covers the field at {w}x{h}");
+            }
+            // Everything sits inside the outer frame.
+            assert!(s.header.x >= s.edge && s.header.y >= s.edge);
+            assert!(s.log.right() <= w - s.edge + 0.5 && s.log.bottom() <= h - s.edge + 0.5);
         }
     }
 }
