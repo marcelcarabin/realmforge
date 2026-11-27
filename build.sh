@@ -1,0 +1,30 @@
+#!/bin/sh
+# Builds Realmforge and installs it as ~/Applications/Realmforge.app
+set -e
+cd "$(dirname "$0")"
+cargo build --release -p realmforge
+APP="$HOME/Applications/Realmforge.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp target/release/realmforge "$APP/Contents/MacOS/Realmforge"
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Realmforge</string>
+    <key>CFBundleDisplayName</key><string>Realmforge</string>
+    <key>CFBundleIdentifier</key><string>com.marcel.realmforge</string>
+    <key>CFBundleExecutable</key><string>Realmforge</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.strategy-games</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+</dict>
+</plist>
+PLIST
+codesign --force --sign - "$APP"
+echo "Installed $APP"
