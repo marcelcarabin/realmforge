@@ -158,6 +158,22 @@ fn name_plate(ui: &Ui, area: Rect, over: Rect, name: &str) {
     ui.title_centered(name, r, SMALL + 3.0, CREAM);
 }
 
+/// Plots whose foot is above this share of the picture's height form the back row.
+const BACK_ROW: f32 = 0.66;
+
+/// A bank of haze that lies over the back row and sets everything nearer apart from it.
+fn haze(area: Rect, faction: &str) {
+    let colour = match faction {
+        "emberkin" => Color::new(0.46, 0.22, 0.17, 1.0),
+        "tidewardens" => Color::new(0.72, 0.86, 0.90, 1.0),
+        _ => Color::new(0.68, 0.78, 0.52, 1.0),
+    };
+    let (clear, thick) = (style::faded(colour, 0.0), style::faded(colour, 0.30));
+    let band = |from: f32, to: f32| Rect::new(area.x, area.y + from * area.h, area.w, (to - from) * area.h);
+    style::gradient(band(0.30, 0.57), clear, thick);
+    style::gradient(band(0.57, 0.70), thick, clear);
+}
+
 /// Motes drifting up through the picture: sparks, spray or seeds, by faction.
 fn motes(ui: &Ui, area: Rect, faction: &str, time: f32) {
     let colour = match faction {
@@ -190,7 +206,12 @@ pub fn draw(ui: &mut Ui, content: &Content, town: &Town, area: Rect) -> Option<u
     let buildings = placed(content, town);
     // The nearest building under the pointer wins.
     let hovered = buildings.iter().rposition(|b| ui.hovered(hit_box(footprint(ui, area, faction, b.plot))));
+    let mut hazed = false;
     for (i, placed) in buildings.iter().enumerate() {
+        if !hazed && placed.plot.y >= BACK_ROW {
+            haze(area, faction.as_str());
+            hazed = true;
+        }
         building(ui, content, area, faction, placed, hovered == Some(i));
     }
     motes(ui, area, faction.as_str(), time);
@@ -221,6 +242,13 @@ mod tests {
             assert!(p.y - p.h >= 0.0 && p.y <= 1.0, "{p:?}");
         }
         assert!(PLOTS.windows(2).all(|w| w[0].y <= w[1].y));
+    }
+
+    #[test]
+    fn the_keep_stands_in_front_of_the_haze_and_something_behind_it() {
+        let keep = PLOTS.iter().find(|p| p.key == "keep").unwrap();
+        assert!(keep.y >= BACK_ROW);
+        assert!(PLOTS.iter().filter(|p| p.y < BACK_ROW).count() >= 3);
     }
 
     #[test]
