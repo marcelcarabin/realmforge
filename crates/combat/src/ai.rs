@@ -2,14 +2,15 @@
 //!
 //! A blow is scored as expected creatures killed (fractions included) times the victim's tier.
 //! In order of preference the AI:
-//! 1. casts a damage spell if it scores more than the active stack's best attack (damage to
-//!    its own side counts against it);
+//! 1. casts a spell if it scores more than the active stack's best attack: damage counts the
+//!    creatures killed (damage to its own side counts against it), healing the creatures
+//!    restored, and a stun the best blow the target could otherwise strike;
 //! 2. shoots the best-scoring target;
 //! 3. makes the best-scoring melee attack in reach, preferring the more valuable target and
 //!    then the spot touching fewer other enemies;
 //! 4. walks towards the nearest place from which it could attack, else defends.
 //!
-//! It never waits, retreats, or uses healing, buff or stun spells.
+//! It never waits, retreats, or uses buff spells.
 
 use crate::actions::Action;
 use crate::field::{all_hexes, index, CELLS};
@@ -109,25 +110,36 @@ fn best_melee(battle: &Battle, stack: &BattleStack) -> Option<(i128, Action)> {
     best.map(|(key, action)| (key.0, action))
 }
 
-/// The most profitable damage spell, if any does more good than harm.
+/// The most profitable damage, healing or stun spell, if any does more good than harm.
 fn best_cast(battle: &Battle, side: Side) -> Option<(i128, Action)> {
     let arcana = battle.heroes[side.index()].as_ref()?.attributes.arcana;
     let mut best: Option<(i128, i32, Action)> = None;
     for spell in battle.spells(side) {
-        let SpellEffect::Damage { base, per_arcana } = spell.effect else {
-            continue;
-        };
         if battle.castable(side, &spell.id).is_err() {
             continue;
         }
-        let power = spell_power(base, per_arcana, arcana);
         for target in battle.spell_aims(spell) {
-            let value = cast_value(
-                battle,
-                side,
-                &battle.spell_victims(side, spell, target),
-                power,
-            );
+            let victims = battle.spell_victims(side, spell, target);
+            let value = match spell.effect {
+                SpellEffect::Damage { base, per_arcana } => {
+                    let power = spell_power(base, per_arcana, arcana);
+                    cast_value(battle, side, &victims, power)
+                }
+                SpellEffect::Heal { base, per_arcana } => {
+                    let power = spell_power(base, per_arcana, arcana);
+                    victims
+                        .iter()
+                        .filter_map(|&id| battle.stack(id))
+                        .map(|v| heal_value(v, power))
+                        .sum()
+                }
+                SpellEffect::Stun => victims
+                    .iter()
+                    .filter_map(|&id| battle.stack(id))
+                    .map(|v| stun_value(battle, v))
+                    .sum(),
+                _ => 0,
+            };
             // Equal results go to the cheaper spell.
             let better = best
                 .as_ref()
@@ -142,6 +154,25 @@ fn best_cast(battle: &Battle, side: Side) -> Option<(i128, Action)> {
         }
     }
     best.map(|(value, _, action)| (value, action))
+}
+
+/// Creatures a heal would restore (fractions included) times their tier.
+fn heal_value(target: &BattleStack, power: u64) -> i128 {
+    let hp = i128::from(target.stats.hit_points);
+    let missing = i128::from(target.initial_count) * hp - i128::from(target.total_hp());
+    i128::from(power).min(missing) * SCALE / hp * i128::from(target.stats.tier.max(1))
+}
+
+/// What stunning `target` saves: its best melee blow against the other side.
+fn stun_value(battle: &Battle, target: &BattleStack) -> i128 {
+    if target.stunned {
+        return 0;
+    }
+    battle
+        .living(target.side.opponent())
+        .map(|t| score(t, expected_blow(battle, target, t, false)))
+        .max()
+        .unwrap_or(0)
 }
 
 fn cast_value(battle: &Battle, side: Side, victims: &[crate::state::StackId], power: u64) -> i128 {

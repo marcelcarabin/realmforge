@@ -17,6 +17,15 @@ pub(crate) fn army_strength(content: &Content, army: &Army) -> u64 {
         .sum()
 }
 
+/// How much tougher, in percent, each point of fort defense makes the defenders count.
+const PERCENT_PER_FORT_DEFENSE: u64 = 10;
+
+/// The strength of defenders fighting behind a fort of `bonus` defense, walls included.
+pub(crate) fn behind_fort(strength: u64, bonus: i32) -> u64 {
+    let extra = u64::try_from(bonus).unwrap_or(0) * PERCENT_PER_FORT_DEFENSE;
+    strength.saturating_mul(100 + extra) / 100
+}
+
 /// The advantage, in percent of the foe's strength, wanted before attacking on `day`. The
 /// computer grows bolder as a game drags on, so that evenly matched games still end.
 pub(crate) fn wanted_percent(day: u32) -> u64 {

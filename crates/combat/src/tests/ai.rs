@@ -282,3 +282,49 @@ fn regenerators_that_outheal_each_other_still_finish() {
     let (battle, _, _) = play(duel(&[(&troll, 1)], &[(&troll, 1)]));
     assert_eq!(battle.outcome().unwrap().ending, Ending::Eliminated);
 }
+
+#[test]
+fn heals_a_badly_hurt_stack_when_that_saves_more_than_it_could_kill() {
+    let a = unit("a");
+    let heal = spell(
+        "mend",
+        SpellTarget::Ally,
+        SpellEffect::Heal {
+            base: 100,
+            per_arcana: 0,
+        },
+    );
+    let mut battle = with_heroes(&[(&a, 20)], caster(0, 20, vec![heal]), &[(&a, 20)], None);
+    assert!(
+        !matches!(choose_action(&battle), Action::Cast { .. }),
+        "nobody is hurt yet"
+    );
+    battle.stacks[0].take_damage(150);
+    assert!(matches!(
+        choose_action(&battle),
+        Action::Cast {
+            target: CastTarget::Stack(StackId(0)),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn stuns_a_dangerous_enemy_only_once() {
+    let a = unit("a");
+    let mut brute = unit("brute");
+    brute.speed = 1;
+    brute.tier = 6;
+    brute.damage_min = 20;
+    brute.damage_max = 20;
+    let snare = spell("snare", SpellTarget::Enemy, SpellEffect::Stun);
+    let mut battle = with_heroes(
+        &[(&a, 5)],
+        caster(0, 20, vec![snare]),
+        &[(&brute, 10)],
+        None,
+    );
+    assert!(matches!(choose_action(&battle), Action::Cast { .. }));
+    battle.stacks[1].stunned = true;
+    assert!(!matches!(choose_action(&battle), Action::Cast { .. }));
+}

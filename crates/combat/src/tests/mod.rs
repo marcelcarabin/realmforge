@@ -2,6 +2,7 @@
 
 mod ai;
 mod combat;
+mod fort;
 mod setup;
 mod spells;
 mod turns;

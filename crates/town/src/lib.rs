@@ -5,6 +5,7 @@
 
 pub mod build;
 pub mod economy;
+pub mod market;
 pub mod recruit;
 pub mod rules;
 pub mod town;
@@ -14,6 +15,7 @@ mod testutil;
 
 pub use build::{build, can_build, BuildError};
 pub use economy::{daily_income, start_of_day, start_of_week, BASE_DAILY_GOLD};
+pub use market::{Trade, TradeError};
 pub use recruit::{recruit, RecruitError};
 pub use rules::TownRules;
 pub use town::Town;

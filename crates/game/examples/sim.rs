@@ -37,6 +37,13 @@ struct Record {
     built: BTreeSet<String>,
     /// Creature types that ever served in a hero's army or an owned garrison.
     fielded: BTreeSet<String>,
+    trades: u32,
+    spells_learnt: u32,
+    /// Longest single computer turn, in milliseconds, and all turns together.
+    slowest_turn_ms: u128,
+    turn_ms: u128,
+    /// The first seat to take a town from a rival, and the day it did.
+    first_blood: Option<(usize, u32)>,
     /// Per seat: most heroes at once.
     most_heroes: Vec<usize>,
     /// Final stockpiles of the players still standing.
@@ -135,7 +142,11 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
         let before = snapshot(&s, player);
         let owners: Vec<_> = s.towns.iter().map(|t| t.owner).collect();
         s.log.clear();
+        let clock = std::time::Instant::now();
         let status = play_turn(&mut s);
+        let spent = clock.elapsed().as_millis();
+        r.slowest_turn_ms = r.slowest_turn_ms.max(spent);
+        r.turn_ms += spent;
         r.turns += 1;
         for line in &s.log {
             if line.ends_with("enters battle!") {
@@ -143,6 +154,12 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
             }
             if line.ends_with("has been captured.") {
                 r.captures += 1;
+            }
+            if line.starts_with("Traded ") {
+                r.trades += 1;
+            }
+            if line.contains(" learns ") {
+                r.spells_learnt += 1;
             }
             if line.contains("could not start") {
                 r.errors.push(line.clone());
@@ -160,6 +177,14 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
             && owners == s.towns.iter().map(|t| t.owner).collect::<Vec<_>>()
         {
             r.idle_turns += 1;
+        }
+        let robbed = s
+            .towns
+            .iter()
+            .zip(&owners)
+            .any(|(t, &was)| was.is_some_and(|w| w != player) && t.owner == Some(player));
+        if robbed && r.first_blood.is_none() {
+            r.first_blood = Some((player.0 as usize, s.world.date.day));
         }
         observe(&s, &mut r);
         let day = s.world.date.day;
@@ -465,6 +490,35 @@ fn report(content: &Content, all: &[Spec], results: &[(usize, Result<Record, Str
         );
     }
 
+    println!("\nseat fairness (share of decided games won by each seat; fair share in brackets)");
+    for count in [2, 3, 4] {
+        let of: Vec<&Record> = games
+            .iter()
+            .filter(|(s, _)| s.factions.len() == count)
+            .map(|(_, r)| *r)
+            .collect();
+        let decided = of.iter().filter(|r| r.winner.is_some()).count();
+        if decided == 0 {
+            continue;
+        }
+        let share = |seat| percent(of.iter().filter(|r| r.winner == Some(seat)).count(), decided);
+        let shares: Vec<String> = (0..count).map(|s| format!("{:.1}%", share(s))).collect();
+        let first: Vec<_> = of.iter().filter(|r| r.first_blood.is_some()).collect();
+        let strikers: Vec<usize> = (0..count)
+            .map(|s| first.iter().filter(|r| r.first_blood.is_some_and(|f| f.0 == s)).count())
+            .collect();
+        let paid = first
+            .iter()
+            .filter(|r| r.first_blood.map(|f| f.0) == r.winner)
+            .count();
+        println!(
+            "  {count}p: [{}] (fair {:.1}%)  first rival town taken by seat {strikers:?}; that seat then wins {:.1}%",
+            shares.join(", "),
+            100.0 / count as f64,
+            percent(paid, first.len()),
+        );
+    }
+
     println!("\ngame length and activity");
     for size in [MapSize::Small, MapSize::Medium] {
         for count in [2, 3, 4] {
@@ -493,6 +547,24 @@ fn report(content: &Content, all: &[Spec], results: &[(usize, Result<Record, Str
             );
         }
     }
+    if let Some((spec, r)) = games.iter().max_by_key(|(_, r)| r.slowest_turn_ms) {
+        let turns: u64 = games.iter().map(|(_, r)| u64::from(r.turns)).sum();
+        println!(
+            "  computer turn time: average {:.1} ms, slowest {} ms ({}) with {} threads busy",
+            games.iter().map(|(_, r)| r.turn_ms).sum::<u128>() as f64 / turns.max(1) as f64,
+            r.slowest_turn_ms,
+            describe(content, spec),
+            std::thread::available_parallelism().map_or(4, |n| n.get()),
+        );
+    }
+    let per_game = |f: fn(&Record) -> u32| {
+        games.iter().map(|(_, r)| u64::from(f(r))).sum::<u64>() as f64 / games.len().max(1) as f64
+    };
+    println!(
+        "  per game: spells learnt {:.1}, market trades {:.1}",
+        per_game(|r| r.spells_learnt),
+        per_game(|r| r.trades),
+    );
     println!("  stalemate examples:");
     for (spec, r) in games
         .iter()

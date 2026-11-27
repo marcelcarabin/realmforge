@@ -2,9 +2,11 @@
 //!
 //! Pure logic (no rendering, no file I/O): the app saves the JSON this crate produces.
 
+mod buildings;
 pub mod rules;
 pub mod session;
 
+pub use realm_town::{Trade, TradeError};
 pub use rules::Rules;
 pub use session::{
     experience_for_level, owner_of, BattleReport, GameError, GameSession, MapSize, NewGame, Opponent,
