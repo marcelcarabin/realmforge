@@ -8,8 +8,11 @@ mod form;
 mod format;
 mod map_draw;
 mod menu;
+mod minimap;
 mod route;
 mod saves;
+mod style;
+mod terrain;
 mod theme;
 mod town;
 mod town_scene;
@@ -20,7 +23,8 @@ use macroquad::prelude::*;
 use realm_content::Content;
 use realm_game::GameSession;
 use std::cell::RefCell;
-use widgets::{Ui, ACCENT, BACKDROP, INK};
+use style::{BACKDROP, INK, RUBRIC};
+use widgets::Ui;
 
 /// What this module remembers between frames. `App` is shared with the battle screen, so
 /// screen-local choices live here.
@@ -68,15 +72,16 @@ fn draw_frame(app: &mut App, state: &mut State) {
     if let Some((r, text)) = notice {
         if app.notice.as_deref() == Some(text.as_str()) {
             ui.panel(r);
-            ui.text_fit(&text, r.x + ui.s(16.0), r.y + ui.s(27.0), 22.0, INK, r.w - ui.s(60.0));
-            ui.text("x", r.x + r.w - ui.s(26.0), r.y + ui.s(26.0), 26.0, ACCENT);
+            ui.text_fit(&text, r.x + ui.s(20.0), r.y + ui.s(29.0), 22.0, INK, r.w - ui.s(66.0));
+            ui.text("x", r.x + r.w - ui.s(30.0), r.y + ui.s(28.0), 26.0, RUBRIC);
         }
     }
 }
 
 fn notice_rect(ui: &Ui, text: &str) -> Rect {
-    let w = (ui.width_of(text, 22.0) + ui.s(76.0)).min(screen_width() - ui.s(40.0));
-    Rect::new((screen_width() - w) / 2.0, ui.s(8.0), w, ui.s(40.0))
+    let w = (ui.width_of(text, 22.0) + ui.s(86.0)).min(screen_width() - ui.s(40.0));
+    // Below the top strip, so the treasury stays readable.
+    Rect::new((screen_width() - w) / 2.0, ui.s(56.0), w, ui.s(44.0))
 }
 
 /// Switches screens. A notice never follows the seat to another player.

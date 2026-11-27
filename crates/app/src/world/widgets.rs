@@ -1,20 +1,11 @@
-//! Immediate-mode buttons, panels and text, plus the shared colour theme.
+//! Immediate-mode buttons, panels and text, dressed by [`super::style`].
 
+use super::style::{self, Look};
 use macroquad::prelude::*;
 
 /// Layouts are authored for this size and scaled to the window.
 pub const DESIGN_W: f32 = 1440.0;
 pub const DESIGN_H: f32 = 900.0;
-
-pub const BACKDROP: Color = Color::new(0.07, 0.07, 0.11, 1.0);
-pub const PANEL: Color = Color::new(0.13, 0.12, 0.17, 1.0);
-pub const PANEL_LIGHT: Color = Color::new(0.20, 0.18, 0.25, 1.0);
-pub const TRIM: Color = Color::new(0.62, 0.49, 0.28, 1.0);
-pub const INK: Color = Color::new(0.93, 0.89, 0.78, 1.0);
-pub const FAINT: Color = Color::new(0.60, 0.57, 0.52, 1.0);
-pub const ACCENT: Color = Color::new(0.97, 0.76, 0.30, 1.0);
-pub const GOOD: Color = Color::new(0.45, 0.85, 0.40, 1.0);
-pub const BAD: Color = Color::new(0.90, 0.45, 0.38, 1.0);
 
 /// How much the design frame is scaled to fit the window.
 pub fn layout_scale() -> f32 {
@@ -26,6 +17,8 @@ pub struct Ui {
     pub mouse: Vec2,
     /// An unclaimed left press. The first widget under it consumes it.
     pub click: bool,
+    /// The left button is held.
+    pub down: bool,
     pub scale: f32,
     /// Characters typed this frame; backspace arrives as `\u{8}`.
     pub typed: Vec<char>,
@@ -43,6 +36,7 @@ impl Ui {
         Self {
             mouse: mouse_position().into(),
             click: is_mouse_button_pressed(MouseButton::Left),
+            down: is_mouse_button_down(MouseButton::Left),
             scale: layout_scale(),
             typed,
         }
@@ -74,15 +68,12 @@ impl Ui {
     }
 
     fn draw_button(&self, r: Rect, label: &str, lit: bool, selected: bool) {
-        let fill = match (selected, lit && self.hovered(r)) {
-            (true, _) => Color::new(0.42, 0.31, 0.16, 1.0),
-            (false, true) => Color::new(0.31, 0.27, 0.36, 1.0),
-            (false, false) => PANEL_LIGHT,
-        };
-        draw_rectangle(r.x, r.y, r.w, r.h, fill);
-        let trim = if selected { ACCENT } else if lit { TRIM } else { Color::new(0.32, 0.30, 0.30, 1.0) };
-        draw_rectangle_lines(r.x, r.y, r.w, r.h, self.s(2.0), trim);
-        self.text_centered(label, r, 20.0, if lit || selected { INK } else { FAINT });
+        let look = style::button_look(lit, self.hovered(r), self.down, selected);
+        style::plaque(r, look, self.scale);
+        let color = if look == Look::Dull { style::PARCHMENT_SHADE } else { style::CREAM };
+        let sink = if look == Look::Pressed { self.s(2.0) } else { 0.0 };
+        let face = Rect::new(r.x + self.s(10.0), r.y + sink, r.w - self.s(20.0), r.h);
+        self.title(label, face, 20.0, color);
     }
 
     /// A button that only responds while `enabled`.
@@ -105,8 +96,29 @@ impl Ui {
     }
 
     pub fn panel(&self, r: Rect) {
-        draw_rectangle(r.x, r.y, r.w, r.h, PANEL);
-        draw_rectangle_lines(r.x, r.y, r.w, r.h, self.s(2.0), TRIM);
+        style::panel(r, self.scale);
+    }
+
+    /// A line or box set into parchment.
+    pub fn row(&self, r: Rect) {
+        draw_rectangle(r.x, r.y, r.w, r.h, style::PARCHMENT_SHADE);
+        draw_rectangle(r.x, r.y, r.w, self.s(2.0), Color { a: 0.30, ..style::BRASS_DARK });
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, self.s(1.5), Color { a: 0.65, ..style::BRASS_DARK });
+    }
+
+    /// Centred text over a dark drop shadow.
+    pub fn title(&self, text: &str, r: Rect, size: f32, color: Color) {
+        let drop = self.s((size * 0.05).max(1.5));
+        let shadow = Rect::new(r.x + drop, r.y + drop, r.w, r.h);
+        self.text_centered(text, shadow, size, Color::new(0.05, 0.02, 0.0, 0.55));
+        self.text_centered(text, r, size, color);
+    }
+
+    /// A left-aligned section heading with its baseline at `y`.
+    pub fn heading(&self, text: &str, x: f32, y: f32, size: f32, max_width: f32) {
+        let drop = self.s(1.5);
+        self.text_fit(text, x + drop, y + drop, size, Color::new(0.20, 0.10, 0.02, 0.35), max_width);
+        self.text_fit(text, x, y, size, style::RUBRIC, max_width);
     }
 
     /// Text with its baseline at `y`; `size` is in design units.

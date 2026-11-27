@@ -2,13 +2,14 @@
 //!
 //! Coordinates are in a 520 x 340 picture that is scaled into the given rectangle.
 
+use super::style::{self, CREAM, GOLD, INK};
 use super::theme::{faction_color, player_color};
-use super::widgets::{Ui, ACCENT, INK, TRIM};
+use super::widgets::Ui;
 use macroquad::prelude::*;
 use realm_content::{BuildingDef, BuildingEffect, Content};
 use realm_town::Town;
 
-const SHADE: Color = Color::new(0.10, 0.07, 0.07, 1.0);
+const SHADE: Color = style::OUTLINE;
 const MASONRY: Color = Color::new(0.76, 0.70, 0.60, 1.0);
 const TIMBERWORK: Color = Color::new(0.50, 0.33, 0.20, 1.0);
 
@@ -43,6 +44,10 @@ impl Canvas {
 
     /// A walled block standing on (x, y), with a door.
     fn block(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
+        // A building on the bottom edge would cast outside the picture.
+        if y < 330.0 {
+            style::ground_shadow(self.at(x + 5.0, y), (w * 0.62) * self.unit);
+        }
         self.rect(x - w / 2.0 - 2.0, y - h - 2.0, w + 4.0, h + 4.0, SHADE);
         self.rect(x - w / 2.0, y - h, w, h, color);
         self.rect(x - 4.0, y - 13.0, 8.0, 13.0, SHADE);
@@ -54,7 +59,8 @@ impl Canvas {
 
     fn flag(&self, x: f32, y: f32, color: Color) {
         self.rect(x - 1.0, y - 22.0, 2.0, 22.0, SHADE);
-        self.tri((x + 1.0, y - 22.0), (x + 1.0, y - 11.0), (x + 18.0, y - 16.0), color);
+        let top = self.at(x + 1.0, y - 22.0);
+        style::pennant(top, 22.0 * self.unit, 12.0 * self.unit, color, get_time() as f32, x * 0.05);
     }
 }
 
@@ -90,7 +96,7 @@ fn dwelling(c: Canvas, faction: &str, tier: u8, x: f32, y: f32, color: Color) {
         "emberkin" => {
             c.block(x, y, w, h, Color::new(0.30, 0.25, 0.26, 1.0));
             c.rect(x + w * 0.2, y - h - 18.0, 9.0, 18.0, SHADE);
-            c.dot(x + w * 0.2 + 4.5, y - h - 22.0, 5.0, ACCENT);
+            c.dot(x + w * 0.2 + 4.5, y - h - 22.0, 5.0, GOLD);
             c.rect(x - w / 2.0, y - h, w, 7.0, color);
         }
         "tidewardens" => {
@@ -106,7 +112,7 @@ fn dwelling(c: Canvas, faction: &str, tier: u8, x: f32, y: f32, color: Color) {
     }
     // One stud per tier.
     for i in 0..tier {
-        c.dot(x - w / 2.0 + 4.0 + f32::from(i) * 5.5, y + 6.0, 2.2, INK);
+        c.dot(x - w / 2.0 + 4.0 + f32::from(i) * 5.5, y + 6.0, 2.2, CREAM);
     }
 }
 
@@ -114,7 +120,7 @@ fn tavern(c: Canvas) {
     c.block(100.0, 322.0, 62.0, 36.0, TIMBERWORK);
     c.gable(100.0, 286.0, 78.0, 28.0, Color::new(0.45, 0.16, 0.14, 1.0));
     c.rect(133.0, 292.0, 20.0, 3.0, SHADE);
-    c.dot(148.0, 304.0, 8.0, ACCENT);
+    c.dot(148.0, 304.0, 8.0, GOLD);
 }
 
 fn market(c: Canvas) {
@@ -123,7 +129,7 @@ fn market(c: Canvas) {
         c.rect(x + 16.0, 296.0, 4.0, 30.0, SHADE);
         c.rect(x - 18.0, 310.0, 36.0, 16.0, TIMBERWORK);
         for i in 0..6 {
-            let color = if (i + stall) % 2 == 0 { Color::new(0.80, 0.24, 0.22, 1.0) } else { INK };
+            let color = if (i + stall) % 2 == 0 { Color::new(0.80, 0.24, 0.22, 1.0) } else { CREAM };
             c.rect(x - 24.0 + i as f32 * 8.0, 288.0, 8.0, 13.0, color);
         }
     }
@@ -135,7 +141,7 @@ fn spell_spire(c: Canvas, level: u8) {
     c.gable(462.0, 235.0 - height, 40.0, 26.0, Color::new(0.30, 0.20, 0.50, 1.0));
     c.dot(462.0, 235.0 - height - 34.0, 8.0, Color::new(0.65, 0.88, 1.0, 1.0));
     for i in 0..level {
-        c.rect(459.0, 235.0 - 28.0 - f32::from(i) * 18.0, 6.0, 9.0, ACCENT);
+        c.rect(459.0, 235.0 - 28.0 - f32::from(i) * 18.0, 6.0, 9.0, GOLD);
     }
 }
 
@@ -210,7 +216,7 @@ pub fn draw(ui: &Ui, content: &Content, town: &Town, area: Rect) {
         if let BuildingEffect::DwellingUpgrade { tier, .. } = b.effect {
             let (x, y) = spot(tier);
             c.rect(x + 34.0, y - 28.0, 3.0, 28.0, SHADE);
-            c.dot(x + 35.5, y - 32.0, 6.0, ACCENT);
+            c.dot(x + 35.5, y - 32.0, 6.0, GOLD);
             plot(x + 35.5, y, 14.0, 40.0, b.name.as_str());
         }
     }
@@ -233,7 +239,7 @@ pub fn draw(ui: &Ui, content: &Content, town: &Town, area: Rect) {
         plot(260.0, 340.0, 520.0, 18.0, fort.name.as_str());
     }
 
-    draw_rectangle_lines(area.x, area.y, area.w, area.h, ui.s(3.0), TRIM);
+    style::frame(area, ui.scale);
     if let Some((_, name)) = plots.iter().rev().find(|(r, _)| ui.hovered(*r)) {
         let w = ui.width_of(name, 20.0) + ui.s(16.0);
         let x = (ui.mouse.x + ui.s(12.0)).min(area.x + area.w - w);

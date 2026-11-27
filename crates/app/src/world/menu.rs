@@ -1,8 +1,9 @@
 //! Title, new game, load, hot-seat handover and victory screens.
 
 use super::form::{NewGameForm, MAX_SEATS, MIN_SEATS, SEAT_NAMES};
+use super::style::{self, CREAM, GOLD, INK, INK_FAINT};
 use super::theme::{faction_color, player_color};
-use super::widgets::{Ui, ACCENT, FAINT, INK, PANEL_LIGHT, TRIM};
+use super::widgets::Ui;
 use super::{begin, flow, go, load_content, saves, State};
 use crate::app::{save_dir, App, Screen};
 use macroquad::prelude::*;
@@ -22,6 +23,18 @@ pub struct MenuState {
     /// `Some` while the load list is open.
     saves: Option<Vec<PathBuf>>,
     first_save: usize,
+}
+
+/// A brass rule with a diamond at its middle, under the title.
+fn flourish_rule(ui: &Ui, y: f32) {
+    let r = ui.frame_rect(470.0, y, 500.0, 4.0);
+    let mid = vec2(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    draw_line(r.x, mid.y, r.x + r.w, mid.y, ui.s(3.0), style::BRASS);
+    draw_poly(mid.x, mid.y, 4, ui.s(13.0), 0.0, GOLD);
+    for end in [r.x, r.x + r.w] {
+        draw_circle(end, mid.y, ui.s(5.0), GOLD);
+        draw_circle_lines(mid.x + (end - mid.x) * 0.16, mid.y, ui.s(7.0), ui.s(2.5), style::BRASS);
+    }
 }
 
 /// Night sky, two mountain ridges and a lit beacon tower.
@@ -54,20 +67,19 @@ fn title_scene(ui: &Ui) {
     let flame = vec2(tower.x + tower.w / 2.0, tower.y - ui.s(22.0));
     let flicker = (get_time() * 5.0).sin() as f32 * ui.s(4.0);
     draw_circle(flame.x, flame.y, ui.s(48.0) + flicker, Color::new(1.0, 0.55, 0.15, 0.22));
-    draw_poly(flame.x, flame.y, 3, ui.s(24.0) + flicker, -90.0, ACCENT);
-    draw_rectangle(tower.x - ui.s(10.0), tower.y - ui.s(6.0), tower.w + ui.s(20.0), ui.s(14.0), TRIM);
+    draw_poly(flame.x, flame.y, 3, ui.s(24.0) + flicker, -90.0, GOLD);
+    draw_rectangle(tower.x - ui.s(10.0), tower.y - ui.s(6.0), tower.w + ui.s(20.0), ui.s(14.0), style::BRASS);
 }
 
 fn heading(ui: &Ui, text: &str, y: f32, size: f32) {
     let r = ui.frame_rect(0.0, y, 1440.0, size);
-    let shadow = Rect::new(r.x + ui.s(4.0), r.y + ui.s(4.0), r.w, r.h);
-    ui.text_centered(text, shadow, size, BLACK);
-    ui.text_centered(text, r, size, ACCENT);
+    ui.title(text, r, size, GOLD);
 }
 
 pub fn main_menu(app: &mut App, state: &mut State, ui: &mut Ui) {
     title_scene(ui);
-    heading(ui, "Realmforge", 130.0, 150.0);
+    heading(ui, "Realmforge", 130.0, 168.0);
+    flourish_rule(ui, 310.0);
     if state.menu.saves.is_some() {
         load_list(app, state, ui);
         return;
@@ -106,9 +118,9 @@ fn load_list(app: &mut App, state: &mut State, ui: &mut Ui) {
     let list = state.menu.saves.clone().unwrap_or_default();
     ui.panel(ui.frame_rect(470.0, 300.0, 500.0, 570.0));
     let title = ui.frame_rect(470.0, 312.0, 500.0, 34.0);
-    ui.text_centered("Saved games", title, 32.0, INK);
+    ui.title("Saved games", title, 36.0, style::RUBRIC);
     if list.is_empty() {
-        ui.text_centered("No saves yet.", ui.frame_rect(470.0, 400.0, 500.0, 30.0), 24.0, FAINT);
+        ui.text_centered("No saves yet.", ui.frame_rect(470.0, 400.0, 500.0, 30.0), 24.0, INK_FAINT);
     }
     let wheel = mouse_wheel().1;
     let last_first = list.len().saturating_sub(SAVES_SHOWN);
@@ -126,7 +138,7 @@ fn load_list(app: &mut App, state: &mut State, ui: &mut Ui) {
         }
     }
     if list.len() > SAVES_SHOWN {
-        ui.text_centered("Scroll for more", ui.frame_rect(470.0, 792.0, 500.0, 20.0), 18.0, FAINT);
+        ui.text_centered("Scroll for more", ui.frame_rect(470.0, 792.0, 500.0, 20.0), 18.0, INK_FAINT);
     }
     if ui.button(ui.frame_rect(620.0, 818.0, 200.0, 40.0), "Back", true) || is_key_pressed(KeyCode::Escape) {
         state.menu.saves = None;
@@ -190,11 +202,11 @@ pub fn new_game(app: &mut App, state: &mut State, ui: &mut Ui) {
         }
         let faction = &factions[seat.faction % n];
         let r = ui.frame_rect(780.0, y, 220.0, 40.0);
-        draw_rectangle(r.x, r.y, r.w, r.h, PANEL_LIGHT);
+        ui.row(r);
         draw_rectangle(r.x, r.y + r.h - ui.s(5.0), r.w, ui.s(5.0), faction_color(&faction.id));
         ui.text_centered(&faction.name, r, 24.0, INK);
         let about = ui.frame_rect(440.0, y + 58.0, 750.0, 20.0);
-        ui.text_fit(&faction.description, about.x, about.y, 17.0, FAINT, about.w);
+        ui.text_fit(&faction.description, about.x, about.y, 17.0, INK_FAINT, about.w);
     }
 
     label(ui, "Map size", 575.0);
@@ -212,7 +224,10 @@ pub fn new_game(app: &mut App, state: &mut State, ui: &mut Ui) {
     if ui.click {
         menu.seed_focused = ui.hovered(field);
     }
-    ui.choice(field, "", menu.seed_focused);
+    ui.row(field);
+    if menu.seed_focused {
+        draw_rectangle_lines(field.x, field.y, field.w, field.h, ui.s(3.0), style::RUBRIC);
+    }
     if menu.seed_focused {
         for &c in &ui.typed {
             menu.form.type_seed(c);
@@ -228,7 +243,7 @@ pub fn new_game(app: &mut App, state: &mut State, ui: &mut Ui) {
         menu.form.seed.clear();
     }
     let hint = ui.frame_rect(440.0, 712.0, 600.0, 20.0);
-    ui.text("Click the field to type a seed. Leave it empty for a random map.", hint.x, hint.y, 18.0, FAINT);
+    ui.text("Click the field to type a seed. Leave it empty for a random map.", hint.x, hint.y, 18.0, INK_FAINT);
 
     let back = ui.button(ui.frame_rect(440.0, 806.0, 240.0, 56.0), "Back", true);
     let start = ui.button(ui.frame_rect(760.0, 806.0, 240.0, 56.0), "Start", !factions.is_empty());
@@ -259,22 +274,29 @@ pub fn handover(app: &mut App, ui: &mut Ui, player: PlayerId) {
         return;
     };
     let color = player_color(Some(player));
+    let time = get_time() as f32;
     let banner = ui.frame_rect(520.0, 180.0, 400.0, 260.0);
+    let foot = banner.y + banner.h;
+    // The two tails sway out of step.
+    for (side, edge) in [(0.0, banner.x), (1.0, banner.x + banner.w)] {
+        let tip = vec2(edge, foot + ui.s(90.0 + style::bob(time, side * 2.0) * 8.0));
+        let middle = vec2(banner.x + banner.w / 2.0, foot);
+        draw_triangle(vec2(edge, foot), middle, tip, color);
+        draw_line(middle.x, middle.y, tip.x, tip.y, ui.s(5.0), style::BRASS);
+        draw_line(edge, banner.y, tip.x, tip.y, ui.s(5.0), style::BRASS);
+    }
     draw_rectangle(banner.x, banner.y, banner.w, banner.h, color);
-    draw_triangle(
-        vec2(banner.x, banner.y + banner.h),
-        vec2(banner.x + banner.w / 2.0, banner.y + banner.h),
-        vec2(banner.x, banner.y + banner.h + ui.s(90.0)),
-        color,
-    );
-    draw_triangle(
-        vec2(banner.x + banner.w / 2.0, banner.y + banner.h),
-        vec2(banner.x + banner.w, banner.y + banner.h),
-        vec2(banner.x + banner.w, banner.y + banner.h + ui.s(90.0)),
-        color,
-    );
-    ui.text_centered(&name, banner, 80.0, WHITE);
-    ui.text_centered(&format!("{name}, take your seat."), ui.frame_rect(0.0, 580.0, 1440.0, 40.0), 38.0, INK);
+    draw_line(banner.x, banner.y, banner.x, foot, ui.s(5.0), style::BRASS);
+    draw_line(banner.x + banner.w, banner.y, banner.x + banner.w, foot, ui.s(5.0), style::BRASS);
+    // The rod it hangs from.
+    let rod = Rect::new(banner.x - ui.s(30.0), banner.y - ui.s(14.0), banner.w + ui.s(60.0), ui.s(16.0));
+    style::wood(rod, ui.scale);
+    draw_rectangle_lines(rod.x, rod.y, rod.w, rod.h, ui.s(2.0), style::BRASS);
+    for end in [rod.x, rod.x + rod.w] {
+        draw_circle(end, rod.y + rod.h / 2.0, ui.s(13.0), GOLD);
+    }
+    ui.title(&name, banner, 90.0, CREAM);
+    ui.title(&format!("{name}, take your seat."), ui.frame_rect(0.0, 580.0, 1440.0, 40.0), 40.0, CREAM);
     let ready = ui.button(ui.frame_rect(590.0, 660.0, 260.0, 60.0), "Ready", true);
     if ready || is_key_pressed(KeyCode::Enter) {
         go(app, Screen::Adventure);
@@ -297,7 +319,7 @@ pub fn victory(app: &mut App, ui: &mut Ui, player: PlayerId) {
     };
     let r = ui.frame_rect(420.0, 370.0, 600.0, 70.0);
     ui.panel(r);
-    draw_rectangle(r.x, r.y, ui.s(14.0), r.h, player_color(Some(player)));
+    draw_rectangle(r.x + ui.s(16.0), r.y + ui.s(16.0), ui.s(14.0), r.h - ui.s(32.0), player_color(Some(player)));
     ui.text_centered(&line, r, 38.0, INK);
     if ui.button(ui.frame_rect(590.0, 520.0, 260.0, 60.0), "Main Menu", true) {
         app.session = None;
