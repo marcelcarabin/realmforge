@@ -1,22 +1,40 @@
 //! Text in the game's two fonts, snapped to whole pixels.
 
-use crate::sprites::Sprites;
 use macroquad::prelude::*;
+use std::cell::OnceCell;
 
-/// The game's two fonts; `None` means macroquad's default.
-#[derive(Clone, Copy)]
-pub struct Fonts<'a> {
-    title: Option<&'a Font>,
-    body: Option<&'a Font>,
+/// The game's two fonts; one that fails to parse is `None`, and macroquad's own stands in.
+#[derive(Clone)]
+pub struct Fonts {
+    title: Option<Font>,
+    body: Option<Font>,
 }
 
-impl<'a> Fonts<'a> {
-    /// The only place the battle screen reaches into the old atlas, which still holds them.
-    pub fn of(sprites: &'a Sprites) -> Self {
-        Self {
-            title: sprites.title_font(),
-            body: sprites.body_font(),
+fn parse(bytes: &[u8]) -> Option<Font> {
+    let mut font = load_ttf_font_from_bytes(bytes)
+        .map_err(|e| eprintln!("battle: cannot load a font: {e}"))
+        .ok()?;
+    font.set_filter(FilterMode::Linear);
+    Some(font)
+}
+
+impl Fonts {
+    /// The fonts, parsed on first use: call only once the window exists.
+    pub fn load() -> Fonts {
+        thread_local! {
+            static FONTS: OnceCell<Fonts> = const { OnceCell::new() };
         }
+        FONTS.with(|cell| {
+            cell.get_or_init(|| Fonts {
+                title: parse(include_bytes!(
+                    "../../assets/font-alegreya/AlegreyaSansSC-Bold.ttf"
+                )),
+                body: parse(include_bytes!(
+                    "../../assets/font-alegreya/AlegreyaSans-Medium.ttf"
+                )),
+            })
+            .clone()
+        })
     }
 }
 
@@ -35,10 +53,10 @@ pub struct Pen<'a> {
 }
 
 impl<'a> Pen<'a> {
-    pub fn new(fonts: Fonts<'a>, face: Face, size: f32) -> Self {
+    pub fn new(fonts: &'a Fonts, face: Face, size: f32) -> Self {
         let font = match face {
-            Face::Body => fonts.body,
-            Face::Title => fonts.title,
+            Face::Body => fonts.body.as_ref(),
+            Face::Title => fonts.title.as_ref(),
         };
         Self {
             font,

@@ -197,9 +197,10 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
             cheered: false,
         }),
     };
+    let fonts = Fonts::load();
     let pictures = Pictures {
         art: &app.art,
-        fonts: Fonts::of(&app.sprites),
+        fonts: &fonts,
     };
     match fight.run(session, pictures) {
         Some(report) => Some(Stage::Report(report)),
@@ -215,9 +216,10 @@ fn show_report(app: &mut App, report: Report) -> Option<Stage> {
     let confirmed = is_key_pressed(KeyCode::Enter)
         || (is_mouse_button_pressed(MouseButton::Left)
             && command_at(&done.buttons, pointer).is_some());
+    let fonts = Fonts::load();
     let pictures = Pictures {
         art: &app.art,
-        fonts: Fonts::of(&app.sprites),
+        fonts: &fonts,
     };
     clear_background(skin::NIGHT);
     ground::backdrop(pictures, report.theme, &screen.full_ground());
@@ -424,7 +426,7 @@ fn finish(session: &mut GameSession, names: &Names, theme: Theme) -> Result<Repo
         lines.push("The dust settles.".to_owned());
     }
     Ok(Report {
-        title: format!("{} holds the field", names.side(winner)),
+        title: format!("The field belongs to {}", names.side(winner)),
         lines,
         theme,
     })

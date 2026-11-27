@@ -14,7 +14,7 @@ use realm_core::{HeroDefId, UnitId};
 #[derive(Clone, Copy)]
 pub struct Pictures<'a> {
     pub art: &'a Art,
-    pub fonts: Fonts<'a>,
+    pub fonts: &'a Fonts,
 }
 
 /// Painted creatures face right, so the defender, on the right, is mirrored.

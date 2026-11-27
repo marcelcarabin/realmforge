@@ -20,11 +20,6 @@ use realm_core::{Ability, Hex};
 const OUTLINE: Color = rgb(20, 11, 6);
 const STRIKE: Color = rgb(255, 128, 48);
 
-fn fill_hex(layout: &HexLayout, hex: Hex, color: Color) {
-    let c = layout.center(hex);
-    draw_poly(c.x, c.y, 6, layout.radius * 0.93, 30.0, color);
-}
-
 /// A hex lit from its rim: `heart` in the middle shading to `rim` at the edge.
 fn glow_hex(layout: &HexLayout, hex: Hex, heart: Color, rim: Color) {
     let centre = layout.center(hex);
@@ -135,20 +130,23 @@ fn aim(view: &View) {
             .active()
             .and_then(|s| view.battle.spells(s.side).iter().find(|x| &x.id == id))
             .is_some_and(|s| s.target == realm_core::SpellTarget::Hex);
-        let valid = view.intent.is_some();
-        let color = if valid {
-            Color::new(0.70, 0.45, 1.0, 0.45)
+        // Violet where the spell may land, red where it may not, each with an edge that
+        // shows on any ground.
+        let (fill, edge) = if view.intent.is_some() {
+            (rgb(168, 104, 255), rgb(214, 180, 255))
         } else {
-            Color::new(0.85, 0.18, 0.12, 0.35)
+            (rgb(224, 40, 28), rgb(255, 112, 88))
         };
-        fill_hex(layout, hovered, color);
-        if area {
-            for hex in hovered.neighbors() {
-                if realm_combat::field::in_bounds(hex) {
-                    fill_hex(layout, hex, color);
-                }
-            }
+        let around = hovered
+            .neighbors()
+            .into_iter()
+            .filter(|&hex| area && realm_combat::field::in_bounds(hex));
+        for hex in std::iter::once(hovered).chain(around) {
+            glow_hex(layout, hex, faded(fill, 0.34), faded(fill, 0.66));
+            ring_hex(layout, hex, 0.07, 2.0, faded(edge, 0.95));
         }
+        bold_ring(layout, hovered, edge);
+        return;
     }
     glow_hex(
         layout,
