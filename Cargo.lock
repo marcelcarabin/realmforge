@@ -411,6 +411,7 @@ name = "realm-game"
 version = "0.1.0"
 dependencies = [
  "realm-adventure",
+ "realm-ai",
  "realm-combat",
  "realm-content",
  "realm-core",
