@@ -63,7 +63,7 @@ pub fn build(
     town.built.push(b.clone());
     town.built_today = true;
     if let Some((unit, stats)) = dwelling {
-        let initial = weekly_growth_for(town, &stats, rules);
+        let initial = weekly_growth_for(town, b, &stats, rules);
         town.add_to_pool(&unit, initial);
     }
     Ok(*stockpile - cost)

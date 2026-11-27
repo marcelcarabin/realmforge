@@ -10,8 +10,9 @@ pub trait TownRules {
     fn building_requires(&self, b: &BuildingId) -> Vec<BuildingId>;
     /// The unit a dwelling building recruits, if `b` is a dwelling.
     fn dwelling_unit(&self, b: &BuildingId) -> Option<UnitId>;
-    /// Extra creatures per week added to every dwelling while this building stands.
-    fn growth_bonus(&self, b: &BuildingId) -> i32;
+    /// Extra creatures per week that standing building `building` grants to `dwelling`.
+    /// Zero when the two are unrelated.
+    fn growth_bonus(&self, dwelling: &BuildingId, building: &BuildingId) -> i32;
     /// Resources this building produces each day.
     fn income(&self, b: &BuildingId) -> Resources;
     /// Stats of a unit type, or `None` if unknown.

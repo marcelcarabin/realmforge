@@ -8,6 +8,8 @@ pub const DWELLING: &str = "dwelling";
 pub const GRANARY: &str = "granary";
 pub const MILL: &str = "mill";
 pub const IMP: &str = "imp";
+pub const AERIE: &str = "aerie";
+pub const GRIFFIN: &str = "griffin";
 
 pub fn b(id: &str) -> BuildingId {
     BuildingId::new(id)
@@ -46,6 +48,7 @@ impl TownRules for MockRules {
             HALL => Some(Resources::gold(500)),
             DWELLING => Some(Resources { gold: 300, timber: 5, ..Resources::default() }),
             GRANARY => Some(Resources::gold(200)),
+            AERIE => Some(Resources::gold(300)),
             MILL => Some(Resources::gold(100)),
             _ => None,
         }
@@ -53,17 +56,25 @@ impl TownRules for MockRules {
 
     fn building_requires(&self, b: &BuildingId) -> Vec<BuildingId> {
         match b.as_str() {
-            DWELLING | GRANARY => vec![self::b(HALL)],
+            DWELLING | GRANARY | AERIE => vec![self::b(HALL)],
             _ => Vec::new(),
         }
     }
 
     fn dwelling_unit(&self, b: &BuildingId) -> Option<UnitId> {
-        (b.as_str() == DWELLING).then(|| u(IMP))
+        match b.as_str() {
+            DWELLING => Some(u(IMP)),
+            AERIE => Some(u(GRIFFIN)),
+            _ => None,
+        }
     }
 
-    fn growth_bonus(&self, b: &BuildingId) -> i32 {
-        if b.as_str() == GRANARY { 2 } else { 0 }
+    /// The granary upgrade adds 2 per week to the imp dwelling only.
+    fn growth_bonus(&self, dwelling: &BuildingId, building: &BuildingId) -> i32 {
+        match (dwelling.as_str(), building.as_str()) {
+            (DWELLING, GRANARY) => 2,
+            _ => 0,
+        }
     }
 
     fn income(&self, b: &BuildingId) -> Resources {
@@ -77,7 +88,7 @@ impl TownRules for MockRules {
     fn unit(&self, u: &UnitId) -> Option<UnitStats> {
         match u.as_str() {
             IMP => Some(Self::unit_stats(IMP, 4, 50)),
-            "griffin" => Some(Self::unit_stats("griffin", 1, 80)),
+            GRIFFIN => Some(Self::unit_stats(GRIFFIN, 1, 80)),
             _ => None,
         }
     }

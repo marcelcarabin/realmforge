@@ -93,7 +93,7 @@ mod tests {
         let mut gold = Resources::gold(1000);
         let mut army = Army::default();
         assert_eq!(
-            recruit(&mut t, &u("griffin"), 1, &mut gold, &mut army, &MockRules),
+            recruit(&mut t, &u(GRIFFIN), 1, &mut gold, &mut army, &MockRules),
             Err(RecruitError::NotAvailable)
         );
         assert_eq!(

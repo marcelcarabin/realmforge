@@ -2,7 +2,7 @@
 
 use crate::rules::TownRules;
 use crate::town::Town;
-use realm_core::{Resources, UnitStats};
+use realm_core::{BuildingId, Resources, UnitStats};
 
 /// Gold every town yields each day regardless of buildings.
 pub const BASE_DAILY_GOLD: i64 = 500;
@@ -19,10 +19,15 @@ pub fn start_of_day(town: &mut Town) {
     town.built_today = false;
 }
 
-/// Creatures a single dwelling of `unit` adds per week: the unit's weekly growth plus the
-/// growth bonuses of all built buildings. Never negative.
-pub(crate) fn weekly_growth_for(town: &Town, unit: &UnitStats, rules: &impl TownRules) -> u32 {
-    let bonus: i32 = town.built.iter().map(|b| rules.growth_bonus(b)).sum();
+/// Creatures the dwelling `dwelling` (recruiting `unit`) adds per week: the unit's weekly growth
+/// plus the growth bonuses that built buildings grant to this dwelling. Never negative.
+pub(crate) fn weekly_growth_for(
+    town: &Town,
+    dwelling: &BuildingId,
+    unit: &UnitStats,
+    rules: &impl TownRules,
+) -> u32 {
+    let bonus: i32 = town.built.iter().map(|b| rules.growth_bonus(dwelling, b)).sum();
     (unit.weekly_growth + bonus).max(0) as u32
 }
 
@@ -32,10 +37,10 @@ pub fn start_of_week(town: &mut Town, rules: &impl TownRules) {
     let grants: Vec<_> = town
         .built
         .iter()
-        .filter_map(|b| rules.dwelling_unit(b))
-        .filter_map(|u| {
+        .filter_map(|b| Some((b, rules.dwelling_unit(b)?)))
+        .filter_map(|(dwelling, u)| {
             let stats = rules.unit(&u)?;
-            Some((u, weekly_growth_for(town, &stats, rules)))
+            Some((u, weekly_growth_for(town, dwelling, &stats, rules)))
         })
         .collect();
     for (unit, count) in grants {
@@ -91,12 +96,31 @@ mod tests {
     }
 
     #[test]
-    fn weekly_growth_includes_bonus_of_all_built_buildings() {
+    fn weekly_growth_includes_upgrade_bonus_for_its_dwelling() {
         let mut t = town();
         t.built = vec![b(HALL), b(DWELLING), b(GRANARY)];
         start_of_week(&mut t, &MockRules);
         // Unit growth 4 + granary bonus 2.
         assert_eq!(t.pool_count(&u(IMP)), 6);
+    }
+
+    #[test]
+    fn upgrade_boosts_only_its_dwelling() {
+        let mut t = town();
+        t.built = vec![b(HALL), b(DWELLING), b(AERIE), b(GRANARY)];
+        start_of_week(&mut t, &MockRules);
+        // The granary upgrade adds 2 to the imp dwelling only: imp 4 + 2, griffin 1 unchanged.
+        assert_eq!(t.pool_count(&u(IMP)), 6);
+        assert_eq!(t.pool_count(&u(GRIFFIN)), 1);
+    }
+
+    #[test]
+    fn upgrade_without_its_dwelling_gives_no_bonus() {
+        let mut t = town();
+        t.built = vec![b(HALL), b(AERIE), b(GRANARY)];
+        start_of_week(&mut t, &MockRules);
+        assert_eq!(t.pool_count(&u(IMP)), 0);
+        assert_eq!(t.pool_count(&u(GRIFFIN)), 1);
     }
 
     #[test]
@@ -114,7 +138,7 @@ mod tests {
             fn building_cost(&self, b: &BuildingId) -> Option<Resources> { MockRules.building_cost(b) }
             fn building_requires(&self, b: &BuildingId) -> Vec<BuildingId> { MockRules.building_requires(b) }
             fn dwelling_unit(&self, b: &BuildingId) -> Option<UnitId> { MockRules.dwelling_unit(b) }
-            fn growth_bonus(&self, _: &BuildingId) -> i32 { -10 }
+            fn growth_bonus(&self, _: &BuildingId, _: &BuildingId) -> i32 { -10 }
             fn income(&self, b: &BuildingId) -> Resources { MockRules.income(b) }
             fn unit(&self, u: &UnitId) -> Option<UnitStats> { MockRules.unit(u) }
         }
