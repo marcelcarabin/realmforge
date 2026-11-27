@@ -1,4 +1,94 @@
 {
+ "backdrop/battle.forest": {
+  "file": "backdrop/battle.forest.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:802d42749d1dcc141bd712e9ea1cf75ea8bf370a"
+ },
+ "backdrop/battle.grass": {
+  "file": "backdrop/battle.grass.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:f704056d7fc4e52b974398d5727b09c8ff56bc14"
+ },
+ "backdrop/battle.shore": {
+  "file": "backdrop/battle.shore.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:bc1e71fc7ea0848992efedc52dbb553bf8f78608"
+ },
+ "backdrop/battle.snow": {
+  "file": "backdrop/battle.snow.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:3ac185be29053f10f66d8a4bc1a5d6d51ece3e4d"
+ },
+ "backdrop/battle.volcanic": {
+  "file": "backdrop/battle.volcanic.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:b6de100995e5991344f0ef265867a95f0434c9d9"
+ },
+ "backdrop/menu": {
+  "file": "backdrop/menu.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:fd2f9300a4cd4668e935d93a51aa9b4e7e1ae38c"
+ },
+ "backdrop/town.emberkin": {
+  "file": "backdrop/town.emberkin.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:8ec37612cde39b84d38466f8f192f95b367e0bca"
+ },
+ "backdrop/town.thornfolk": {
+  "file": "backdrop/town.thornfolk.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:7fea735b77751c5e6cbe65221fd46f5014b19757"
+ },
+ "backdrop/town.tidewardens": {
+  "file": "backdrop/town.tidewardens.jpg",
+  "width": 1600,
+  "height": 914,
+  "anchor": [
+   800.0,
+   914.0
+  ],
+  "source": "4:False:-:f00a7666971fbebf4d9c6ad2af76b6802b1f4837"
+ },
  "building/emberkin.dwelling_1": {
   "file": "building/emberkin.dwelling_1.png",
   "width": 512,
@@ -769,6 +859,116 @@
   ],
   "source": "4:False:-:4baf1c1b45286de4376ae410b3e6c5a69b39c81a"
  },
+ "texture/forest": {
+  "file": "texture/forest.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:7248a56b368f717a5f61a110cea85b22a7937195"
+ },
+ "texture/grass": {
+  "file": "texture/grass.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:ccf78be097d8550d0b3b96581f7fe6f4eb86da57"
+ },
+ "texture/hills": {
+  "file": "texture/hills.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:597bc88d6b69107b6ff2d60ee933090433014ea2"
+ },
+ "texture/mountain": {
+  "file": "texture/mountain.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:ace6ee75daeb5616717adf68117f6a97eabcfa33"
+ },
+ "texture/parchment": {
+  "file": "texture/parchment.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:bb21b3bd92a50effee6f1a8f37c2b2a4905c030e"
+ },
+ "texture/road": {
+  "file": "texture/road.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:c551701adcfd6a93dfceedcef16a8261994d7c10"
+ },
+ "texture/sand": {
+  "file": "texture/sand.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:3f2f10eefd77216babfd0e1749867840f475488f"
+ },
+ "texture/snow": {
+  "file": "texture/snow.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:b631b1eaa20613ab71806f628aa404489c3d24c9"
+ },
+ "texture/swamp": {
+  "file": "texture/swamp.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:08bcbecd7902dc2bb184ee1e8f1708a66bf12ef9"
+ },
+ "texture/water": {
+  "file": "texture/water.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:fc0be1dad85bc6bdec10a58c1c1a7596a6fb1597"
+ },
+ "texture/wood": {
+  "file": "texture/wood.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:1759c0554357d05420e5e4cb9f19f7f689456e24"
+ },
  "unit/emberkin.anvilguard": {
   "file": "unit/emberkin.anvilguard.png",
   "width": 394,
@@ -852,12 +1052,12 @@
  "unit/thornfolk.canopy_hawk": {
   "file": "unit/thornfolk.canopy_hawk.png",
   "width": 512,
-  "height": 500,
+  "height": 512,
   "anchor": [
-   280.0,
-   499.0
+   267.5,
+   511.0
   ],
-  "source": "4:True:isnet-general-use:af89fe0890459422711aec1f54fa2c165df76492"
+  "source": "4:True:isnet-general-use:4f87932a15d0698fa155bc716c4b9cb8f2b8e29e"
  },
  "unit/thornfolk.elder_treant": {
   "file": "unit/thornfolk.elder_treant.png",
