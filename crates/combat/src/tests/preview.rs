@@ -274,7 +274,7 @@ fn the_moat_weakens_an_attacker_who_steps_in_to_strike() {
 }
 
 #[test]
-fn machines_never_answer_and_luck_is_left_out() {
+fn machines_never_answer_and_luck_only_widens_the_answer() {
     let a = unit("a");
     let b = rigged(&[(&a, 5)], (0, 0, &[]), &[(&a, 5)], (0, 0, &[MachineKind::Thornbow]), 3);
     let machine = b.stacks().iter().find(|s| s.is_machine()).unwrap().id;
@@ -288,8 +288,15 @@ fn machines_never_answer_and_luck_is_left_out() {
     let lucky = rigged(&[(&a, 5)], (0, 3, &[]), &[(&a, 5)], (0, 0, &[]), 3);
     let plain = rigged(&[(&a, 5)], (0, 0, &[]), &[(&a, 5)], (0, 0, &[]), 3);
     let hex = lucky.stacks[0].position;
-    assert_eq!(
-        lucky.preview_attack(StackId(0), StackId(1), Some(hex)),
-        plain.preview_attack(StackId(0), StackId(1), Some(hex))
+    let (l, p) = (
+        lucky.preview_attack(StackId(0), StackId(1), Some(hex)).unwrap(),
+        plain.preview_attack(StackId(0), StackId(1), Some(hex)).unwrap(),
     );
+    // The blow itself is shown without luck.
+    assert_eq!((l.damage, l.kills), (p.damage, p.kills));
+    // A lucky blow (double damage) may leave fewer to strike back: the weakest answer drops.
+    let (Answer::Certain { damage: ld } | Answer::IfItSurvives { damage: ld }) = l.answer else { panic!("{l:?}") };
+    let Answer::Certain { damage: pd } = p.answer else { panic!("{p:?}") };
+    assert_eq!(ld.1, pd.1);
+    assert!(ld.0 <= pd.0, "{ld:?} {pd:?}");
 }
