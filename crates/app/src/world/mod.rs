@@ -24,6 +24,7 @@ mod minimap;
 mod paint;
 mod route;
 mod saves;
+mod settings_screen;
 mod sites;
 mod spells;
 mod terrain;
@@ -31,6 +32,7 @@ mod theme;
 mod town;
 mod town_scene;
 mod transfer;
+mod walk;
 mod widgets;
 
 use crate::app::{App, Screen};
@@ -63,6 +65,7 @@ struct Game<'a> {
     notice: &'a mut Option<String>,
     quit: &'a mut bool,
     quick_battle: &'a mut bool,
+    settings: &'a mut crate::settings::Settings,
 }
 
 /// Opens the adventure screen on the realm overview (self-check screenshots).
@@ -164,6 +167,18 @@ pub fn pointer() -> Vec2 {
     inspect::pointer()
 }
 
+/// Opens the settings over the title screen, or with `in_game` over the map; `menu` opens
+/// the in-game menu instead (for the self-check demos).
+pub fn open_settings(in_game: bool, menu: bool) {
+    STATE.with_borrow_mut(|state| {
+        if in_game || menu {
+            state.adventure.game_menu = Some(adventure::GameMenu { settings: in_game, leaving: false });
+        } else {
+            state.menu.settings = true;
+        }
+    });
+}
+
 /// Opens the town's Forge Yard tab (for the self-check demos).
 pub fn open_forge(town: realm_core::TownId) {
     STATE.with_borrow_mut(|state| state.town = town::TownState::forging(town));
@@ -176,11 +191,11 @@ pub fn frame(app: &mut App) {
 
 fn draw_frame(app: &mut App, state: &mut State) {
     clear_background(BACKDROP);
-    let App { session, screen, notice, quit, art, quick_battle, .. } = app;
+    let App { session, screen, notice, quit, art, quick_battle, settings, .. } = app;
     let material = |key| art.texture(key).map(|sprite| (**sprite).clone());
     style::set_materials(material("wood"), material("parchment"));
     let mut ui = Ui::gather(art);
-    let mut game = Game { session, screen, notice, quit, quick_battle };
+    let mut game = Game { session, screen, notice, quit, quick_battle, settings };
     let app = &mut game;
 
     // The notice is drawn last but must see the mouse first.
@@ -233,9 +248,12 @@ fn go(app: &mut Game, screen: Screen) {
     *app.screen = screen;
 }
 
-/// Makes `session` the running game.
-fn begin(app: &mut Game, state: &mut State, session: GameSession) {
+/// Makes `session` the running game. A loaded game is not saved again as its day begins.
+fn begin(app: &mut Game, state: &mut State, session: GameSession, loaded: bool) {
     state.adventure = Default::default();
+    if loaded {
+        state.adventure.autosaved = Some((session.world.date.day, session.world.current_player));
+    }
     state.town = Default::default();
     let screen = flow::entry_screen(&session);
     *app.session = Some(session);

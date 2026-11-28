@@ -199,6 +199,21 @@ pub struct GameSession {
     pub scenario: crate::scenario::Scenario,
     /// Guards offering to join the current human's hero, waiting for an answer. Not saved.
     pub guard_offer: Option<JoinOffer>,
+    /// Heroes' walks since the app last took them, oldest first, so that it can show them
+    /// being walked. Not saved; only the newest [`WALKS_KEPT`] are kept.
+    pub walks: Vec<Walk>,
+}
+
+/// How many walks [`GameSession::walks`] holds before the oldest are dropped.
+pub const WALKS_KEPT: usize = 256;
+
+/// One hero's move as it happened: the tiles it stood on, from where it started. Two tiles
+/// in a row that are not neighbours were a jump (a portal).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Walk {
+    pub hero: HeroId,
+    pub owner: PlayerId,
+    pub tiles: Vec<Tile>,
 }
 
 impl GameSession {
@@ -243,6 +258,7 @@ impl GameSession {
             content,
             orders: Default::default(),
             guard_offer: None,
+            walks: Vec::new(),
         };
         let guards = setup.difficulty.guard_percent();
         for object in session.world.objects.values_mut() {
@@ -425,15 +441,34 @@ impl GameSession {
         if h.owner != self.world.current_player {
             return Err(GameError::NotYourTurn);
         }
+        let (owner, start) = (h.owner, h.position);
         let path = realm_adventure::path(&self.world, h.position, to, hero).ok_or(GameError::NoPath)?;
         let before = self.before_move(hero);
         let events = self.world.move_hero(hero, &path);
+        self.record_walk(hero, owner, start, &events);
         for event in &events {
             self.handle_event(hero, event);
         }
         self.week_sight(hero);
         self.after_move(before, &events);
         Ok(events)
+    }
+
+    /// Keeps the tiles `hero` walked over, for the app to show.
+    fn record_walk(&mut self, hero: HeroId, owner: PlayerId, start: Tile, events: &[AdventureEvent]) {
+        let mut tiles = vec![start];
+        for event in events {
+            match event {
+                AdventureEvent::Moved { hero: h, to, .. } | AdventureEvent::Teleported { hero: h, to, .. } if *h == hero => tiles.push(*to),
+                _ => {}
+            }
+        }
+        if tiles.len() < 2 {
+            return;
+        }
+        self.walks.push(Walk { hero, owner, tiles });
+        let extra = self.walks.len().saturating_sub(WALKS_KEPT);
+        self.walks.drain(..extra);
     }
 
     fn handle_event(&mut self, hero: HeroId, event: &AdventureEvent) {
@@ -1233,7 +1268,7 @@ impl GameSession {
 
     pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
         let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
-        let mut session = GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() }, scenario: data.scenario, guard_offer: None };
+        let mut session = GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() }, scenario: data.scenario, guard_offer: None, walks: Vec::new() };
         session.restore_perks();
         Ok(session)
     }
@@ -1290,6 +1325,22 @@ mod tests {
         assert!(guard_total(&hard) > guard_total(&normal));
         assert!(army_size(&easy, PlayerId(0)) > army_size(&normal, PlayerId(0)));
         assert!(army_size(&easy, PlayerId(1)) < army_size(&normal, PlayerId(1)));
+    }
+
+    #[test]
+    fn a_move_is_recorded_as_a_walk_from_where_the_hero_stood() {
+        let mut s = two_player([Controller::Human, Controller::Computer]);
+        let hero = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap();
+        let (id, at) = (hero.id, hero.position);
+        let to = at
+            .neighbors()
+            .into_iter()
+            .find(|&t| s.world.map.step_cost(at, t).is_some() && !s.world.objects.contains_key(&t) && s.world.hero_at(t).is_none())
+            .unwrap();
+        s.move_hero(id, to).unwrap();
+        assert_eq!(s.walks, vec![Walk { hero: id, owner: PlayerId(0), tiles: vec![at, to] }]);
+        let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &s.save_json().unwrap()).unwrap();
+        assert!(loaded.walks.is_empty(), "walks are not saved");
     }
 
     #[test]

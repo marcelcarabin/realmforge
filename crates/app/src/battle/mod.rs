@@ -26,6 +26,7 @@ mod walls;
 
 use crate::app::{App, Screen};
 use crate::audio::{cue, Sfx};
+use crate::settings::AnimationSpeed;
 use anim::Animator;
 use figures::Pictures;
 use ink::Fonts;
@@ -46,6 +47,8 @@ const COMPUTER_DELAY: f32 = 0.35;
 const LOG_LINES: usize = 5;
 /// Longest step playback takes in one frame, so a stalled window does not skip it all.
 const MAX_FRAME_SECONDS: f32 = 0.1;
+/// Playback time given each frame with animations set to Instant: longer than any blow.
+const INSTANT_SECONDS: f32 = 1_000.0;
 /// Far more actions than any battle takes; stops auto-resolve from looping for ever.
 const AUTO_LIMIT: u32 = 100_000;
 
@@ -208,7 +211,7 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
         art: &app.art,
         fonts: &fonts,
     };
-    let next = match fight.run(session, pictures) {
+    let next = match fight.run(session, pictures, app.settings.animation_speed) {
         Some(report) => Some(Stage::Report(report)),
         None => Some(Stage::Fighting(fight)),
     };
@@ -443,14 +446,19 @@ fn finish(session: &mut GameSession, names: &Names, theme: Theme) -> Result<Repo
 
 impl Fight {
     /// One frame of the battle. Returns the report once the player has closed the result.
-    fn run(&mut self, session: &mut GameSession, pictures: Pictures) -> Option<Report> {
+    fn run(&mut self, session: &mut GameSession, pictures: Pictures, speed: AnimationSpeed) -> Option<Report> {
         let screen = ScreenLayout::new(screen_width(), screen_height());
         let pointer = crate::world::pointer();
         let clicked = is_mouse_button_pressed(MouseButton::Left);
         let seconds = get_frame_time().min(MAX_FRAME_SECONDS);
+        // Faster settings play the blows back quicker; Instant shows each one's end at once.
+        let (playback, delay) = match speed.battle_rate() {
+            Some(rate) => (seconds * rate, COMPUTER_DELAY / rate),
+            None => (INSTANT_SECONDS, 0.0),
+        };
 
         let pending = session.battle.as_ref()?;
-        for event in self.animator.update(seconds, &pending.battle) {
+        for event in self.animator.update(playback, &pending.battle) {
             if let Some(sfx) = event_sound(&event) {
                 cue(sfx);
             }
@@ -459,7 +467,7 @@ impl Fight {
         let over = pending.battle.outcome().is_some();
 
         if !over {
-            self.play(session, &screen, pointer, clicked, seconds);
+            self.play(session, &screen, pointer, clicked, seconds, delay);
         }
         self.render(session, pictures, &screen, pointer);
 
@@ -503,6 +511,7 @@ impl Fight {
         pointer: Vec2,
         clicked: bool,
         seconds: f32,
+        delay: f32,
     ) {
         let human = session.battle_wants_human();
         let ready = self.animator.idle();
@@ -563,7 +572,7 @@ impl Fight {
         } else if ready {
             self.mode = Mode::Normal;
             self.thinking += seconds;
-            if self.thinking >= COMPUTER_DELAY {
+            if self.thinking >= delay {
                 self.thinking = 0.0;
                 let result = session.battle_ai_step();
                 self.take(result);

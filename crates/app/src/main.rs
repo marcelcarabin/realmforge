@@ -6,6 +6,7 @@ mod audio;
 mod battle;
 mod machine_art;
 mod opaque;
+mod settings;
 mod style;
 mod world;
 
@@ -33,7 +34,7 @@ fn window_conf() -> Conf {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut app = App::new();
-    app.audio.set_muted(mute_file().exists());
+    apply_sound_settings(&mut app);
     // Self-check hooks, used by the build checks; normal launches ignore them.
     //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
     //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
@@ -49,6 +50,9 @@ async fn main() {
     //   REALMFORGE_DEMO=forge  a town with a Forge Yard and a hero to equip
     //   REALMFORGE_DEMO=siege|siege1|siege2|breach  a siege of a level 3 (1, 2) town; breach plays on
     //                                               until the wall is broken
+    //   REALMFORGE_DEMO=settings|settings-game|gamemenu  the settings over the title screen or
+    //                                               the map, or the in-game menu
+    //   REALMFORGE_DEMO=rivals  the rival's turn played back on the map
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     //   REALMFORGE_SHOT_FRAME=n                take that frame instead of the 120th
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
@@ -67,6 +71,8 @@ async fn main() {
         .and_then(|n| n.parse().ok())
         .unwrap_or(120);
     let mut frames = 0u32;
+    // Whether the window was last put in full screen; `None` before the first switch.
+    let mut fullscreen: Option<bool> = None;
     while !app.quit {
         match app.screen {
             Screen::Battle => battle::frame(&mut app),
@@ -76,8 +82,13 @@ async fn main() {
         app.audio.update(get_frame_time()).await;
         opaque::seal();
         frames += 1;
-        if frames == 3 && shot.is_none() {
-            set_fullscreen(true);
+        // Not before the third frame: see `window_conf`. Never for a screenshot.
+        if frames >= 3 && shot.is_none() && fullscreen != Some(app.settings.fullscreen) {
+            // A window that was never full screen needs no switch out of it.
+            if fullscreen.is_some() || app.settings.fullscreen {
+                set_fullscreen(app.settings.fullscreen);
+            }
+            fullscreen = Some(app.settings.fullscreen);
         }
         keep_bars_hidden();
         if let Some(path) = &shot {
@@ -119,18 +130,15 @@ fn keep_bars_hidden() {
     }
 }
 
-/// Where the choice to mute is kept between launches: the file exists while muted.
-fn mute_file() -> std::path::PathBuf {
-    app::save_dir().join("muted")
-}
-
-fn remember_mute(muted: bool) {
-    let file = mute_file();
-    let _ = if muted {
-        std::fs::create_dir_all(app::save_dir()).and_then(|()| std::fs::write(&file, b""))
-    } else {
-        std::fs::remove_file(&file)
-    };
+/// Gives the sound the volumes and mute of the settings.
+fn apply_sound_settings(app: &mut App) {
+    let s = &app.settings;
+    app.audio.set_master_volume(s.master_volume);
+    app.audio.set_music_volume(s.music_volume);
+    app.audio.set_sfx_volume(s.effects_volume);
+    if app.audio.is_muted() != s.muted {
+        app.audio.set_muted(s.muted);
+    }
 }
 
 /// Follows the screen with the music; M or the speaker button mutes.
@@ -138,12 +146,14 @@ fn sound(app: &mut App) {
     use audio::{Sfx, Track};
     let clicked = audio::take_mute_request();
     if clicked || is_key_pressed(KeyCode::M) {
-        let muted = app.audio.toggle_mute();
-        remember_mute(muted);
+        app.settings.muted = !app.settings.muted;
+        let _ = app.settings.save(&app::save_dir());
         if !clicked {
-            app.notice = Some(if muted { "Sound off (M)" } else { "Sound on (M)" }.to_owned());
+            app.notice = Some(if app.settings.muted { "Sound off (M)" } else { "Sound on (M)" }.to_owned());
         }
     }
+    // The settings screen changes them as the sliders move.
+    apply_sound_settings(app);
     let computer_won = |player| {
         app.session
             .as_ref()
@@ -455,6 +465,28 @@ mod demo {
                 app.screen = Screen::Battle;
             }
             "newgame" => app.screen = Screen::NewGame,
+            "settings" => {
+                app.screen = Screen::MainMenu;
+                crate::world::open_settings(false, false);
+                return Ok(());
+            }
+            "settings-game" | "gamemenu" => crate::world::open_settings(which == "settings-game", which == "gamemenu"),
+            "rivals" => {
+                // The whole map in view, then the rival's turn: its marches are played back.
+                let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
+                s.world.reveal(me, Tile::new(w / 2, h / 2), w.max(h));
+                s.walks.clear();
+                s.end_turn()?;
+                while s.world.current_player != me {
+                    let _ = realm_ai::play_turn(&mut s);
+                    if s.battle.is_some() {
+                        s.auto_resolve()?;
+                    }
+                }
+                s.dismiss_week_news();
+                app.settings.watch_rivals = true;
+                app.settings.animation_speed = crate::settings::AnimationSpeed::Normal;
+            }
             "open" => {
                 // The whole map in view, to judge how it reads.
                 let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
