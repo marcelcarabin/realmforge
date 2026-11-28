@@ -252,7 +252,7 @@ impl GameSession {
         session.scenario.origin = Some(crate::scenario::Origin::Random(setup.clone()));
         let guards = setup.difficulty.guard_percent();
         for object in session.world.objects.values_mut() {
-            if let MapObject::Guard { count, .. } = object {
+            if let MapObject::Guard { count, .. } | MapObject::Cave { guards: count, .. } = object {
                 *count = scale_count(*count, guards);
             }
         }
@@ -823,14 +823,14 @@ impl GameSession {
     pub(crate) fn start_battle(&mut self, attacker: HeroId, opponent: Opponent) -> Result<(), GameError> {
         let hero = self.world.hero(attacker).ok_or(GameError::UnknownHero)?.clone();
         let (defender, defender_owner) = match opponent {
-            Opponent::Guard(tile) => match self.world.objects.get(&tile) {
-                Some(MapObject::Guard { unit, count }) => {
+            Opponent::Guard(tile) => match self.world.objects.get(&tile).and_then(MapObject::neutral) {
+                Some((unit, count)) => {
                     let mut army = Army::default();
                     // Large guard groups split into several stacks.
                     // Every creature fights: the remainder goes to the first stacks.
-                    let stacks = (*count).clamp(1, 3);
+                    let stacks = count.clamp(1, 3);
                     for i in 0..stacks {
-                        let share = *count / stacks + u32::from(i < *count % stacks);
+                        let share = count / stacks + u32::from(i < count % stacks);
                         if let Some(slot) = army.slots.iter_mut().find(|s| s.is_none()) {
                             *slot = Some(realm_core::Stack { unit: unit.clone(), count: share.max(1) });
                         }
@@ -949,17 +949,19 @@ impl GameSession {
                     if let Some(owner) = self.world.hero(pending.attacker).map(|h| h.owner) {
                         self.note_guard_slain(tile, owner);
                     }
-                    let tier = match self.world.objects.get(&tile) {
-                        Some(MapObject::Guard { unit, .. }) => self.content.unit(unit).map_or(1, |u| u.tier),
-                        _ => 1,
-                    };
-                    self.world.remove_guard(tile);
+                    let keepers = self.world.objects.get(&tile).and_then(MapObject::neutral);
+                    let tier = keepers.and_then(|(unit, _)| self.content.unit(unit)).map_or(1, |u| u.tier);
+                    if !self.world.remove_guard(tile) {
+                        self.take_cave(tile, pending.attacker);
+                    }
                     // Guards often sit on a hoard; stronger creatures guard rarer things.
                     if self.roll(100) < 45 {
                         let rarity = self.roll_rarity(tier);
                         self.find_artifact(pending.attacker, rarity);
                     }
-                } else if let Some(MapObject::Guard { count, .. }) = self.world.objects.get_mut(&tile) {
+                } else if let Some(MapObject::Guard { count, .. } | MapObject::Cave { guards: count, .. }) =
+                    self.world.objects.get_mut(&tile)
+                {
                     let left: u32 = outcome.survivors[1].stacks().map(|s| s.count).sum();
                     *count = left.max(1);
                 }
@@ -1023,6 +1025,11 @@ impl GameSession {
         } else {
             let name = self.hero_name(pending.attacker);
             self.log(if attacker_won { format!("{name} is victorious!") } else { format!("{name} was beaten back.") });
+        }
+        // A charm font's luck lasts one battle.
+        self.world.spend_fortune(pending.attacker);
+        if let Opponent::Hero(id) = pending.opponent {
+            self.world.spend_fortune(id);
         }
         // Heroes still standing may have learned from the spells cast against them.
         self.battle_insight(pending.attacker, &pending.battle, Side::Attacker);

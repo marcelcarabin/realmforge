@@ -452,7 +452,7 @@ pub fn guard(session: &GameSession, unit: &realm_core::UnitId, count: u32, selec
     Some(card)
 }
 
-fn site(picture: &str, title: &str, kind: String, lines: Vec<Line>) -> Card {
+pub(super) fn site(picture: &str, title: &str, kind: String, lines: Vec<Line>) -> Card {
     let mut card = Card { picture: Picture::Object(picture.to_string()), title: title.to_string(), kind, ..Card::default() };
     card.section("What it gives", lines);
     card
@@ -564,6 +564,12 @@ pub fn map_tile(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> O
             card
         }
         MapObject::Guard { unit, count } => return guard(session, unit, *count, selected),
+        MapObject::Watermill { .. }
+        | MapObject::Windmill { .. }
+        | MapObject::Cave { .. }
+        | MapObject::Hermit { .. }
+        | MapObject::CharmFont { .. }
+        | MapObject::Signpost { .. } => return super::landmarks::card(session, object, selected),
     })
 }
 

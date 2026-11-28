@@ -7,6 +7,7 @@
 
 mod fog;
 pub mod generate;
+mod landmarks;
 mod map;
 mod movement;
 mod object;
@@ -17,6 +18,10 @@ mod world;
 
 pub use fog::{hero_sight, Visibility, HERO_SIGHT, TOWN_SIGHT};
 pub use generate::{generate, generate_with_relics, GenerateError, GeneratedMap, MapParams};
+pub use landmarks::{
+    signpost_text, windmill_yield, Lesson, FONT_LUCK, HERMIT_ATTRIBUTE_GAIN, SIGNPOST_LINES,
+    WATERMILL_GOLD, WATERMILL_TIMBER, WINDMILL_AMOUNTS,
+};
 pub use map::{Map, Terrain, ROAD_COST};
 pub use movement::{AdventureEvent, Foe};
 pub use object::{daily_income, AttributeKind, MapObject, OBSERVATORY_SIGHT};

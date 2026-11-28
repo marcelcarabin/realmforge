@@ -18,7 +18,8 @@ pub fn daily_movement(hero: &Hero) -> i32 {
 }
 
 impl World {
-    /// Marks players with neither heroes nor towns as defeated and frees their mines.
+    /// Marks players with neither heroes nor towns as defeated and frees their mines
+    /// and caves.
     /// `owner_of` says who holds each town on the map.
     pub fn update_defeats(
         &mut self,
@@ -42,7 +43,7 @@ impl World {
             player.defeated = true;
             events.push(AdventureEvent::PlayerDefeated { player: player.id });
             for object in self.objects.values_mut() {
-                if let MapObject::Mine { owner, .. } = object {
+                if let MapObject::Mine { owner, .. } | MapObject::Cave { owner, .. } = object {
                     if *owner == Some(player.id) {
                         *owner = None;
                     }

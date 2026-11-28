@@ -39,6 +39,9 @@ async fn main() {
     //   REALMFORGE_DEMO=adventure|town|battle|aim|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
     //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
+    //   REALMFORGE_DEMO=landmarks|inspect_landmarks|cave  mills, caves, the hermit, the font and
+    //                                     a signpost around the first hero; their cards pinned;
+    //                                     or the hero hiring at a cleared cave
     //   REALMFORGE_DEMO=ledger|ledger_exact  the Whisper Ledger with one or two Rumor Halls
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
@@ -288,6 +291,49 @@ mod demo {
                 s.guard_offer = Some(realm_game::JoinOffer { hero, tile: guard, unit: weak, count: 6 });
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Lays the landmarks around the first hero with the land about it explored. `cave`
+    /// stands the hero on a cleared cave with its hiring dialog open.
+    fn landmarks(s: &mut GameSession, which: &str) -> Result<(), GameError> {
+        let me = PlayerId(0);
+        let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+        let at = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
+        let weak = s.content.units.iter().min_by_key(|u| (u.tier, u.id.clone())).map(|u| u.id.clone()).ok_or(GameError::UnknownHero)?;
+        let middling = s.content.units.iter().find(|u| u.tier == 4).map(|u| u.id.clone()).ok_or(GameError::UnknownHero)?;
+        s.world.objects.retain(|t, o| matches!(o, MapObject::Town(_)) || (t.x - at.x).abs() > 9 || (t.y - at.y).abs() > 6);
+        let sites = [
+            ((-5, -2), MapObject::Watermill { visited: Vec::new() }),
+            ((-1, -3), MapObject::Windmill { seed: 4, visited: Vec::new() }),
+            ((3, -2), MapObject::Cave { unit: middling, guards: 5, available: 0, owner: None }),
+            ((5, 1), MapObject::Cave { unit: weak.clone(), guards: 0, available: 6, owner: Some(me) }),
+            ((-4, 2), MapObject::Hermit { taught: Vec::new() }),
+            ((0, 3), MapObject::CharmFont { drunk: Vec::new() }),
+            ((3, 3), MapObject::Signpost { line: 1 }),
+        ];
+        let mut cleared = None;
+        for ((dx, dy), site) in sites {
+            let want = Tile::new(at.x + dx, at.y + dy);
+            let spot = std::iter::once(want)
+                .chain(want.neighbors())
+                .find(|&t| {
+                    s.world.map.passable(t) && s.world.hero_at(t).is_none() && !s.world.objects.contains_key(&t) && s.town_at(t).is_none()
+                });
+            if let Some(spot) = spot {
+                if matches!(site, MapObject::Cave { guards: 0, .. }) {
+                    cleared = Some(spot);
+                }
+                s.world.objects.insert(spot, site);
+            }
+        }
+        s.world.reveal(me, at, 12);
+        if which == "cave" {
+            if let (Some(spot), Some(h)) = (cleared, s.world.hero_mut(hero)) {
+                h.position = spot;
+                crate::world::open_site_soon();
+            }
         }
         Ok(())
     }
@@ -673,6 +719,7 @@ mod demo {
                 s.end_turn()?;
             }
             "sites" | "lair" | "post" | "join" => sites(&mut s, which)?,
+            "landmarks" | "inspect_landmarks" | "cave" => landmarks(&mut s, which)?,
             "meet" => {
                 // A second hero beside the first, both with troops and treasures to trade.
                 let first = s.world.heroes.iter().find(|h| h.owner == me).map(|h| (h.id, h.position)).ok_or(GameError::UnknownHero)?;
