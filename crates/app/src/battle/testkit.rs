@@ -90,7 +90,7 @@ pub fn battle(
         for (stats, count) in stacks {
             army.add(&stats.id, *count);
         }
-        SideSetup { army, hero }
+        SideSetup { army, hero, ..SideSetup::default() }
     };
     let [a, d] = heroes;
     Battle::new(side(attacker, a), side(defender, d), &units, 11).expect("test battle")

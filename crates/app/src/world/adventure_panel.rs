@@ -186,6 +186,8 @@ pub fn paint_artifact(ui: &Ui, bonus: Bonus, rarity: u8, r: Rect) {
         (bonus.arcana * 2, Color::from_rgba(160, 80, 214, 255)),
         (bonus.lore * 2, Color::from_rgba(40, 180, 170, 255)),
         (bonus.movement / 100, Color::from_rgba(90, 190, 70, 255)),
+        (bonus.morale * 2, Color::from_rgba(236, 120, 40, 255)),
+        (bonus.luck * 2, Color::from_rgba(60, 200, 110, 255)),
         ((bonus.gold / 100) as i32, Color::from_rgba(240, 196, 60, 255)),
     ]
     .into_iter()
@@ -220,7 +222,43 @@ pub fn bonus_text(b: Bonus) -> String {
     if b.gold != 0 {
         parts.push(format!("{:+} gold a day", b.gold));
     }
+    if b.morale != 0 {
+        parts.push(format!("{:+} morale", b.morale));
+    }
+    if b.luck != 0 {
+        parts.push(format!("{:+} luck", b.luck));
+    }
     parts.join(", ")
+}
+
+/// Morale, luck and war machines on one line beside the army's heading, explained on hover.
+fn spirit(ui: &Ui, session: &GameSession, hero: &Hero, r: Rect) {
+    let (morale, luck) = session.hero_spirit(hero);
+    let shown = |n: i32| if n == 0 { "0".to_string() } else { format!("{n:+}") };
+    let mut line = format!("Morale {}  Luck {}", shown(morale), shown(luck));
+    if !hero.machines.is_empty() {
+        line.push_str(&format!("  Engines {}", hero.machines.len()));
+    }
+    let tint = match morale.signum() {
+        1 => GOOD,
+        -1 => Color::from_rgba(230, 110, 90, 255),
+        _ => TAN,
+    };
+    ui.text_right(&line, r.right(), r.y + ui.s(19.0), TINY, tint);
+    if ui.hovered(r) {
+        let mut lines = vec![
+            format!("Morale {}: {} in 24 chance each round to act again", shown(morale), morale.max(0)),
+            format!("Luck {}: {} in 24 chance a blow does double damage", shown(luck), luck),
+            "One faction lifts morale; more than two lower it".to_string(),
+        ];
+        if morale < 0 {
+            lines[0] = format!("Morale {}: {} in 24 chance each round to lose the turn", shown(morale), -morale);
+        }
+        for kind in &hero.machines {
+            lines.push(format!("{}: {}", kind.name(), kind.effect()));
+        }
+        ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
+    }
 }
 
 /// A bar filled to `share`, labelled across its middle.
@@ -315,6 +353,7 @@ fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
 
     let title = at(ui, area, 16.0, 284.0, 312.0, 0.0);
     ui.heading("Army", title.x, title.y, HEADING, title.w);
+    spirit(ui, session, hero, at(ui, area, 120.0, 262.0, 208.0, 28.0));
     // Six places in two rows of three.
     for (i, slot) in hero.army.slots.iter().enumerate().take(6) {
         let (column, line) = ((i % 3) as f32, (i / 3) as f32);

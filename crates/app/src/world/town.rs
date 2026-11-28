@@ -10,7 +10,7 @@ use crate::audio::{cue, Sfx};
 use crate::style::{self, BAD, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_content::{BuildingDef, BuildingEffect, Content};
-use realm_core::{Army, BuildingId, HeroId, ResourceKind, Resources, TownId, UnitId, UnitStats};
+use realm_core::{Army, BuildingId, HeroId, MachineKind, ResourceKind, Resources, TownId, UnitId, UnitStats};
 use realm_game::GameSession;
 use realm_town::{can_build, BuildError, Town};
 use std::collections::HashMap;
@@ -27,6 +27,8 @@ pub enum Tab {
     Build,
     Recruit,
     Spells,
+    /// Only once the town has a Forge Yard.
+    Forge,
 }
 
 #[derive(Default)]
@@ -46,12 +48,18 @@ impl TownState {
     pub fn recruiting(town: TownId) -> Self {
         Self { shown: Some(town), tab: Tab::Recruit, ..Default::default() }
     }
+
+    /// The town's Forge Yard tab, open (for the self-check demos).
+    pub fn forging(town: TownId) -> Self {
+        Self { shown: Some(town), tab: Tab::Forge, ..Default::default() }
+    }
 }
 
 enum Command {
     Build(BuildingId),
     Recruit(UnitId, u32),
     Hire,
+    BuyMachine(HeroId, MachineKind),
     /// The stack in this slot of the hero's army goes to the garrison, or the other way.
     Move { hero: HeroId, slot: usize, to_garrison: bool },
     Trade { give: ResourceKind, get: ResourceKind, amount: i64 },
@@ -117,9 +125,16 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let (x, w) = (side.x + 14.0, side.w - 28.0);
     let half = (w - GAP) / 2.0;
     let waiting: u32 = town.available.iter().map(|(_, n)| *n).sum();
-    let recruit_label = if waiting > 0 { format!("Recruit ({waiting})") } else { "Recruit".to_string() };
-    let tab_w = (w - 2.0 * GAP) / 3.0;
-    let tabs = [(Tab::Build, "Build"), (Tab::Recruit, recruit_label.as_str()), (Tab::Spells, "Spells")];
+    // With the Forge tab there is no room for the count.
+    let forge = session.has_forge_yard(id);
+    let recruit_label = if waiting > 0 && !forge { format!("Recruit ({waiting})") } else { "Recruit".to_string() };
+    let mut tabs = vec![(Tab::Build, "Build"), (Tab::Recruit, recruit_label.as_str()), (Tab::Spells, "Spells")];
+    if forge {
+        tabs.push((Tab::Forge, "Forge"));
+    } else if state.town.tab == Tab::Forge {
+        state.town.tab = Tab::Build;
+    }
+    let tab_w = (w - (tabs.len() - 1) as f32 * GAP) / tabs.len() as f32;
     for (i, (tab, label)) in tabs.into_iter().enumerate() {
         let r = ui.rect(x + i as f32 * (tab_w + GAP), side.y + 14.0, tab_w, 42.0);
         if ui.choice(r, label, state.town.tab == tab) {
@@ -134,6 +149,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
             guild_list(ui, session, town, list);
             None
         }
+        Tab::Forge => forge_list(ui, session, town, list),
     };
 
     let foot = side.bottom() - 58.0;
@@ -205,6 +221,7 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
     let sound = match &command {
         Command::Build(_) => Sfx::Build,
         Command::Recruit(..) | Command::Hire | Command::UpgradeAll => Sfx::Recruit,
+        Command::BuyMachine(..) => Sfx::Build,
         Command::Trade { .. } => Sfx::Gold,
         Command::Explain(_) => Sfx::Error,
         _ => Sfx::Click,
@@ -218,6 +235,9 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
         Command::Hire => session.hire_hero(town).map(|hero| {
             state.adventure.select(session, hero);
             Some(format!("{} joins your cause.", session.hero_name(hero)))
+        }),
+        Command::BuyMachine(hero, kind) => session.buy_machine(hero, kind).map(|()| {
+            Some(format!("{} takes a {} from the Forge Yard.", session.hero_name(hero), kind.name()))
         }),
         Command::Move { hero, slot, to_garrison } => session.move_stack(hero, slot, to_garrison).map(|()| None),
         Command::TakeAll(hero) => transfer::take_all(session, hero),
@@ -496,6 +516,11 @@ fn effect_lines(session: &GameSession, town: TownId, building: &BuildingDef) -> 
             vec![format!("Teaches {}", names.join(" and "))]
         }
         BuildingEffect::Market => vec!["Trade one resource for another; more markets, better rates".to_string()],
+        BuildingEffect::ForgeYard => {
+            let mut lines = vec!["Sells war machines to a hero in town:".to_string()];
+            lines.extend(MachineKind::ALL.map(|k| format!("{} ({}g): {}", k.name(), k.cost(), k.effect())));
+            lines
+        }
         BuildingEffect::DwellingUpgrade { tier, growth_bonus } => {
             let content = &session.content;
             let Some(town) = session.town(town) else { return Vec::new() };
@@ -646,6 +671,56 @@ fn offered_buildings<'a>(content: &'a Content, town: &Town) -> Vec<&'a BuildingD
             _ => b,
         })
         .collect()
+}
+
+// --- Forge Yard ------------------------------------------------------------------------------
+
+/// The war machines on sale, one card each, for the hero standing in town.
+fn forge_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Option<Command> {
+    let visitor = session
+        .world
+        .heroes
+        .iter()
+        .find(|h| h.position == town.position && Some(h.owner) == town.owner);
+    let gold = session.current_player().resources.gold;
+    let intro = ui.rect(area.x, area.y, area.w, 40.0);
+    let words = match visitor {
+        Some(h) => format!("War machines for {}. Each fights at the back of the field.", session.hero_name(h.id)),
+        None => "A hero must stand in town to take war machines.".to_string(),
+    };
+    let (first, second) = two_lines(ui, &words, TINY, intro.w);
+    ui.text_fit(&first, intro.x, intro.y + ui.s(14.0), TINY, TAN, intro.w);
+    ui.text_fit(&second, intro.x, intro.y + ui.s(32.0), TINY, TAN, intro.w);
+    let mut command = None;
+    for (i, kind) in MachineKind::ALL.into_iter().enumerate() {
+        let r = ui.rect(area.x, area.y + 48.0 + i as f32 * 96.0, area.w, 90.0);
+        ui.row(r);
+        let thumb = snap(Rect::new(r.x + ui.s(5.0), r.y + ui.s(5.0), ui.s(80.0), r.h - ui.s(10.0)));
+        style::round_rect(thumb, ui.s(6.0), Color::new(0.42, 0.30, 0.13, 0.9), Color::new(0.22, 0.14, 0.07, 0.9));
+        crate::machine_art::draw(kind, vec2(thumb.center().x, thumb.bottom() - ui.s(8.0)), thumb.h * 0.72, false);
+        let x = thumb.right() + ui.s(10.0);
+        let width = r.right() - x - ui.s(8.0);
+        ui.text_fit(kind.name(), x, r.y + ui.s(22.0), BODY, GOLD, width);
+        ui.text_fit(kind.effect(), x, r.y + ui.s(44.0), TINY, CREAM, width);
+        let stats = realm_combat::machine_stats(kind);
+        ui.text_fit(&format!("{} health", stats.hit_points), x, r.y + ui.s(62.0), TINY, TAN, width);
+        let owned = visitor.is_some_and(|h| h.machines.contains(&kind));
+        let button = snap(Rect::new(r.right() - ui.s(124.0), r.bottom() - ui.s(32.0), ui.s(116.0), ui.s(26.0)));
+        if owned {
+            ui.text_right("In the baggage", button.right(), button.y + ui.s(18.0), SMALL, GOOD);
+            continue;
+        }
+        let label = format!("Buy {}g", kind.cost());
+        let ready = visitor.is_some() && gold >= kind.cost();
+        if ui.soft_button(button, &label, ready) {
+            command = Some(match visitor {
+                Some(h) if ready => Command::BuyMachine(h.id, kind),
+                Some(_) => Command::Explain("Not enough gold."),
+                None => Command::Explain("A hero must stand in town to take war machines."),
+            });
+        }
+    }
+    command
 }
 
 // --- Recruitment -----------------------------------------------------------------------------

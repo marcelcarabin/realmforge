@@ -4,6 +4,7 @@ mod app;
 mod art;
 mod audio;
 mod battle;
+mod machine_art;
 mod opaque;
 mod style;
 mod world;
@@ -39,13 +40,21 @@ async fn main() {
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
+    //   REALMFORGE_DEMO=machines|machines-auto  a battle with all three war machines and
+    //                                           morale and luck; -auto lets the computer play
+    //   REALMFORGE_DEMO=forge  a town with a Forge Yard and a hero to equip
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
+    //   REALMFORGE_SHOT_FRAME=n                take that frame instead of the 120th
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
             eprintln!("demo setup failed: {e}");
         }
     }
     let shot = std::env::var("REALMFORGE_SHOT").ok();
+    let shot_frame: u32 = std::env::var("REALMFORGE_SHOT_FRAME")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(120);
     let mut frames = 0u32;
     while !app.quit {
         match app.screen {
@@ -61,7 +70,7 @@ async fn main() {
         }
         keep_bars_hidden();
         if let Some(path) = &shot {
-            if frames == 120 {
+            if frames == shot_frame {
                 get_screen_data().export_png(path);
                 app.quit = true;
             }
@@ -150,7 +159,7 @@ mod demo {
     use crate::app::{App, Screen};
     use realm_adventure::MapObject;
     use realm_content::Content;
-    use realm_core::{Controller, PlayerId, SkillKind, Tile};
+    use realm_core::{Controller, MachineKind, PlayerId, SkillKind, Tile};
     use realm_game::{GameError, GameSession, MapSize, NewGame, PlayerSetup};
 
     /// Lays every kind of site around the first hero; `lair` and `post` stand it on one with
@@ -199,6 +208,25 @@ mod demo {
         Ok(())
     }
 
+    /// Gives the hero every war machine, treasures for morale and luck, and shooters for the
+    /// quiver wagon to keep supplied.
+    fn equip_for_war(s: &mut GameSession, hero: realm_core::HeroId) {
+        let picks: Vec<_> = ["ember_signet", "crown_of_cinders", "copper_tithe_box", "sevenleague_saddle"]
+            .into_iter()
+            .filter_map(|id| s.content.artifact(&realm_core::ArtifactId::new(id)))
+            .map(|a| realm_core::Artifact { id: a.id.clone(), bonus: a.bonus })
+            .collect();
+        let faction = s.current_player().faction.clone();
+        let shooter = s.content.units_of(&faction).find(|u| u.shots > 0).map(|u| u.id.clone());
+        if let Some(h) = s.world.hero_mut(hero) {
+            h.artifacts = picks;
+            h.machines = MachineKind::ALL.to_vec();
+            if let Some(unit) = shooter {
+                h.army.add(&unit, 8);
+            }
+        }
+    }
+
     pub fn start(app: &mut App, which: &str) -> Result<(), GameError> {
         let content = Content::load_embedded().map_err(|e| GameError::Setup(e.to_string()))?;
         let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
@@ -230,16 +258,25 @@ mod demo {
                     h.chest = Some(1000);
                 }
             }
-            "battle" | "brief" | "quick" => {
+            "battle" | "brief" | "quick" | "machines" | "machines-auto" => {
                 let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+                if which.starts_with("machines") {
+                    equip_for_war(&mut s, hero);
+                }
                 let pos = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
                 let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
-                guards.sort_by_key(|g| (g.x - pos.x).abs().max((g.y - pos.y).abs()));
+                // Ties broken by place, so the same guard is chosen every run.
+                guards.sort_by_key(|g| ((g.x - pos.x).abs().max((g.y - pos.y).abs()), g.x, g.y));
                 for _ in 0..15 {
                     let _ = s.move_hero(hero, guards[0]);
                     if s.battle.is_some() {
                         app.screen = if which == "brief" { Screen::Adventure } else { Screen::Battle };
                         app.quick_battle = which == "quick";
+                        if which == "machines-auto" {
+                            if let Some(pending) = s.battle.as_mut() {
+                                pending.human = [false, false];
+                            }
+                        }
                         break;
                     }
                     while { s.end_turn()?; s.world.current_player != me } {}
@@ -281,6 +318,20 @@ mod demo {
                         h.skill_offers.push(vec![SkillKind::Pathfinding, SkillKind::Mysticism]);
                     }
                 }
+            }
+            "forge" => {
+                let town = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| t.id).ok_or(GameError::UnknownTown)?;
+                let at = s.town(town).map(|t| t.position).ok_or(GameError::UnknownTown)?;
+                for b in ["common.fort", "common.forge_yard"] {
+                    s.towns[town.0 as usize].built.push(realm_core::BuildingId::new(b));
+                }
+                if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner == me) {
+                    h.position = at;
+                    h.machines = vec![MachineKind::MendersTent];
+                }
+                s.world.players[0].resources.gold += 5_000;
+                app.screen = Screen::Town(town);
+                crate::world::open_forge(town);
             }
             "newgame" => app.screen = Screen::NewGame,
             "open" => {

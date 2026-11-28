@@ -74,6 +74,7 @@ pub fn figure<'a>(stack: &'a BattleStack, pose: &TokenPose) -> Figure<'a> {
         side: stack.side,
         large: stack.stats.has(Ability::Large),
         hex_width: pose.hex_width(),
+        machine: stack.machine,
     }
 }
 
