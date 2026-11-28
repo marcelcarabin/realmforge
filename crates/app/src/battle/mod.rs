@@ -207,10 +207,13 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
         art: &app.art,
         fonts: &fonts,
     };
-    match fight.run(session, pictures) {
+    let next = match fight.run(session, pictures) {
         Some(report) => Some(Stage::Report(report)),
         None => Some(Stage::Fighting(fight)),
-    }
+    };
+    // The card of the stack the right button is held on, over everything.
+    crate::world::show_inspection(&app.art);
+    next
 }
 
 fn show_report(app: &mut App, report: Report) -> Option<Stage> {
@@ -441,7 +444,7 @@ impl Fight {
     /// One frame of the battle. Returns the report once the player has closed the result.
     fn run(&mut self, session: &mut GameSession, pictures: Pictures) -> Option<Report> {
         let screen = ScreenLayout::new(screen_width(), screen_height());
-        let pointer = Vec2::from(mouse_position());
+        let pointer = crate::world::pointer();
         let clicked = is_mouse_button_pressed(MouseButton::Left);
         let seconds = get_frame_time().min(MAX_FRAME_SECONDS);
 
@@ -524,7 +527,9 @@ impl Fight {
                 }
             }
         }
-        if is_mouse_button_pressed(MouseButton::Right) {
+        // A right click cancels, except on a stack: there it inspects.
+        let on_stack = screen.hex.hex_at(pointer).and_then(|h| battle.stack_at(h)).is_some_and(|s| s.alive());
+        if is_mouse_button_pressed(MouseButton::Right) && !on_stack {
             commands.push(Command::Cancel);
         }
 
@@ -642,6 +647,10 @@ impl Fight {
         let buttons = action_buttons(screen, battle, &legal, human && idle);
         let open = dialog(screen, battle, &legal, &self.mode);
         let hovered = screen.hex.hex_at(pointer).filter(|_| open.is_none());
+        if let Some(stack) = hovered.and_then(|h| battle.stack_at(h)).filter(|s| s.alive()) {
+            let content = &session.content;
+            crate::world::inspect_stack(content, stack, |id| content.spell(id).map_or_else(|| id.to_string(), |s| s.name.clone()));
+        }
         let melee = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
         let intent = (human && idle && open.is_none())
             .then(|| click_action(battle, &legal, &self.mode, &screen.hex, pointer, melee))

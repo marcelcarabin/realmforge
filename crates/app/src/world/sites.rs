@@ -11,7 +11,7 @@ use crate::style::{self, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 use realm_adventure::{AdventureEvent, MapObject};
 use realm_core::{Hero, HeroId, UnitId};
-use realm_game::{army_power, stack_power, GameSession, JoinAnswer, Numbers, Odds};
+use realm_game::{army_power, stack_power, GameSession, JoinAnswer, Odds};
 
 /// A site's dialog open over the map.
 #[derive(Clone, Copy, Debug)]
@@ -46,10 +46,12 @@ fn unit_name(session: &GameSession, unit: &UnitId) -> String {
     session.content.unit(unit).map_or_else(|| unit.to_string(), |u| u.name.clone())
 }
 
-/// How a guard looks: how many, and how it measures up to `against`.
+/// How a guard looks: how many (a size word, unless a scout of ours counts them), and how
+/// it measures up to `against`.
 pub fn guard_lines(session: &GameSession, unit: &UnitId, count: u32, against: Option<&Hero>) -> Vec<String> {
     let name = unit_name(session, unit);
-    let mut lines = vec![format!("{} {name}", Numbers::of(count).words())];
+    let exact = super::guard_size::viewer_counts(&session.world.heroes, session.world.current_player);
+    let mut lines = vec![super::guard_size::named(count, &name, exact)];
     match against {
         Some(hero) => {
             let odds = Odds::of(army_power(&session.content, &hero.army), stack_power(&session.content, unit, count));
@@ -291,11 +293,11 @@ mod tests {
         let hero = s.world.heroes[0].clone();
         let unit = hero.army.stacks().next().unwrap().unit.clone();
         let few = guard_lines(&s, &unit, 2, Some(&hero));
-        assert!(few[0].starts_with("A few "));
+        assert!(few[0].starts_with("A handful of "), "{few:?}");
         assert!(few[1].starts_with("Looks weak to "), "{few:?}");
-        let horde = guard_lines(&s, &unit, 500, Some(&hero));
-        assert!(horde[0].starts_with("A horde of "));
-        assert!(horde[1].starts_with("Looks deadly"));
+        let swarm = guard_lines(&s, &unit, 500, Some(&hero));
+        assert!(swarm[0].starts_with("A myriad of "));
+        assert!(swarm[1].starts_with("Looks deadly"));
         assert_eq!(guard_lines(&s, &unit, 10, None)[1], "Guards the ground around");
     }
 

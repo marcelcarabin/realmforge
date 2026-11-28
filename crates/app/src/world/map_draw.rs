@@ -212,24 +212,23 @@ pub fn town(ui: &Ui, r: Rect, faction: &FactionId, owner: Option<PlayerId>, time
     }
 }
 
-/// A dark plate with a number, hung under a creature.
-fn count_plaque(ui: &Ui, centre: Vec2, count: u32, px: f32) {
+/// A dark plate with a number or a size word, hung under a creature.
+fn count_plaque(ui: &Ui, centre: Vec2, label: &str, px: f32) {
     // The text grows with the zoom, within what stays legible.
     let size = (px * 0.19 / ui.scale).clamp(15.0, 24.0);
-    let label = count.to_string();
     let h = ui.s(size + 3.0);
-    let w = (ui.width_of(&label, size) + ui.s(14.0)).max(h * 1.5);
+    let w = (ui.width_of(label, size) + ui.s(14.0)).max(h * 1.5);
     let plate = Rect::new((centre.x - w / 2.0).round(), (centre.y - h / 2.0).round(), w.round(), h.round());
     style::drop_shadow(plate, h * 0.35, ui.s(4.0), 0.45);
     style::round_rect(plate, h * 0.35, Color::new(0.17, 0.09, 0.07, 0.96), Color::new(0.06, 0.035, 0.03, 0.96));
     style::round_ring(plate, h * 0.35, ui.line(1.6), style::GOLD, style::BRASS_DARK);
-    ui.text_centered(&label, plate, size, CREAM);
+    ui.text_centered(label, plate, size, CREAM);
 }
 
-/// How many stand guard on the tile at `r`. Drawn after everything that stands, so that
-/// no tree hides it.
-pub fn guard_count(ui: &Ui, r: Rect, count: u32) {
-    count_plaque(ui, vec2(r.center().x + 0.26 * r.w, r.bottom() - 0.05 * r.w), count, r.w);
+/// How many stand guard on the tile at `r`, as `label` says. Drawn after everything that
+/// stands, so that no tree hides it.
+pub fn guard_count(ui: &Ui, r: Rect, label: &str) {
+    count_plaque(ui, vec2(r.center().x + 0.26 * r.w, r.bottom() - 0.05 * r.w), label, r.w);
 }
 
 /// A passing four-pointed glint.

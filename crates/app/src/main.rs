@@ -39,10 +39,17 @@ async fn main() {
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
+    //   REALMFORGE_DEMO=inspect|inspect_map|inspect_build|inspect_battle  right-click cards pinned
+    //   REALMFORGE_INSPECT_AT=x,y              hold the right button at window point x,y
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
             eprintln!("demo setup failed: {e}");
+        }
+    }
+    if let Some((x, y)) = std::env::var("REALMFORGE_INSPECT_AT").ok().as_deref().and_then(|v| v.split_once(',')) {
+        if let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) {
+            world::pretend_inspect_at(vec2(x, y));
         }
     }
     let shot = std::env::var("REALMFORGE_SHOT").ok();
@@ -220,7 +227,7 @@ mod demo {
         let me = PlayerId(0);
         app.screen = Screen::Adventure;
         match which {
-            "town" => {
+            "town" | "inspect_build" => {
                 if let Some(t) = s.towns.iter().find(|t| t.owner == Some(me)) {
                     app.screen = Screen::Town(t.id);
                 }
@@ -230,7 +237,7 @@ mod demo {
                     h.chest = Some(1000);
                 }
             }
-            "battle" | "brief" | "quick" => {
+            "battle" | "brief" | "quick" | "inspect_battle" => {
                 let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
                 let pos = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
                 let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
@@ -269,7 +276,7 @@ mod demo {
                     s.move_hero(first, step)?;
                 }
             }
-            "hero" | "levelup" => {
+            "hero" | "levelup" | "inspect" => {
                 let picks: Vec<_> = s.content.artifacts.iter().step_by(4).map(|a| realm_core::Artifact { id: a.id.clone(), bonus: a.bonus }).collect();
                 if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner == me) {
                     h.artifacts = picks;
@@ -372,6 +379,9 @@ mod demo {
         app.session = Some(s);
         if which == "realm" {
             crate::world::demo_realm(app);
+        }
+        if which.starts_with("inspect") {
+            crate::world::demo_inspect(app, which);
         }
         Ok(())
     }
