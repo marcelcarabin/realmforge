@@ -196,6 +196,8 @@ impl GameSession {
                     h.position = gate;
                     h.movement = 0;
                 }
+                // A hero spirited off a boat leaves it where it floated.
+                self.world.leave_boat(at);
                 if let Some(h) = self.world.hero(hero) {
                     let sight = realm_adventure::hero_sight(h);
                     self.world.reveal(owner, gate, sight);

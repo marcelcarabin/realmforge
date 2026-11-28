@@ -1,5 +1,6 @@
 //! Biomes, obstacles, starting grounds and roads.
 
+use super::sea::{self, Sea};
 use crate::map::{Map, Terrain};
 use crate::path::{astar, Path};
 use rand::Rng;
@@ -48,8 +49,14 @@ pub(super) fn town_sites(width: u32, height: u32, players: u8, rng: &mut ChaCha8
         .collect()
 }
 
-/// Patchwork biomes with lakes and mountain ridges, keeping the ground round towns open.
-pub(super) fn landscape(width: u32, height: u32, towns: &[Tile], rng: &mut ChaCha8Rng) -> Map {
+/// Patchwork biomes with lakes, mountain ridges and seas, keeping the ground round towns
+/// open.
+pub(super) fn landscape(
+    width: u32,
+    height: u32,
+    towns: &[Tile],
+    rng: &mut ChaCha8Rng,
+) -> (Map, Vec<Sea>) {
     use Terrain::*;
     const BIOMES: [Terrain; 9] = [
         Grass, Grass, Forest, Forest, Hills, Sand, Snow, Swamp, Grass,
@@ -119,14 +126,23 @@ pub(super) fn landscape(width: u32, height: u32, towns: &[Tile], rng: &mut ChaCh
         }
     }
 
+    let seas = sea::plan(&map, towns, rng);
+    for s in &seas {
+        sea::carve(&mut map, s, rng);
+    }
+
     for &town in towns {
         for &at in &tiles {
-            if chebyshev(at, town) <= HOMELAND {
+            let from = chebyshev(at, town);
+            // A home sea reaches the edge of its town's grounds.
+            let harbour =
+                from == HOMELAND && map.terrain(at) == Some(Water) && seas.iter().any(|s| s.home);
+            if from <= HOMELAND && !harbour {
                 map.set_terrain(at, Grass);
             }
         }
     }
-    map
+    (map, seas)
 }
 
 /// The cheapest overland route, ignoring objects.

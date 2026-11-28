@@ -100,6 +100,8 @@ pub enum BuildingEffect {
     /// Gossip from every court: lets the owner read the rival ledger. Two or more halls
     /// show exact figures instead of bands.
     Ledger,
+    /// Builds boats. Only a town near water may put one up.
+    Shipyard,
 }
 
 /// The better form of a creature, recruited once its dwelling's upgrade

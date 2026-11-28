@@ -229,6 +229,16 @@
   ],
   "source": "4:True:isnet-general-use:abbc4e0c9bfbb336109694c176acf04630e39400"
  },
+ "building/emberkin.shipyard": {
+  "file": "building/emberkin.shipyard.png",
+  "width": 512,
+  "height": 390,
+  "anchor": [
+   282.0,
+   380.0
+  ],
+  "source": "4:True:isnet-general-use:28b660d59e6c5661f368bda46885357c08ac583a"
+ },
  "building/emberkin.tavern": {
   "file": "building/emberkin.tavern.png",
   "width": 512,
@@ -378,6 +388,16 @@
    501.0
   ],
   "source": "4:True:isnet-general-use:499380b15d2094b3c8bf5397fd7d37294c7d0158"
+ },
+ "building/thornfolk.shipyard": {
+  "file": "building/thornfolk.shipyard.png",
+  "width": 512,
+  "height": 424,
+  "anchor": [
+   254.0,
+   414.0
+  ],
+  "source": "4:True:isnet-general-use:233db5fa3b5ed2de69f95fc1269ebbe7b24e35d5"
  },
  "building/thornfolk.tavern": {
   "file": "building/thornfolk.tavern.png",
@@ -529,6 +549,16 @@
   ],
   "source": "4:True:isnet-general-use:514e28d6a3fbefd63cd2cfa47a7eb05c1b5d0141"
  },
+ "building/tidewardens.shipyard": {
+  "file": "building/tidewardens.shipyard.png",
+  "width": 512,
+  "height": 359,
+  "anchor": [
+   227.5,
+   348.0
+  ],
+  "source": "4:True:isnet-general-use:84b9600754b19a432e06d16810d5060f86b07c18"
+ },
  "building/tidewardens.tavern": {
   "file": "building/tidewardens.tavern.png",
   "width": 512,
@@ -538,6 +568,16 @@
    430.0
   ],
   "source": "4:True:isnet-general-use:a4f3276750153987663eb1426caf51fe9933d11d"
+ },
+ "object/boat": {
+  "file": "object/boat.png",
+  "width": 415,
+  "height": 512,
+  "anchor": [
+   269.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:837db04d46f05922837a224faa39da77e4c731ff"
  },
  "object/chest": {
   "file": "object/chest.png",

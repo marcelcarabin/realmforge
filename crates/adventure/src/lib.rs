@@ -17,9 +17,9 @@ mod world;
 
 pub use fog::{hero_sight, Visibility, HERO_SIGHT, TOWN_SIGHT};
 pub use generate::{generate, generate_with_relics, GenerateError, GeneratedMap, MapParams};
-pub use map::{Map, Terrain, ROAD_COST};
+pub use map::{Map, Terrain, TravelStep, BOARD_PLAN_COST, BOARD_STEP, ROAD_COST, SAIL_COST};
 pub use movement::{AdventureEvent, Foe};
 pub use object::{daily_income, AttributeKind, MapObject, OBSERVATORY_SIGHT};
-pub use path::{path, reachable_today, Path};
+pub use path::{path, reachable_today, travel_costs, Path};
 pub use turn::{daily_movement, BASE_MOVEMENT};
 pub use world::World;

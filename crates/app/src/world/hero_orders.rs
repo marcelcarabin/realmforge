@@ -8,6 +8,7 @@ use super::widgets::{Ui, TINY};
 use crate::audio::{cue, Sfx};
 use crate::style::{self, CREAM};
 use macroquad::prelude::*;
+use realm_adventure::MapObject;
 use realm_adventure::{daily_movement, Path};
 use realm_core::{Hero, Tile};
 use realm_game::GameSession;
@@ -142,10 +143,48 @@ pub fn order(session: &mut GameSession, state: &mut AdventureState, action: Pane
     }
 }
 
+/// The nearest treasure the first hero can only get to by boat.
+pub fn island_course(session: &GameSession) -> Option<Tile> {
+    let me = session.world.current_player;
+    let hero = session.world.heroes.iter().find(|h| h.owner == me)?;
+    let costs = realm_adventure::travel_costs(&session.world, hero.id);
+    let mut walking = session.world.clone();
+    walking.objects.retain(|_, o| *o != MapObject::Boat);
+    if let Some(h) = walking.hero_mut(hero.id) {
+        h.position = session.towns.iter().find(|t| t.owner == Some(me))?.position;
+    }
+    let ashore = realm_adventure::travel_costs(&walking, hero.id);
+    session
+        .world
+        .objects
+        .iter()
+        .filter(|(_, o)| matches!(o, MapObject::Chest { .. } | MapObject::Pile { .. } | MapObject::Mine { .. }))
+        .filter(|(at, _)| !ashore.contains_key(at))
+        .filter_map(|(&at, _)| Some((*costs.get(&at)?, at)))
+        .min()
+        .map(|(_, at)| at)
+}
+
+/// The boat nearest the first hero.
+fn nearest_boat(session: &GameSession) -> Option<Tile> {
+    let me = session.world.current_player;
+    let hero = session.world.heroes.iter().find(|h| h.owner == me)?;
+    let at = hero.position;
+    session
+        .world
+        .objects
+        .iter()
+        .filter(|(_, o)| **o == MapObject::Boat)
+        .map(|(&t, _)| t)
+        .min_by_key(|t| ((t.x - at.x).abs().max((t.y - at.y).abs()), *t))
+}
+
 /// For the `REALMFORGE_DEMO=route` and `walk` self-checks: somewhere two days' (or one
-/// day's) walk from the first hero.
+/// day's) walk from the first hero. For the sailing ones, the boat or the island.
 pub fn demo_route(session: &GameSession) -> Option<Tile> {
     let days = match std::env::var("REALMFORGE_DEMO").ok()?.as_str() {
+        "sail" => return island_course(session),
+        "sail-shore" => return nearest_boat(session),
         "route" => 2,
         "walk" => 1,
         _ => return None,

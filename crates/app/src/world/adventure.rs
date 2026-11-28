@@ -357,6 +357,12 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
             AdventureEvent::WellspringDry { .. } => {
                 *app.notice = Some("This hero has already drunk here this week.".into());
             }
+            AdventureEvent::Embarked { .. } => {
+                *app.notice = Some("Aboard. Boarding takes the rest of the day.".into());
+            }
+            AdventureEvent::Disembarked { .. } => {
+                *app.notice = Some("Ashore, the boat left behind. Landing takes the rest of the day.".into());
+            }
             AdventureEvent::RelicFound { .. } => cue(Sfx::Gold),
             AdventureEvent::ObservatoryUsed { .. } | AdventureEvent::WellspringDrawn { .. } => cue(Sfx::Spell),
             _ => {}
@@ -713,6 +719,8 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
                     faction: paint::hero_faction(&session.content, &hero.def),
                     owner: hero.owner,
                     selected: state.selected == Some(hero.id),
+                    // Judged where it is drawn, which during a played-back walk is on the way.
+                    afloat: world.map.is_water(state.replay.shown(hero.id).map_or(hero.position, Shown::tile)),
                     phase: hero.id.0 as f32 * 1.7,
                 };
                 map_draw::hero(ui, *r, token, time);
@@ -773,6 +781,7 @@ fn describe(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> Vec<S
             vec![format!("Shrine of {attribute:?}"), format!("+{amount} {attribute:?}, once per hero")]
         }
         MapObject::Portal { .. } => vec!["Portal".to_string()],
+        MapObject::Boat => vec!["Boat".to_string(), "Walk onto it from the shore to board".to_string()],
         other => {
             let mut lines = sites::describe(session, other, selected);
             // A scenario's guardian looks like any guard: say which it is.

@@ -508,6 +508,15 @@ pub fn map_tile(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> O
             "Shrine".into(),
             vec![Line::plain(format!("+{amount} {attribute:?} for good")), Line::faint("Each hero may pray here once")],
         ),
+        MapObject::Boat => site(
+            "boat",
+            "Boat",
+            "Moored and empty".into(),
+            vec![
+                Line::plain("A hero beside it boards it by walking onto it, then sails the open water"),
+                Line::faint("Boarding and landing each take the rest of the day; the boat stays where it is left"),
+            ],
+        ),
         MapObject::Portal { .. } => site(
             "portal",
             "Portal",

@@ -1,6 +1,7 @@
 //! Seeded random map generation.
 
 mod place;
+mod sea;
 mod terrain;
 
 use crate::map::Map;

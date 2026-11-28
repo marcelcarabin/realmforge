@@ -5,6 +5,42 @@ use serde::{Deserialize, Serialize};
 
 /// Cost of entering a road tile, in movement points.
 pub const ROAD_COST: i32 = 50;
+/// Cost of sailing onto a water tile aboard a boat, in movement points.
+pub const SAIL_COST: i32 = 75;
+/// Movement a hero must have left to board a boat or to land from one. Doing either then
+/// takes all that is left: the rest of the day goes into it.
+pub const BOARD_STEP: i32 = 100;
+/// What route planning charges for boarding or landing: about half a day is lost to each.
+pub const BOARD_PLAN_COST: i32 = 750;
+
+/// One step of a journey over land and water.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TravelStep {
+    /// The price route planning puts on it.
+    pub cost: i32,
+    /// Boarding or landing: it takes whatever movement is left.
+    pub ends_day: bool,
+}
+
+impl TravelStep {
+    /// Movement a hero must have left to take the step.
+    pub fn needed(self) -> i32 {
+        if self.ends_day {
+            BOARD_STEP
+        } else {
+            self.cost
+        }
+    }
+
+    /// Movement left of `movement` after taking the step, which must be affordable.
+    pub fn left_after(self, movement: i32) -> i32 {
+        if self.ends_day {
+            0
+        } else {
+            movement - self.cost
+        }
+    }
+}
 
 /// Ground type of a tile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -96,7 +132,62 @@ impl Map {
         self.terrain(at).and_then(Terrain::movement_cost).is_some()
     }
 
-    /// Cost of one 8-direction step. Set by the tile entered; diagonals cost 1.41 times as
+    pub fn is_water(&self, at: Tile) -> bool {
+        self.terrain(at) == Some(Terrain::Water)
+    }
+
+    /// One 8-direction step of a journey: walking, sailing, boarding (land to water) or
+    /// landing (water to land). Whether a boat is there to board is not the map's business.
+    /// `None` if the tiles are not neighbours or `to` is a mountain or off the map.
+    pub fn travel_step(&self, from: Tile, to: Tile) -> Option<TravelStep> {
+        let (dx, dy) = (from.x.abs_diff(to.x), from.y.abs_diff(to.y));
+        if dx.max(dy) != 1 {
+            return None;
+        }
+        let plain = |cost| TravelStep {
+            cost,
+            ends_day: false,
+        };
+        let change = TravelStep {
+            cost: BOARD_PLAN_COST,
+            ends_day: true,
+        };
+        match (self.is_water(from), self.is_water(to)) {
+            (false, false) => self.step_cost(from, to).map(plain),
+            (true, true) => Some(plain(if dx + dy == 2 {
+                diagonal(SAIL_COST)
+            } else {
+                SAIL_COST
+            })),
+            (false, true) => Some(change),
+            (true, false) => self.passable(to).then_some(change),
+        }
+    }
+
+    /// How many leading steps of a walk from `from` a hero with `movement` points takes
+    /// today.
+    pub fn steps_today(&self, from: Tile, tiles: &[Tile], movement: i32) -> usize {
+        let (mut at, mut left) = (from, movement);
+        tiles
+            .iter()
+            .take_while(|&&next| {
+                let step = self.travel_step(at, next);
+                at = next;
+                match step {
+                    Some(step) if step.needed() <= left => {
+                        left = step.left_after(left);
+                        true
+                    }
+                    _ => {
+                        left = -1;
+                        false
+                    }
+                }
+            })
+            .count()
+    }
+
+    /// Cost of one 8-direction step on foot. Set by the tile entered; diagonals cost 1.41 times as
     /// much, rounded. `None` if the tiles are not neighbours or `to` cannot be entered.
     pub fn step_cost(&self, from: Tile, to: Tile) -> Option<i32> {
         let (dx, dy) = (from.x.abs_diff(to.x), from.y.abs_diff(to.y));

@@ -51,6 +51,7 @@ pub(crate) fn manage(session: &mut GameSession, town: TownId, threats: &Threats)
         recruit(session, town, true);
     }
     open_tavern(session, town);
+    crate::naval::go_to_sea(session, town);
     build(session, town);
     crate::upgrades::build_upgrade(session, town);
     hire(session, town);
@@ -314,7 +315,10 @@ fn stranded(session: &GameSession, town: &Town) -> bool {
 fn next_building(session: &GameSession, town: &Town) -> Option<BuildingId> {
     let mut stock = session.current_player().resources;
     stock.gold -= hero_fund(session);
-    let mine = |b: &&BuildingDef| b.faction.as_ref().is_none_or(|f| f == &town.faction);
+    // A shipyard is put up only when there is something to sail to: see `naval`.
+    let mine = |b: &&BuildingDef| {
+        b.faction.as_ref().is_none_or(|f| f == &town.faction) && b.effect != BuildingEffect::Shipyard
+    };
     let missing: Vec<&BuildingDef> = session
         .content
         .buildings
@@ -425,6 +429,7 @@ fn priority(building: &BuildingDef) -> (u8, i64) {
         BuildingEffect::Market => (6, 0),
         BuildingEffect::ForgeYard => (7, 0),
         BuildingEffect::Ledger => (8, 0),
+        BuildingEffect::Shipyard => (9, 0),
     }
 }
 

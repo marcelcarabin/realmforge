@@ -28,6 +28,7 @@ mod route;
 mod saves;
 mod scenario_screen;
 mod settings_screen;
+mod shipyard;
 mod sites;
 mod spells;
 mod terrain;
@@ -46,6 +47,7 @@ use std::cell::RefCell;
 use crate::style::{self, BACKDROP, CREAM, GOLD};
 use widgets::{Ui, SMALL};
 
+pub use hero_orders::island_course;
 pub use sites::open_soon as open_site_soon;
 
 /// What this module remembers between frames. `App` is shared with the battle screen, so

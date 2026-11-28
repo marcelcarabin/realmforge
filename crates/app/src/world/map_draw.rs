@@ -277,6 +277,24 @@ fn glint(at: Vec2, size: f32, strength: f32) {
     }
 }
 
+/// How far a boat bobs on the swell, up or down.
+fn swell(time: f32, phase: f32, px: f32) -> Vec2 {
+    vec2(0.0, (time * 1.6 + phase).sin() * 0.025 * px)
+}
+
+/// A boat on the water: a soft shade and rings of foam under the hull. `foot` is the
+/// bottom of the hull and `length` its width in tiles of width `px`.
+fn hull(ui: &Ui, foot: Vec2, length: f32, px: f32, time: f32, phase: f32) {
+    let water = foot - vec2(0.0, 0.14 * px);
+    let half = length * 0.5 * px;
+    style::soft_ellipse(water, half * 1.05, half * 0.36, Color::new(0.01, 0.07, 0.12, 0.45));
+    let ripple = 0.5 + 0.5 * (time * 2.0 + phase).sin();
+    let foam = Color::new(0.86, 0.96, 1.0, 0.50 - 0.25 * ripple);
+    ground_ring(water, vec2(half, half * 0.34) * (1.0 + 0.08 * ripple), ui.line(1.4), foam);
+    let max = vec2(length, length) * px;
+    paint::standing(ui, ui.art.object("boat"), "boat", foot + swell(time, phase, px), max, false);
+}
+
 /// Any object other than a town, on the tile at `r`.
 pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
     let px = r.w;
@@ -285,6 +303,7 @@ pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
     match object {
         // Towns need their faction: see [`town`].
         MapObject::Town(_) => {}
+        MapObject::Boat => hull(ui, foot + vec2(0.0, 0.04 * px), 1.22, px, time, phase),
         MapObject::Mine { kind, owner } => {
             let key = format!("mine.{}", paint::resource_key(*kind));
             let low = foot + vec2(0.0, 0.08 * px);
@@ -355,11 +374,13 @@ pub struct HeroToken<'a> {
     pub faction: Option<FactionId>,
     pub owner: PlayerId,
     pub selected: bool,
+    /// Aboard a boat.
+    pub afloat: bool,
     /// Keeps neighbouring heroes out of step.
     pub phase: f32,
 }
 
-/// A mounted hero standing in `r` under their owner's banner; the chosen one glows gold.
+/// A hero in `r` under their owner's banner, mounted or aboard; the chosen one glows gold.
 pub fn hero(ui: &Ui, r: Rect, token: HeroToken<'_>, time: f32) {
     let px = r.w;
     let foot = vec2(r.center().x, r.bottom() - 0.08 * px);
@@ -371,11 +392,28 @@ pub fn hero(ui: &Ui, r: Rect, token: HeroToken<'_>, time: f32) {
         style::soft_ellipse(ground, 0.86 * px * breath, 0.40 * px * breath, Color { a: 0.70, ..GOLD });
         ground_ring(ground, vec2(0.58, 0.25) * px * breath, ui.line(2.6), GOLD);
     }
+    if token.afloat {
+        sailing(ui, foot, token, colour, px, time);
+        return;
+    }
     style::ground_shadow(ground, 0.40 * px);
     // A standard carried behind the rider, flying clear above the horse.
     banner_pole(foot + vec2(-0.58, -0.14) * px, 1.26 * px, colour, time, token.phase);
     let painted = token.faction.as_ref().and_then(|f| ui.art.object(&format!("hero.{f}")));
     paint::standing(ui, painted, token.def.as_str(), foot, vec2(1.34, 1.40) * px, false);
+}
+
+/// A hero's boat: larger than an empty one, flying the owner's banner, with the hero's
+/// likeness at the stern to tell whose it is.
+fn sailing(ui: &Ui, foot: Vec2, token: HeroToken<'_>, colour: Color, px: f32, time: f32) {
+    let bob = swell(time, token.phase, px);
+    banner_pole(foot + bob + vec2(-0.52, -0.30) * px, 1.05 * px, colour, time, token.phase);
+    hull(ui, foot, 1.48, px, time, token.phase);
+    let side = 0.46 * px;
+    let face = Rect::new(foot.x + 0.22 * px, foot.y + bob.y - 0.52 * px, side, side);
+    let rim = ui.line(2.0);
+    draw_rectangle(face.x - rim, face.y - rim, face.w + 2.0 * rim, face.h + 2.0 * rim, colour);
+    paint::portrait(ui, token.def, face);
 }
 
 /// An oval outline lying on the ground.
