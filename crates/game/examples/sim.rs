@@ -166,6 +166,7 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
         size: spec.size,
         seed: spec.seed,
         difficulty: realm_game::Difficulty::ALL[(arg("--difficulty", 1) as usize).min(2)],
+        goal: Default::default(),
     };
     let idle = arg("--idle", 0) == 1;
     let mut s = match GameSession::new_game(content.clone(), &setup) {

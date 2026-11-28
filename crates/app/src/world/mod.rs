@@ -7,6 +7,7 @@ mod camera;
 mod flow;
 mod fog;
 mod choice;
+mod dawn;
 mod form;
 mod hero_orders;
 mod levelup;
@@ -55,6 +56,13 @@ struct Game<'a> {
     notice: &'a mut Option<String>,
     quit: &'a mut bool,
     quick_battle: &'a mut bool,
+}
+
+/// Opens the adventure screen on the realm overview (self-check screenshots).
+pub fn demo_realm(app: &App) {
+    if let Some(session) = &app.session {
+        STATE.with_borrow_mut(|state| state.adventure.survey_now(session));
+    }
 }
 
 /// Draws and handles input for every screen except `Screen::Battle`, one frame.

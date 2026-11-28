@@ -47,6 +47,9 @@ pub struct NewGame {
     pub size: MapSize,
     pub seed: u64,
     pub difficulty: Difficulty,
+    /// How the game is won. Setups from before goals mean Conquest.
+    #[serde(default)]
+    pub goal: crate::goals::Goal,
 }
 
 /// Why a command was refused. A refused command changes nothing.
@@ -154,6 +157,9 @@ struct SaveData {
     /// Heroes put to sleep; saves from before sleeping load with everyone awake.
     #[serde(default)]
     sleeping: std::collections::BTreeSet<HeroId>,
+    /// Goal, weekly event and turn summaries; older saves load as a plain Conquest.
+    #[serde(default)]
+    scenario: crate::scenario::Scenario,
 }
 
 /// Experience needed to go from `level` to `level + 1`.
@@ -179,6 +185,7 @@ pub struct GameSession {
     pub difficulty: Difficulty,
     /// Sleeping heroes and the undo offer (see `orders`).
     pub(crate) orders: crate::orders::Orders,
+    pub scenario: crate::scenario::Scenario,
 }
 
 impl GameSession {
@@ -218,6 +225,7 @@ impl GameSession {
             next_hero: 0,
             seed: setup.seed,
             difficulty: setup.difficulty,
+            scenario: crate::scenario::Scenario { seed: setup.seed, ..Default::default() },
             content,
             orders: Default::default(),
         };
@@ -254,6 +262,8 @@ impl GameSession {
         }
         let towns = session.towns.clone();
         session.world.reveal_towns(|id| owner_of(&towns, id));
+        session.setup_goal(setup.goal);
+        session.open_chronicle();
         session.log("Day 1. The realm awaits.");
         Ok(session)
     }
@@ -268,7 +278,7 @@ impl GameSession {
     }
 
     /// A town starts with its lesser hall and its first two dwellings, stocked for week one.
-    fn grant_start_buildings(&self, town: &mut Town) {
+    pub(crate) fn grant_start_buildings(&self, town: &mut Town) {
         let rules = Rules::new(&self.content);
         let mut wanted: Vec<BuildingId> = vec![BuildingId::new("common.lesser_hall")];
         for b in &self.content.buildings {
@@ -378,6 +388,9 @@ impl GameSession {
 
     /// The winner, once every other player is defeated.
     pub fn winner(&self) -> Option<PlayerId> {
+        if let Some(won) = self.goal_winner() {
+            return Some(won);
+        }
         let alive: Vec<_> = self.world.players.iter().filter(|p| !p.defeated).collect();
         match alive.as_slice() {
             [only] if self.world.players.len() > 1 => Some(only.id),
@@ -404,6 +417,7 @@ impl GameSession {
         for event in &events {
             self.handle_event(hero, event);
         }
+        self.week_sight(hero);
         self.after_move(before, &events);
         Ok(events)
     }
@@ -509,6 +523,7 @@ impl GameSession {
             p.resources = left;
         }
         let name = self.content.building(building).map_or_else(|| building.to_string(), |b| b.name.clone());
+        self.note_built(owner, &name);
         self.log(format!("Built {name}."));
         self.teach_at(town);
         Ok(())
@@ -535,6 +550,7 @@ impl GameSession {
         if let Some(p) = self.world.player_mut(owner) {
             p.resources = stock;
         }
+        self.note_recruited(owner, unit, count);
         Ok(())
     }
 
@@ -638,18 +654,33 @@ impl GameSession {
         self.orders.undo = None;
         let towns = self.towns.clone();
         let events = self.world.end_turn(|id| owner_of(&towns, id));
+        // The week's event is known before the new day pays out.
+        if let Some(week) = events.iter().find_map(|e| if let AdventureEvent::WeekStarted { week } = e { Some(*week) } else { None }) {
+            self.begin_week_event(week);
+        }
         for event in &events {
             match event {
                 AdventureEvent::DayStarted { date } => {
                     self.start_day();
                     self.log(format!("Day {} (week {}).", date.day, date.week()));
+                    self.goal_new_day();
                 }
                 AdventureEvent::WeekStarted { week } => {
+                    let before = self.pools();
                     let rules = Rules::new(&self.content);
                     for t in &mut self.towns {
                         realm_town::start_of_week(t, &rules);
                     }
+                    self.week_growth(&before);
                     self.log(format!("Week {week} begins: creatures multiply."));
+                }
+                AdventureEvent::Income { player, resources } => {
+                    let bonus = self.week_mine_bonus(*player, resources);
+                    self.note_income(*player, *resources + bonus);
+                }
+                AdventureEvent::TurnStarted { player } => {
+                    self.week_turn_start(*player);
+                    self.chronicle_turn_start(*player);
                 }
                 AdventureEvent::PlayerDefeated { .. } => self.handle_defeat(event),
                 _ => {}
@@ -669,6 +700,7 @@ impl GameSession {
                 income.push((owner, r));
             }
         }
+        self.week_town_bonus(&mut income);
         // Artifacts and the Estates skill pay their bearer's owner.
         for h in &self.world.heroes {
             let gold = h.bonus().gold;
@@ -680,6 +712,7 @@ impl GameSession {
             if let Some(p) = self.world.player_mut(owner) {
                 p.resources += r;
             }
+            self.note_income(owner, r);
         }
         for h in &mut self.world.heroes {
             let max = h.max_focus();
@@ -807,6 +840,7 @@ impl GameSession {
         let pending = self.battle.as_ref().ok_or(GameError::NoBattle)?;
         let outcome = pending.battle.outcome().ok_or(GameError::BattleInProgress)?.clone();
         let pending = self.battle.take().ok_or(GameError::NoBattle)?;
+        let note = self.battle_note(&pending);
         let attacker_won = outcome.winner == Side::Attacker;
         let mut report = BattleReport { attacker_won, experience: outcome.experience, captured_town: None, level_ups: 0 };
         let retreated = outcome.ending == realm_combat::Ending::Retreated;
@@ -893,6 +927,7 @@ impl GameSession {
             let name = self.hero_name(pending.attacker);
             self.log(if attacker_won { format!("{name} is victorious!") } else { format!("{name} was beaten back.") });
         }
+        self.note_battle(note, attacker_won);
         self.check_defeats();
         Ok(report)
     }
@@ -901,7 +936,7 @@ impl GameSession {
     fn grant_experience(&mut self, hero: HeroId, amount: u64) -> u32 {
         let Some(h) = self.world.hero(hero) else { return 0 };
         let learning = u64::from(h.skill_rank(SkillKind::Learning));
-        let amount = amount * (100 + 15 * learning) / 100;
+        let amount = self.week_experience(amount * (100 + 15 * learning) / 100);
         let start = h.level;
         let gained = self.raise_levels(hero, amount);
         for _ in 0..gained {
@@ -1159,13 +1194,13 @@ impl GameSession {
         if self.battle.is_some() {
             return Err(GameError::BattleInProgress);
         }
-        let data = SaveData { world: self.world.clone(), towns: self.towns.clone(), next_hero: self.next_hero, seed: self.seed, log: self.log.clone(), difficulty: self.difficulty, sleeping: self.orders.sleeping.clone() };
+        let data = SaveData { world: self.world.clone(), towns: self.towns.clone(), next_hero: self.next_hero, seed: self.seed, log: self.log.clone(), difficulty: self.difficulty, sleeping: self.orders.sleeping.clone(), scenario: self.scenario.clone() };
         serde_json::to_string(&data).map_err(|e| GameError::Setup(e.to_string()))
     }
 
     pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
         let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
-        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() } })
+        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() }, scenario: data.scenario })
     }
 }
 
@@ -1193,6 +1228,7 @@ mod tests {
             size: MapSize::Small,
             seed: 7,
             difficulty: level,
+            goal: Default::default(),
         };
         GameSession::new_game(content, &setup).expect("game starts")
     }

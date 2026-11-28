@@ -215,6 +215,7 @@ fn prizes(session: &GameSession, chooser: &Chooser) -> Vec<(Tile, u64)> {
             MapObject::Town(id) => town_value(session, chooser, *id),
             _ => 0,
         };
+        let value = crate::goals::weigh(session, me, at, object, value);
         if value > 0 {
             found.push((at, value));
         }
@@ -298,7 +299,7 @@ fn town_value(session: &GameSession, chooser: &Chooser, id: TownId) -> u64 {
             0
         };
     }
-    if town.owner.is_some() && session.world.date.day <= OPENING_DAYS {
+    if town.owner.is_some() && session.world.date.day <= OPENING_DAYS && !crate::goals::contested(session, id) {
         return 0;
     }
     let defenders = behind_fort(

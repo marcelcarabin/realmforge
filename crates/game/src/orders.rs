@@ -180,6 +180,7 @@ mod tests {
             size: MapSize::Small,
             seed: 7,
             difficulty: Default::default(),
+            goal: Default::default(),
         };
         let mut s = GameSession::new_game(content, &setup).expect("game starts");
         // A quiet field: open grass, nothing on it but the towns, all of it explored.

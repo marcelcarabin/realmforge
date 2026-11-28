@@ -33,6 +33,7 @@ async fn main() {
     let mut app = App::new();
     // Self-check hooks, used by the build checks; normal launches ignore them.
     //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
+    //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -139,6 +140,11 @@ mod demo {
             size: MapSize::Small,
             seed: 2026,
             difficulty: Default::default(),
+            goal: match which {
+                "capital" | "realm" => realm_game::Goal::HoldCapital,
+                "treasure" => realm_game::Goal::TreasureHunt,
+                _ => Default::default(),
+            },
         };
         let mut s = GameSession::new_game(content, &setup)?;
         let me = PlayerId(0);
@@ -206,9 +212,41 @@ mod demo {
                     }
                 }
             }
+            "newgame" => app.screen = Screen::NewGame,
+            "week" => {
+                // Play on into week two: its event is announced.
+                while s.world.date.day < 8 || s.world.current_player != me {
+                    if s.world.current_player == me {
+                        s.end_turn()?;
+                    } else {
+                        let _ = realm_ai::play_turn(&mut s);
+                    }
+                    if s.battle.is_some() {
+                        s.auto_resolve()?;
+                    }
+                }
+            }
+            "summary" => {
+                // Build and recruit, then let the rival move: the next morning brings a summary.
+                let town = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| t.id).ok_or(GameError::UnknownTown)?;
+                s.build(town, &realm_core::BuildingId::new("common.tavern"))?;
+                if let Some((unit, _)) = s.town(town).and_then(|t| t.available.first().cloned()) {
+                    s.recruit(town, &unit, 3)?;
+                }
+                s.end_turn()?;
+                // The rival takes a step towards our town, so that it is sighted.
+                let at = s.town(town).map(|t| t.position).ok_or(GameError::UnknownTown)?;
+                if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner != me) {
+                    h.position = Tile::new(at.x + 4, at.y + 3);
+                }
+                s.end_turn()?;
+            }
             _ => {}
         }
         app.session = Some(s);
+        if which == "realm" {
+            crate::world::demo_realm(app);
+        }
         Ok(())
     }
 }
