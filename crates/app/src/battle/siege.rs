@@ -1,6 +1,6 @@
 //! A siege's works: the moat and its causeway, the stone wall with its gate, arrow towers,
-//! rubble where the wall has fallen, and the attacker's catapult, painted from simple shapes
-//! in the dressed stone of the fort's wall. Also the flight of stones and tower arrows.
+//! rubble where the wall has fallen, and the attacker's catapult (its painted picture when
+//! there is one), drawn from simple shapes in the dressed stone of the fort's wall. Also the flight of stones and tower arrows.
 
 use super::layout::HexLayout;
 use super::paint::{disc, faded, fan, mix, polyline, quad, rgb, soft_ellipse};
@@ -399,8 +399,11 @@ fn tower_top(view: &View, index: usize) -> Option<Vec2> {
     Some(feet - vec2(0.0, raised + base * if t.keep { 1.9 } else { 1.5 }))
 }
 
-/// The attacker's catapult: a wheeled frame and a throwing arm, swung forward while it
-/// throws.
+/// Art id of the catapult's painted picture.
+const PAINTED_CATAPULT: &str = "unit/machine.catapult";
+
+/// The attacker's catapult: its painted picture, rocking as it throws; failing that, a
+/// wheeled frame and a throwing arm, swung forward while it throws.
 pub fn catapult(view: &View) {
     let Some(siege) = view.battle.siege() else {
         return;
@@ -420,6 +423,14 @@ pub fn catapult(view: &View) {
         _ => 0.0,
     };
     soft_ellipse(c + vec2(0.0, r * 0.55), vec2(r * 1.0, r * 0.3), 0.5, faded(skin::NIGHT, 0.5));
+    if let Some(sprite) = view.pictures.art.get(PAINTED_CATAPULT) {
+        // The painted engine rocks back as it throws and settles again.
+        let size = sprite.size();
+        let height = (r * 2.4).min(r * 2.6 * size.y / size.x.max(1.0));
+        let foot = c + vec2(-swing * r * 0.10, r * 0.62);
+        crate::art::draw_anchored(sprite, foot, height * (1.0 + 0.04 * swing), false);
+        return;
+    }
     // Frame and wheels.
     let beam = Rect::new(c.x - r * 0.8, c.y + r * 0.18, r * 1.6, r * 0.2);
     draw_rectangle(beam.x - 1.5, beam.y - 1.5, beam.w + 3.0, beam.h + 3.0, OUTLINE);

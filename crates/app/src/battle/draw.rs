@@ -167,7 +167,9 @@ fn aim(view: &View) {
             }
         }
         Some(Action::Attack { from, .. }) | Some(Action::Batter { from, .. }) => {
+            // Where the attacker will stand to strike, lit so it shows through the crowd.
             for hex in active.footprint_at(*from) {
+                glow_hex(layout, hex, faded(STRIKE, 0.16), faded(STRIKE, 0.5));
                 bold_ring(layout, hex, STRIKE);
             }
             bold_ring(layout, hovered, Color::new(1.0, 0.35, 0.2, 1.0));

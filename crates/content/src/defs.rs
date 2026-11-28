@@ -1,6 +1,6 @@
 //! Definitions for factions and town buildings. Units, spells and heroes use `realm_core` types.
 
-use realm_core::{BuildingId, FactionId, Resources, ResourceKind, UnitId, UnitStats};
+use realm_core::{Attribute, Attributes, BuildingId, FactionId, HeroClass, Resources, ResourceKind, SkillKind, UnitId, UnitStats};
 use serde::{Deserialize, Serialize};
 
 /// A faction: a name, a rare resource that its top tier needs, and its creatures tier 1 to 7.
@@ -13,6 +13,50 @@ pub struct FactionDef {
     pub rare_resource: ResourceKind,
     /// The faction's creatures, ordered from tier 1 to tier 7.
     pub units: Vec<UnitId>,
+    /// How the faction's heroes of each class grow: one entry per [`HeroClass`].
+    #[serde(default)]
+    pub classes: Vec<ClassDef>,
+}
+
+/// Weight of a skill a class does not list.
+pub const DEFAULT_SKILL_WEIGHT: u32 = 1;
+
+/// How a faction's heroes of one class grow as they gain levels.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassDef {
+    pub class: HeroClass,
+    /// The class's name within its faction, e.g. "Forgemarshal".
+    pub title: String,
+    pub description: String,
+    /// Relative chance of each attribute being the one that rises at a new level.
+    pub attribute_weights: Attributes,
+    /// Relative chance of each skill being offered at a new level, and how keen a computer
+    /// hero is to take it. Unlisted skills weigh [`DEFAULT_SKILL_WEIGHT`]; 0 means never
+    /// offered while anything else is.
+    #[serde(default)]
+    pub skill_weights: Vec<(SkillKind, u32)>,
+}
+
+impl ClassDef {
+    /// The class's weight for `kind`.
+    pub fn skill_weight(&self, kind: SkillKind) -> u32 {
+        self.skill_weights.iter().find(|(k, _)| *k == kind).map_or(DEFAULT_SKILL_WEIGHT, |(_, w)| *w)
+    }
+
+    /// The class's weight for `attribute`, never negative.
+    pub fn attribute_weight(&self, attribute: Attribute) -> u32 {
+        u32::try_from(attribute.of(&self.attribute_weights)).unwrap_or(0)
+    }
+
+    /// Plain growth for a class no data describes: even attributes for its kind, every
+    /// skill alike.
+    pub fn fallback(class: HeroClass) -> ClassDef {
+        let attribute_weights = match class {
+            HeroClass::Warden => Attributes { might: 35, ward: 35, arcana: 15, lore: 15 },
+            HeroClass::Mystic => Attributes { might: 15, ward: 15, arcana: 35, lore: 35 },
+        };
+        ClassDef { class, title: format!("{class:?}"), description: String::new(), attribute_weights, skill_weights: Vec::new() }
+    }
 }
 
 /// A building a town can construct.
@@ -53,6 +97,9 @@ pub enum BuildingEffect {
     Tavern,
     /// Sells war machines to heroes in the town.
     ForgeYard,
+    /// Gossip from every court: lets the owner read the rival ledger. Two or more halls
+    /// show exact figures instead of bands.
+    Ledger,
     /// Builds boats. Only a town near water may put one up.
     Shipyard,
 }

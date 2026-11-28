@@ -6,6 +6,7 @@ mod audio;
 mod battle;
 mod machine_art;
 mod opaque;
+mod settings;
 mod style;
 mod world;
 
@@ -33,15 +34,19 @@ fn window_conf() -> Conf {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut app = App::new();
-    app.audio.set_muted(mute_file().exists());
+    apply_sound_settings(&mut app);
     // Self-check hooks, used by the build checks; normal launches ignore them.
-    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
+    //   REALMFORGE_DEMO=adventure|town|battle|aim|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
     //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
+    //   REALMFORGE_DEMO=ledger|ledger_exact  the Whisper Ledger with one or two Rumor Halls
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
     //   REALMFORGE_DEMO=inspect|inspect_map|inspect_build|inspect_battle  right-click cards pinned
     //   REALMFORGE_INSPECT_AT=x,y              hold the right button at window point x,y
+    //   REALMFORGE_POINTER_AT=x,y              rest the pointer at window point x,y, no button held
+    //   REALMFORGE_DEMO=townscene[-faction]  a town with nearly everything built, a building
+    //                                        pointed at (the keep unless REALMFORGE_POINTER_AT)
     //   REALMFORGE_DEMO=mapspells|mapspells-pick  a hero with every map spell, its spellbook or town picker open
     //   REALMFORGE_DEMO=mapspells-cast  the same hero after casting far sight and a tailwind
     //   REALMFORGE_DEMO=machines|machines-auto  a battle with all three war machines and
@@ -51,12 +56,25 @@ async fn main() {
     //                                           the hero at sea with a course set for an island
     //   REALMFORGE_DEMO=siege|siege1|siege2|breach  a siege of a level 3 (1, 2) town; breach plays on
     //                                               until the wall is broken
+    //   REALMFORGE_DEMO=settings|settings-game|gamemenu  the settings over the title screen or
+    //                                               the map, or the in-game menu
+    //   REALMFORGE_DEMO=rivals  the rival's turn played back on the map
+    //   REALMFORGE_DEMO=ambience|ambience-sun  the map on a Monday or a Sunday (the day's light, town smoke)
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     //   REALMFORGE_SHOT_FRAME=n                take that frame instead of the 120th
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
             eprintln!("demo setup failed: {e}");
         }
+    }
+    let pointer_at = std::env::var("REALMFORGE_POINTER_AT").ok();
+    if let Some((x, y)) = pointer_at.as_deref().and_then(|v| v.split_once(',')) {
+        if let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) {
+            world::pretend_pointer_at(vec2(x, y));
+        }
+    } else if std::env::var("REALMFORGE_DEMO").is_ok_and(|d| d.starts_with("townscene")) {
+        // Over the keep, in the middle of the town picture.
+        world::pretend_pointer_at(vec2(screen_width() * 0.36, screen_height() * 0.42));
     }
     if let Some((x, y)) = std::env::var("REALMFORGE_INSPECT_AT").ok().as_deref().and_then(|v| v.split_once(',')) {
         if let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) {
@@ -69,6 +87,8 @@ async fn main() {
         .and_then(|n| n.parse().ok())
         .unwrap_or(120);
     let mut frames = 0u32;
+    // Whether the window was last put in full screen; `None` before the first switch.
+    let mut fullscreen: Option<bool> = None;
     while !app.quit {
         match app.screen {
             Screen::Battle => battle::frame(&mut app),
@@ -78,8 +98,13 @@ async fn main() {
         app.audio.update(get_frame_time()).await;
         opaque::seal();
         frames += 1;
-        if frames == 3 && shot.is_none() {
-            set_fullscreen(true);
+        // Not before the third frame: see `window_conf`. Never for a screenshot.
+        if frames >= 3 && shot.is_none() && fullscreen != Some(app.settings.fullscreen) {
+            // A window that was never full screen needs no switch out of it.
+            if fullscreen.is_some() || app.settings.fullscreen {
+                set_fullscreen(app.settings.fullscreen);
+            }
+            fullscreen = Some(app.settings.fullscreen);
         }
         keep_bars_hidden();
         if let Some(path) = &shot {
@@ -121,18 +146,15 @@ fn keep_bars_hidden() {
     }
 }
 
-/// Where the choice to mute is kept between launches: the file exists while muted.
-fn mute_file() -> std::path::PathBuf {
-    app::save_dir().join("muted")
-}
-
-fn remember_mute(muted: bool) {
-    let file = mute_file();
-    let _ = if muted {
-        std::fs::create_dir_all(app::save_dir()).and_then(|()| std::fs::write(&file, b""))
-    } else {
-        std::fs::remove_file(&file)
-    };
+/// Gives the sound the volumes and mute of the settings.
+fn apply_sound_settings(app: &mut App) {
+    let s = &app.settings;
+    app.audio.set_master_volume(s.master_volume);
+    app.audio.set_music_volume(s.music_volume);
+    app.audio.set_sfx_volume(s.effects_volume);
+    if app.audio.is_muted() != s.muted {
+        app.audio.set_muted(s.muted);
+    }
 }
 
 /// Follows the screen with the music; M or the speaker button mutes.
@@ -140,12 +162,14 @@ fn sound(app: &mut App) {
     use audio::{Sfx, Track};
     let clicked = audio::take_mute_request();
     if clicked || is_key_pressed(KeyCode::M) {
-        let muted = app.audio.toggle_mute();
-        remember_mute(muted);
+        app.settings.muted = !app.settings.muted;
+        let _ = app.settings.save(&app::save_dir());
         if !clicked {
-            app.notice = Some(if muted { "Sound off (M)" } else { "Sound on (M)" }.to_owned());
+            app.notice = Some(if app.settings.muted { "Sound off (M)" } else { "Sound on (M)" }.to_owned());
         }
     }
+    // The settings screen changes them as the sliders move.
+    apply_sound_settings(app);
     let computer_won = |player| {
         app.session
             .as_ref()
@@ -154,7 +178,11 @@ fn sound(app: &mut App) {
     };
     match app.screen {
         Screen::MainMenu | Screen::NewGame => app.audio.set_music(Track::Menu),
-        Screen::Adventure | Screen::Handover(_) => app.audio.set_music(Track::Meadow),
+        Screen::Adventure => {
+            let seat = app.session.as_ref().map(|s| s.world.current_player);
+            app.audio.set_music(adventure_track(app, seat));
+        }
+        Screen::Handover(player) => app.audio.set_music(adventure_track(app, Some(player))),
         Screen::Town(_) => app.audio.set_music(Track::Adventure),
         Screen::Battle => app.audio.set_music(Track::Battle),
         Screen::Victory(player) if computer_won(player) => {
@@ -168,12 +196,52 @@ fn sound(app: &mut App) {
     }
 }
 
+/// The adventure music of the faction at `seat`, or of the first human player when that seat
+/// is the computer's (or unknown). Meadow when there is no human player to follow.
+fn adventure_track(app: &App, seat: Option<realm_core::PlayerId>) -> audio::Track {
+    use realm_core::Controller;
+    let Some(world) = app.session.as_ref().map(|s| &s.world) else {
+        return audio::Track::Meadow;
+    };
+    let human = |p: &&realm_core::Player| p.controller == Controller::Human;
+    seat.and_then(|id| world.player(id))
+        .filter(human)
+        .or_else(|| world.players.iter().find(human))
+        .map_or(audio::Track::Meadow, |p| audio::Track::adventure_for(p.faction.as_str()))
+}
+
 mod demo {
     use crate::app::{App, Screen};
     use realm_adventure::MapObject;
     use realm_content::Content;
     use realm_core::{Controller, MachineKind, PlayerId, SkillKind, SpellId, Tile};
     use realm_game::{GameError, GameSession, MapSize, NewGame, PlayerSetup};
+
+    /// For the `aim` demo: both sides play on until an attacking stack could strike an enemy
+    /// in melee; it waits, and the others pass until its turn comes back at the round's end.
+    fn close_in(battle: &mut realm_combat::Battle) {
+        use realm_combat::{choose_action, Action, Side};
+        let mut waiter = None;
+        for _ in 0..60 {
+            let Some(stack) = battle.active().and_then(|id| battle.stack(id)) else {
+                return;
+            };
+            let ours = stack.side == Side::Attacker;
+            if waiter == Some(stack.id) {
+                return;
+            }
+            if waiter.is_none() && ours && battle.legal_actions().iter().any(|a| matches!(a, Action::Attack { .. })) {
+                waiter = Some(stack.id);
+                let _ = battle.apply(Action::Wait);
+                continue;
+            }
+            let mut action = choose_action(battle);
+            if ours || waiter.is_some() {
+                action = Action::Defend;
+            }
+            let _ = battle.apply(action);
+        }
+    }
 
     /// Lays every kind of site around the first hero; `lair` and `post` stand it on one with
     /// its dialog open, `join` has a pack offering to join it.
@@ -414,7 +482,7 @@ mod demo {
                     h.chest = Some(1000);
                 }
             }
-            "battle" | "brief" | "quick" | "inspect_battle" | "machines" | "machines-auto" => {
+            "battle" | "aim" | "brief" | "quick" | "inspect_battle" | "machines" | "machines-auto" => {
                 let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
                 if which.starts_with("machines") {
                     equip_for_war(&mut s, hero);
@@ -433,6 +501,11 @@ mod demo {
                         if which == "machines-auto" {
                             if let Some(pending) = s.battle.as_mut() {
                                 pending.human = [false, false];
+                            }
+                        }
+                        if which == "aim" {
+                            if let Some(pending) = s.battle.as_mut() {
+                                close_in(&mut pending.battle);
                             }
                         }
                         break;
@@ -469,11 +542,12 @@ mod demo {
                 if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner == me) {
                     h.artifacts = picks;
                     h.level = 5;
-                    for k in [SkillKind::Swordcraft, SkillKind::Swordcraft, SkillKind::Pathfinding, SkillKind::Estates] {
+                    for k in [SkillKind::Swordcraft, SkillKind::Swordcraft, SkillKind::Siegecraft, SkillKind::Estates] {
                         h.learn(k);
                     }
                     if which == "levelup" {
-                        h.skill_offers.push(vec![SkillKind::Pathfinding, SkillKind::Mysticism]);
+                        h.skill_offers.push(vec![SkillKind::Siegecraft, SkillKind::Volley]);
+                        h.level_gains.push(Some(realm_core::Attribute::Might));
                     }
                 }
             }
@@ -501,7 +575,71 @@ mod demo {
                 siege(&mut s, level, which == "breach")?;
                 app.screen = Screen::Battle;
             }
+            _ if which.starts_with("townscene") => {
+                // Every building of the faction but a few, which show as outlines to build.
+                let town = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| t.id).ok_or(GameError::UnknownTown)?;
+                let faction = match which.strip_prefix("townscene-") {
+                    Some(name) => realm_core::FactionId::new(name),
+                    None => s.current_player().faction.clone(),
+                };
+                let skip = ["common.tavern", "common.spell_guild_4", "common.grand_exchequer"];
+                let wanted: Vec<_> = s
+                    .content
+                    .buildings
+                    .iter()
+                    .filter(|b| b.faction.as_ref().is_none_or(|f| f == &faction))
+                    .filter(|b| !skip.contains(&b.id.as_str()) && b.id.as_str() != format!("{faction}.dwelling_7"))
+                    .map(|b| b.id.clone())
+                    .collect();
+                let t = &mut s.towns[town.0 as usize];
+                let place = t.name.split(" (").next().unwrap_or_default().to_string();
+                let mut title = faction.as_str().to_string();
+                if let Some(first) = title.get_mut(0..1) {
+                    first.make_ascii_uppercase();
+                }
+                t.name = format!("{place} ({title})");
+                t.faction = faction;
+                t.built = wanted;
+                t.available.clear();
+                s.world.players[0].resources = realm_core::Resources {
+                    gold: 50_000,
+                    timber: 50,
+                    stone: 50,
+                    aether: 20,
+                    glimmer: 20,
+                    brimsalt: 20,
+                };
+                app.screen = Screen::Town(town);
+            }
+            // The map on a Monday morning, or on a Sunday evening (see world/ambience.rs).
+            "ambience" | "ambience-sun" => {
+                s.world.date.day = if which == "ambience" { 1 } else { 7 };
+                let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
+                s.world.reveal(me, Tile::new(w / 2, h / 2), w.max(h));
+            }
             "newgame" => app.screen = Screen::NewGame,
+            "settings" => {
+                app.screen = Screen::MainMenu;
+                crate::world::open_settings(false, false);
+                return Ok(());
+            }
+            "settings-game" | "gamemenu" => crate::world::open_settings(which == "settings-game", which == "gamemenu"),
+            "rivals" => {
+                // The whole map in view, then the rival's turn: its marches are played back.
+                let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
+                s.world.reveal(me, Tile::new(w / 2, h / 2), w.max(h));
+                s.walks.clear();
+                s.end_turn()?;
+                while s.world.current_player != me {
+                    let _ = realm_ai::play_turn(&mut s);
+                    if s.battle.is_some() {
+                        s.auto_resolve()?;
+                    }
+                }
+                s.dismiss_week_news();
+                app.settings.watch_rivals = true;
+                app.settings.animation_speed = crate::settings::AnimationSpeed::Normal;
+            }
             "shipyard" | "sail-shore" | "sail" => app.screen = sail(&mut s, which)?,
             "open" => {
                 // The whole map in view, to judge how it reads.
@@ -520,6 +658,17 @@ mod demo {
                         s.auto_resolve()?;
                     }
                 }
+            }
+            "ledger" | "ledger_exact" => {
+                // Rumor Halls in my towns, taking a rival's town if I hold fewer than needed.
+                let halls = if which == "ledger" { 1 } else { 2 };
+                let mut order: Vec<usize> = (0..s.towns.len()).collect();
+                order.sort_by_key(|&i| s.towns[i].owner != Some(me));
+                for &i in order.iter().take(halls) {
+                    s.towns[i].owner = Some(me);
+                    s.towns[i].built.push(realm_core::BuildingId::new("common.rumor_hall"));
+                }
+                s.world.players[0].resources.gold += 2_750;
             }
             "summary" => {
                 // Build and recruit, then let the rival move: the next morning brings a summary.
@@ -592,6 +741,9 @@ mod demo {
         app.session = Some(s);
         if which == "realm" {
             crate::world::demo_realm(app);
+        }
+        if which.starts_with("ledger") {
+            crate::world::demo_ledger(app);
         }
         if which.starts_with("inspect") {
             crate::world::demo_inspect(app, which);

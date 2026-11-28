@@ -428,7 +428,8 @@ fn priority(building: &BuildingDef) -> (u8, i64) {
         BuildingEffect::SpellGuild { level } => (5, i64::from(level)),
         BuildingEffect::Market => (6, 0),
         BuildingEffect::ForgeYard => (7, 0),
-        BuildingEffect::Shipyard => (8, 0),
+        BuildingEffect::Ledger => (8, 0),
+        BuildingEffect::Shipyard => (9, 0),
     }
 }
 

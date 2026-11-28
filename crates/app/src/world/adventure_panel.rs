@@ -10,7 +10,7 @@ use super::widgets::{snap, Ui, BODY, HEADING, SMALL, TINY};
 use crate::style::{self, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_adventure::daily_movement;
-use realm_core::{Bonus, Hero, HeroClass, HeroDefId, TownId, MAX_ARTIFACTS};
+use realm_core::{Bonus, Hero, HeroDefId, TownId, MAX_ARTIFACTS};
 use realm_game::GameSession;
 
 /// Rows of the hero and town lists that fit between the army and the buttons.
@@ -21,6 +21,8 @@ pub enum PanelAction {
     OpenTown(TownId),
     Spellbook,
     Realm,
+    /// The Whisper Ledger, once a Rumor Hall stands.
+    Ledger,
     Save,
     Menu,
     EndTurn,
@@ -122,14 +124,24 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     if let Some(order) = super::hero_orders::buttons(ui, session, state.selected, orders_row) {
         action = Some(order);
     }
-    if ui.button(at(ui, area, left, bottom - 88.0, 100.0, 30.0), "Save", true) {
+    // Four buttons share the row once the player owns a Rumor Hall.
+    let owned = session.rumor_halls(me) > 0;
+    let (width, slot) = if owned { (73.0, 79.0) } else { (100.0, 106.0) };
+    let column = |n: usize| left + n as f32 * slot;
+    if ui.button(at(ui, area, column(0), bottom - 88.0, width, 30.0), "Save", true) {
         action = Some(PanelAction::Save);
     }
-    if ui.button(at(ui, area, left + 106.0, bottom - 88.0, 100.0, 30.0), "Realm", true) {
+    if ui.button(at(ui, area, column(1), bottom - 88.0, width, 30.0), "Realm", true) {
         action = Some(PanelAction::Realm);
     }
-    let menu_label = if state.leaving { "Leave?" } else { "Menu" };
-    if ui.button(at(ui, area, left + 212.0, bottom - 88.0, 100.0, 30.0), menu_label, true) {
+    let mut next = 2;
+    if owned {
+        if ui.button(at(ui, area, column(2), bottom - 88.0, width, 30.0), "Ledger", true) {
+            action = Some(PanelAction::Ledger);
+        }
+        next = 3;
+    }
+    if ui.button(at(ui, area, column(next), bottom - 88.0, width, 30.0), "Menu", true) {
         action = Some(PanelAction::Menu);
     }
     let end = at(ui, area, left, bottom - 52.0, 312.0, 38.0);
@@ -302,11 +314,7 @@ fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
     let (first, rest) = name.split_once(' ').unwrap_or((&name, ""));
     ui.heading(first, text.x, area.y + ui.s(54.0), HEADING, text.w);
     ui.heading(rest, text.x, area.y + ui.s(84.0), HEADING, text.w);
-    let class = match session.content.hero(&hero.def).map(|d| d.class) {
-        Some(HeroClass::Warden) => "Warden",
-        Some(HeroClass::Mystic) => "Mystic",
-        None => "Hero",
-    };
+    let class = session.hero_class(hero.id).title;
     ui.text_fit(&format!("Level {} {class}", hero.level), text.x, area.y + ui.s(112.0), SMALL, TAN, text.w);
     // The specialty's title; hovering the portrait or the name tells the rest.
     let specialty = session.specialty_lines(&hero.def);

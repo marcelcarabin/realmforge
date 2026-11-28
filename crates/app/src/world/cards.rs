@@ -10,7 +10,7 @@ use super::town_scene;
 use realm_adventure::{daily_income, daily_movement, MapObject};
 use realm_combat::{BattleStack, BuffKind};
 use realm_content::{BuildingDef, BuildingEffect, Content};
-use realm_core::{Ability, ArtifactId, Hero, HeroClass, PlayerId, SkillKind, Tile, UnitStats};
+use realm_core::{Ability, ArtifactId, Hero, PlayerId, SkillKind, Tile, UnitStats};
 use realm_game::{army_power, stack_power, GameSession, Odds};
 use realm_town::Town;
 
@@ -162,11 +162,11 @@ pub fn battle_stack(content: &Content, stack: &BattleStack, spell_name: impl Fn(
     card
 }
 
-fn class_name(content: &Content, hero: &Hero) -> &'static str {
-    match content.hero(&hero.def).map(|d| d.class) {
-        Some(HeroClass::Warden) => "Warden",
-        Some(HeroClass::Mystic) => "Mystic",
-        None => "Hero",
+/// The hero's class as its faction names it, e.g. "Forgemarshal (Warden)".
+fn class_name(content: &Content, hero: &Hero) -> String {
+    match content.hero(&hero.def) {
+        Some(d) => format!("{} ({:?})", content.class_def(&d.faction, d.class).title, d.class),
+        None => "Hero".to_string(),
     }
 }
 
@@ -264,11 +264,16 @@ pub fn skill(kind: SkillKind, rank: u8) -> Card {
     let mut card = Card {
         picture: Picture::Skill(kind.name().to_string()),
         title: if rank > 0 { format!("{} {}", kind.name(), numeral(rank)) } else { kind.name().to_string() },
-        kind: if rank > 0 { format!("Hero skill, rank {rank} of {}", realm_core::MAX_SKILL_RANK) } else { "Hero skill".to_string() },
-        note: format!("{} per rank", kind.effect()),
+        kind: if rank > 0 { format!("Hero skill: {} (rank {rank} of {})", realm_core::rank_name(rank), realm_core::MAX_SKILL_RANK) } else { "Hero skill".to_string() },
+        note: kind.effect().to_string(),
         ..Card::default()
     };
-    let mut lines = vec![Line::plain(format!("Each rank: {}", kind.effect()))];
+    let mut lines: Vec<Line> = (1..=realm_core::MAX_SKILL_RANK)
+        .map(|r| {
+            let text = format!("{}: {}", realm_core::rank_name(r), kind.rank_effect(r));
+            if r == rank { Line::tinted(text, Tone::Good) } else { Line::plain(text) }
+        })
+        .collect();
     if kind == SkillKind::Scouting {
         lines.push(Line::plain(format!(
             "From rank {}: neutral guards are counted exactly instead of guessed at",
@@ -300,17 +305,13 @@ pub fn building(session: &GameSession, town: &Town, building: &BuildingDef, effe
         _ => None,
     };
     let built = town.has_building(&building.id);
-    let picture = match building.effect {
-        BuildingEffect::Shipyard => Picture::Object("boat".to_string()),
-        _ => Picture::Building {
+    let mut card = Card {
+        picture: Picture::Building {
             faction: town.faction.clone(),
             key: town_scene::plot_key(&building.effect),
             dweller: dweller.clone(),
             name: building.name.clone(),
         },
-    };
-    let mut card = Card {
-        picture,
         title: building.name.clone(),
         kind: if built { format!("Built in {}", town.name) } else { "Not yet built".to_string() },
         ..Card::default()
@@ -332,6 +333,7 @@ pub fn building(session: &GameSession, town: &Town, building: &BuildingDef, effe
         }
         BuildingEffect::Income(income) => does.push(Line::plain(format!("Adds {} to the town's daily income", cost_text(&income)))),
         BuildingEffect::Tavern => does.push(Line::plain("Lets heroes be hired here")),
+        BuildingEffect::Ledger => does.push(Line::plain("Lets the owner read the Whisper Ledger of every ruler")),
         _ => {}
     }
     does.extend(effects.into_iter().map(Line::plain));
@@ -443,7 +445,7 @@ pub fn guard(session: &GameSession, unit: &realm_core::UnitId, count: u32, selec
     }
     lines.push(Line::plain("Holds its ground and the tiles around it: passing near means a fight"));
     if !exact {
-        lines.push(Line::faint(format!("A hero with Scouting {} counts them exactly", numeral(guard_size::EXACT_SCOUTING))));
+        lines.push(Line::faint(format!("A hero with {} {} counts them exactly", SkillKind::Scouting.name(), numeral(guard_size::EXACT_SCOUTING))));
     }
     card.sections.insert(0, super::inspect::Section { heading: "On guard".into(), lines });
     card.sections.retain(|s| s.heading != "Recruiting");

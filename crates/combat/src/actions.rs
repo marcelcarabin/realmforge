@@ -171,7 +171,8 @@ impl Battle {
             }
             Action::Batter { segment, from } => {
                 self.batter(id, segment, from, &mut events)?;
-                self.advance_turn(&mut events);
+                // Like any other blow: high morale may grant another action.
+                self.end_turn(id, &mut events);
             }
             Action::Wait => {
                 if stack.waited {
@@ -230,10 +231,8 @@ impl Battle {
             self.strike(id, other, AttackKind::Cleave, false, events);
         }
         let defender = &self.stacks[target.0];
-        let answers = defender.alive()
-            && !defender.is_machine()
-            && !self.stacks[id.0].stats.has(Ability::Unanswerable)
-            && (!defender.retaliated || defender.stats.has(Ability::Vigilant));
+        let answers =
+            defender.can_retaliate() && !self.stacks[id.0].stats.has(Ability::Unanswerable);
         if answers {
             self.stacks[target.0].retaliated = true;
             self.strike(target, id, AttackKind::Retaliation, false, events);
@@ -242,17 +241,25 @@ impl Battle {
 
     /// The enemy beyond the target, seen along the first pair of touching hexes (front first).
     pub(crate) fn cleave_victim(&self, id: StackId, target: StackId) -> Option<StackId> {
-        let attacker = &self.stacks[id.0];
+        self.cleave_victim_of(&self.stacks[id.0], &self.stacks[target.0])
+    }
+
+    /// [`Battle::cleave_victim`] for an attacker standing wherever `attacker` says.
+    pub(crate) fn cleave_victim_of(
+        &self,
+        attacker: &crate::state::BattleStack,
+        target: &crate::state::BattleStack,
+    ) -> Option<StackId> {
         if !attacker.stats.has(Ability::Cleave) {
             return None;
         }
         let (near, far) = attacker
             .footprint()
-            .flat_map(|a| self.stacks[target.0].footprint().map(move |b| (a, b)))
+            .flat_map(|a| target.footprint().map(move |b| (a, b)))
             .find(|(a, b)| a.distance(*b) == 1)?;
         let beyond = Hex::new(2 * far.q - near.q, 2 * far.r - near.r);
         self.stack_at(beyond)
-            .filter(|s| s.id != target && s.side != attacker.side)
+            .filter(|s| s.id != target.id && s.side != attacker.side)
             .map(|s| s.id)
     }
 
@@ -265,6 +272,10 @@ impl Battle {
         events: &mut Vec<BattleEvent>,
     ) {
         let mut damage = self.roll_damage(attacker.0, target.0, half);
+        if kind == AttackKind::Shot {
+            let percent = self.volley_percent(self.stacks[attacker.0].side);
+            damage = crate::damage::with_percent(damage, percent);
+        }
         if self.lucky(attacker) {
             damage = damage.saturating_mul(2);
             events.push(BattleEvent::LuckyStrike { stack: attacker });

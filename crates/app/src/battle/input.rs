@@ -169,7 +169,9 @@ fn board_action(
     // A standing stretch of a siege wall, or its gate: batter it.
     let wall = battle
         .siege()
-        .and_then(|s| s.segment_at(hex).filter(|&i| s.segments()[i].standing()));
+        .and_then(|s| s.segment_at(hex).filter(|&i| s.segments()[i].standing()))
+        // A defender may stand on its own gate.
+        .filter(|_| !legal.contains(&Action::Move(hex)));
     if let Some(wall) = wall {
         return strike_from(active, legal, layout, hex, pointer, |a| match a {
             Action::Batter { segment, from } if *segment == wall => Some(*from),

@@ -1,5 +1,6 @@
-//! War machines drawn from plain shapes: they have no painted pictures of their own.
+//! War machines: their painted pictures, or failing those, plain shapes.
 
+use crate::art::Art;
 use macroquad::prelude::*;
 use realm_core::MachineKind;
 
@@ -61,7 +62,27 @@ impl Frame {
     }
 }
 
-/// Draws `kind` standing on `foot`, about `height` tall, facing right unless `mirrored`.
+/// Widest a painted machine may be, in shape-art heights: wider pictures are drawn smaller.
+const PAINTED_WIDTH: f32 = 1.7;
+/// Tallest a painted machine may be, in shape-art heights: the pictures leave air round
+/// the frame.
+const PAINTED_HEIGHT: f32 = 1.15;
+
+/// Draws `kind` standing on `foot`, about `height` tall, facing right unless `mirrored`:
+/// its painted picture when the art has one (`unit/machine.<kind>`), the shapes otherwise.
+pub fn draw_with(art: &Art, kind: MachineKind, foot: Vec2, height: f32, mirrored: bool) {
+    match art.unit(&realm_combat::machine_stats(kind).id) {
+        Some(sprite) => {
+            let size = sprite.size();
+            let tall = (height * PAINTED_WIDTH * size.y / size.x.max(1.0)).min(height * PAINTED_HEIGHT);
+            crate::art::draw_anchored(sprite, foot, tall, mirrored);
+        }
+        None => draw(kind, foot, height, mirrored),
+    }
+}
+
+/// Draws `kind` from shapes standing on `foot`, about `height` tall, facing right unless
+/// `mirrored`.
 pub fn draw(kind: MachineKind, foot: Vec2, height: f32, mirrored: bool) {
     let f = Frame {
         foot,

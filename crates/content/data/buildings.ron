@@ -98,6 +98,14 @@
         requires: ["common.spell_guild_3", "common.hall_of_tithes"],
         effect: SpellGuild(level: 4),
     ),
+    (
+        id: "common.rumor_hall",
+        name: "Rumor Hall",
+        faction: None,
+        cost: (gold: 600, timber: 5),
+        requires: ["common.tavern"],
+        effect: Ledger,
+    ),
 
     // ---- Fortifications: stone walls that turn an attack on the town into a siege ------
     (

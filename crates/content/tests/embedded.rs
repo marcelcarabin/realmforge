@@ -21,7 +21,7 @@ fn embedded_content_loads_with_expected_sizes() {
     assert_eq!(c.units.len(), 21);
     assert_eq!(c.spells.len(), 17);
     assert_eq!(c.heroes.len(), 8);
-    assert_eq!(c.buildings.len(), 63);
+    assert_eq!(c.buildings.len(), 64);
     assert_eq!(c.upgrades.len(), 21);
 }
 

@@ -8,6 +8,7 @@ pub mod difficulty;
 mod orders;
 pub mod events;
 pub mod goals;
+mod ledger;
 mod mapspells;
 pub mod rules;
 pub mod scenario;
@@ -23,6 +24,7 @@ pub use difficulty::Difficulty;
 pub use orders::can_still_move;
 pub use events::WeekEvent;
 pub use goals::Goal;
+pub use ledger::{band, detail_for, Category, Detail, Figure, Ledger, Rival};
 pub use mapspells::{MapCast, SpellError};
 pub use shipyard::{BOAT_COST, SHIPYARD_REACH};
 pub use summary::TurnSummary;
@@ -32,6 +34,6 @@ pub use upgrades::Holder;
 pub use rules::Rules;
 pub use session::{
     experience_for_level, owner_of, BattleReport, Forecast, GameError, GameSession, MapSize, NewGame, Opponent,
-    PendingBattle, PlayerSetup,
+    PendingBattle, PlayerSetup, Walk, WALKS_KEPT,
 };
 pub use session::{army_power, stack_power, JoinAnswer, JoinOffer, LairView, Numbers, Odds, Reaction, DAUNTING_RATIO, RELIC_SALE_GOLD};

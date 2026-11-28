@@ -1,7 +1,7 @@
 //! Battle state and read-only queries.
 
 use rand_chacha::ChaCha8Rng;
-use realm_core::{Ability, Army, Attributes, Hex, MachineKind, SpellDef, SpellId, UnitStats};
+use realm_core::{Ability, Army, Attributes, Hex, MachineKind, Skill, SkillKind, SpellDef, SpellId, UnitStats};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -172,6 +172,7 @@ pub(crate) struct HeroState {
     pub focus: i32,
     pub spells: Vec<SpellDef>,
     pub has_cast: bool,
+    pub skills: Vec<Skill>,
 }
 
 /// Why a battle ended.
@@ -214,6 +215,8 @@ pub struct Battle {
     /// Walls, gate, towers and moat of a besieged town.
     pub(crate) siege: Option<crate::siege::Siege>,
     pub(crate) heroes: [Option<HeroState>; 2],
+    /// Spells each side's hero has cast, in order, repeats included.
+    pub(crate) cast_log: [Vec<SpellId>; 2],
     pub(crate) round: u32,
     pub(crate) queue: VecDeque<StackId>,
     pub(crate) waiting: VecDeque<StackId>,
@@ -283,6 +286,16 @@ impl Battle {
         self.heroes[side.index()]
             .as_ref()
             .map_or(&[], |h| h.spells.as_slice())
+    }
+
+    /// Spells `side`'s hero has cast so far, in order, repeats included.
+    pub fn spells_cast(&self, side: Side) -> &[SpellId] {
+        &self.cast_log[side.index()]
+    }
+
+    /// The rank of `kind` among the skills of `side`'s hero; 0 without a hero.
+    pub fn skill_rank(&self, side: Side, kind: SkillKind) -> u8 {
+        self.heroes[side.index()].as_ref().map_or(0, |h| realm_core::rank_in(&h.skills, kind))
     }
 
     pub(crate) fn active_stack(&self) -> Option<&BattleStack> {

@@ -69,6 +69,7 @@ pub fn hero(spells: Vec<SpellDef>) -> HeroSetup {
         focus: 10,
         spells,
         creature_bonus: Vec::new(),
+        skills: Vec::new(),
     }
 }
 

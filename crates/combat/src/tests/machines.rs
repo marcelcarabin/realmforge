@@ -156,7 +156,8 @@ fn machines_never_strike_back_and_cannot_hold_the_field_alone() {
     let bow = machine_id(&battle, Side::Defender, Thornbow);
     let tent = machine_id(&battle, Side::Defender, MendersTent);
     let bow_hex = battle.stacks()[bow.0].position;
-    place(&mut battle, 0, 13, 5);
+    // Beside the bow, which stands on row 3 of the back column.
+    place(&mut battle, 0, 13, 3);
     let from = battle.stacks()[0].position;
     assert!(battle.stacks()[0].position.distance(bow_hex) == 1);
     let events = battle.apply(Action::Attack { target: bow, from }).unwrap();

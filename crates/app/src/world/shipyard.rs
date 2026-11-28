@@ -2,7 +2,6 @@
 //! that builds a boat.
 
 use super::format::cost_text;
-use super::paint;
 use super::widgets::{snap, Ui};
 use macroquad::prelude::*;
 use realm_content::{BuildingDef, BuildingEffect};
@@ -12,15 +11,6 @@ use realm_town::Town;
 /// Whether the town's build list shows `building`: a shipyard only to a town by the water.
 pub fn offered(session: &GameSession, town: &Town, building: &BuildingDef) -> bool {
     building.effect != BuildingEffect::Shipyard || session.near_water(town.id)
-}
-
-/// Pictures a shipyard on its card with a boat. False for any other building.
-pub fn thumbnail(ui: &Ui, building: &BuildingDef, r: Rect) -> bool {
-    let shipyard = building.effect == BuildingEffect::Shipyard;
-    if shipyard {
-        paint::fit(ui, ui.art.object("boat"), &building.name, r);
-    }
-    shipyard
 }
 
 /// What the shipyard does, for its tooltip and card.

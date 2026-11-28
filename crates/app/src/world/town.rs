@@ -44,6 +44,8 @@ pub struct TownState {
     picked: Option<u8>,
     /// The market dialog, while open.
     market: Option<market::Dialog>,
+    /// A card opened by a click in the town picture, shown until the next click.
+    card: Option<inspect::Card>,
 }
 
 impl TownState {
@@ -117,10 +119,41 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let player = session.current_player();
     resource_strip(ui, place(ui, parts.strip), player.id, &town.name, &player.resources);
     let picture = place(ui, parts.scene);
-    if let Some(tier) = town_scene::draw(ui, &session.content, town, picture) {
-        state.town.tab = Tab::Recruit;
-        state.town.picked = Some(tier);
-        cue(Sfx::Page);
+    // An open card covers the screen: nothing beneath answers, and the next click anywhere
+    // puts it away.
+    let card_open = state.town.card.is_some() && state.town.market.is_none();
+    let card_pointer = card_open.then(|| ui.shield());
+    let mut scene_hire = false;
+    let mut scene_ledger = false;
+    match town_scene::draw(ui, session, town, picture) {
+        Some(town_scene::Action::Recruit(tier)) => {
+            state.town.tab = Tab::Recruit;
+            state.town.picked = Some(tier);
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Build) => {
+            state.town.tab = Tab::Build;
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Spells) => {
+            state.town.tab = Tab::Spells;
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Forge) => {
+            state.town.tab = Tab::Forge;
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Market) => {
+            state.town.market = Some(market::Dialog::default());
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Hire) => scene_hire = true,
+        Some(town_scene::Action::Ledger) => scene_ledger = true,
+        Some(town_scene::Action::Card(card)) => {
+            state.town.card = Some(*card);
+            cue(Sfx::Page);
+        }
+        None => {}
     }
     let moved = armies(ui, session, town, parts.armies);
 
@@ -129,21 +162,26 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let (x, w) = (side.x + 14.0, side.w - 28.0);
     let half = (w - GAP) / 2.0;
     let waiting: u32 = town.available.iter().map(|(_, n)| *n).sum();
-    // With the Forge tab there is no room for the count.
     let forge = session.has_forge_yard(id);
-    let recruit_label = if waiting > 0 && !forge { format!("Recruit ({waiting})") } else { "Recruit".to_string() };
+    let recruit_label = if waiting > 0 { format!("Recruit ({waiting})") } else { "Recruit".to_string() };
     let mut tabs = vec![(Tab::Build, "Build"), (Tab::Recruit, recruit_label.as_str()), (Tab::Spells, "Spells")];
     if forge {
         tabs.push((Tab::Forge, "Forge"));
     } else if state.town.tab == Tab::Forge {
         state.town.tab = Tab::Build;
     }
-    let tab_w = (w - (tabs.len() - 1) as f32 * GAP) / tabs.len() as f32;
-    for (i, (tab, label)) in tabs.into_iter().enumerate() {
-        let r = ui.rect(x + i as f32 * (tab_w + GAP), side.y + 14.0, tab_w, 42.0);
-        if ui.choice(r, label, state.town.tab == tab) {
+    // Four tabs share the row in a smaller hand, each as wide as its label needs plus an
+    // even share of what is left.
+    let (size, gap) = if tabs.len() > 3 { (SMALL, 5.0) } else { (BODY, GAP) };
+    let labels: Vec<&str> = tabs.iter().map(|(_, label)| *label).collect();
+    let widths = tab_widths(&labels, w, gap, |label| ui.width_of(label, size) / ui.s(1.0));
+    let mut tab_x = x;
+    for ((tab, label), tab_w) in tabs.into_iter().zip(widths) {
+        let r = ui.rect(tab_x, side.y + 14.0, tab_w, 42.0);
+        if ui.choice_sized(r, label, state.town.tab == tab, size) {
             state.town.tab = tab;
         }
+        tab_x += tab_w + gap;
     }
     let list = Rect::new(x, side.y + 66.0, w, side.h - 66.0 - 68.0);
     let command = match state.town.tab {
@@ -186,7 +224,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
             ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
         }
     }
-    let mut command = moved.or(command).or(hire.then_some(Command::Hire));
+    let mut command = moved.or(command).or((hire || scene_hire).then_some(Command::Hire));
     let mut leave = back;
     if let Some(pointer) = beneath {
         ui.unshield(pointer);
@@ -212,9 +250,31 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
         }
         leave |= is_key_pressed(KeyCode::Escape);
     }
+    if card_open {
+        // The card lies over everything; a click or Escape only puts it away.
+        if let Some(card) = &state.town.card {
+            inspect::draw_centred(ui, card, picture);
+        }
+        if let Some(pointer) = card_pointer {
+            ui.unshield(pointer);
+        }
+        if ui.click || is_key_pressed(KeyCode::Escape) || is_mouse_button_pressed(MouseButton::Right) {
+            state.town.card = None;
+            ui.click = false;
+        }
+        leave = false;
+        command = None;
+    }
 
     match command {
         Some(command) => run(app, state, id, command),
+        // The Rumor Hall: back to the map with the Whisper Ledger open.
+        None if scene_ledger => {
+            if let Some(session) = &*app.session {
+                state.adventure.ledger_now(session);
+            }
+            go(app, Screen::Adventure);
+        }
         None if leave => go(app, Screen::Adventure),
         None => {}
     }
@@ -511,6 +571,21 @@ fn padlock(ui: &Ui, centre: Vec2) {
     draw_circle(centre.x, centre.y + ui.s(3.0), ui.s(2.2), dark);
 }
 
+/// Widths of tabs filling `total` with `gap` between them: each gets its label's width
+/// (`measure`) plus room for the button's edges, and the rest is shared evenly. When even
+/// that does not fit, all are scaled down alike.
+fn tab_widths(labels: &[&str], total: f32, gap: f32, measure: impl Fn(&str) -> f32) -> Vec<f32> {
+    const EDGES: f32 = 22.0;
+    let room = total - gap * labels.len().saturating_sub(1) as f32;
+    let needs: Vec<f32> = labels.iter().map(|l| measure(l) + EDGES).collect();
+    let need: f32 = needs.iter().sum();
+    if need >= room {
+        return needs.iter().map(|n| n * room / need).collect();
+    }
+    let extra = (room - need) / labels.len().max(1) as f32;
+    needs.iter().map(|n| n + extra).collect()
+}
+
 /// What a fort does, in full.
 fn fort_words(bonus: i32) -> String {
     format!("+{bonus} defense and a wall for the garrison or a hero defending the town")
@@ -527,7 +602,7 @@ fn fortification_words(level: u8) -> String {
 }
 
 /// What there is to say about a building beyond its name and price.
-fn effect_lines(session: &GameSession, town: TownId, building: &BuildingDef) -> Vec<String> {
+pub(super) fn effect_lines(session: &GameSession, town: TownId, building: &BuildingDef) -> Vec<String> {
     match building.effect {
         BuildingEffect::Fort { defense_bonus } => vec![fort_words(defense_bonus)],
         BuildingEffect::Fortification { level } => vec![fortification_words(level)],
@@ -581,9 +656,7 @@ fn building_card(
         _ => (Color::new(0.20, 0.16, 0.14, 0.9), Color::new(0.10, 0.08, 0.07, 0.9)),
     };
     style::round_rect(thumb, radius, top, bottom);
-    if !shipyard::thumbnail(ui, building, thumb) {
-        thumbnail(ui, content, town, building, thumb);
-    }
+    thumbnail(ui, content, town, building, thumb);
 
     let x = thumb.right() + ui.s(7.0);
     let width = r.right() - x - ui.s(5.0);
@@ -614,13 +687,15 @@ fn building_card(
             }
         }
         Standing::Ready | Standing::Waiting(_) => {
-            cost_row(ui, &building.cost, stock, x - ui.s(1.0), r.y + ui.s(34.0));
+            // A long list makes short cards: the price moves up and the button shrinks.
+            let (price, button_h, under) = if r.h < ui.s(72.0) { (30.0, 20.0, 2.0) } else { (34.0, 24.0, 4.0) };
+            cost_row(ui, &building.cost, stock, x - ui.s(1.0), r.y + ui.s(price));
             let ready = *state == Standing::Ready;
             let label = match state {
                 Standing::Waiting(label) => label,
                 _ => "Build",
             };
-            let button = snap(Rect::new(r.right() - ui.s(92.0), r.bottom() - ui.s(28.0), ui.s(86.0), ui.s(24.0)));
+            let button = snap(Rect::new(r.right() - ui.s(92.0), r.bottom() - ui.s(button_h + under), ui.s(86.0), ui.s(button_h)));
             pressed = ui.soft_button(button, label, ready);
         }
         Standing::Locked(missing) => {
@@ -739,7 +814,7 @@ fn forge_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Op
         ui.row(r);
         let thumb = snap(Rect::new(r.x + ui.s(5.0), r.y + ui.s(5.0), ui.s(80.0), r.h - ui.s(10.0)));
         style::round_rect(thumb, ui.s(6.0), Color::new(0.42, 0.30, 0.13, 0.9), Color::new(0.22, 0.14, 0.07, 0.9));
-        crate::machine_art::draw(kind, vec2(thumb.center().x, thumb.bottom() - ui.s(8.0)), thumb.h * 0.72, false);
+        crate::machine_art::draw_with(ui.art, kind, vec2(thumb.center().x, thumb.bottom() - ui.s(8.0)), thumb.h * 0.72, false);
         let x = thumb.right() + ui.s(10.0);
         let width = r.right() - x - ui.s(8.0);
         ui.text_fit(kind.name(), x, r.y + ui.s(22.0), BODY, GOLD, width);
@@ -949,6 +1024,17 @@ fn recruit_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_fill_the_row_and_give_long_labels_more_room() {
+        let measure = |l: &str| l.len() as f32 * 9.0;
+        let widths = tab_widths(&["Build", "Recruit (12)", "Spells", "Forge"], 400.0, 5.0, measure);
+        let sum: f32 = widths.iter().sum();
+        assert!((sum + 15.0 - 400.0).abs() < 0.01, "{widths:?}");
+        assert!(widths[1] > widths[0] && widths[1] >= measure("Recruit (12)") + 22.0);
+        let tight = tab_widths(&["Build", "Recruit (12)"], 50.0, 5.0, measure);
+        assert!((tight.iter().sum::<f32>() - 45.0).abs() < 0.01, "{tight:?}");
+    }
 
     #[test]
     fn the_layout_fills_every_window_shape_without_overlap() {

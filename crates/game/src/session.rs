@@ -16,6 +16,7 @@ use realm_town::Town;
 use serde::{Deserialize, Serialize};
 
 mod guards;
+mod progress;
 mod sites;
 pub use guards::{army_power, stack_power, JoinAnswer, JoinOffer, Numbers, Odds, Reaction, DAUNTING_RATIO};
 pub use sites::{LairView, RELIC_SALE_GOLD};
@@ -202,6 +203,21 @@ pub struct GameSession {
     pub scenario: crate::scenario::Scenario,
     /// Guards offering to join the current human's hero, waiting for an answer. Not saved.
     pub guard_offer: Option<JoinOffer>,
+    /// Heroes' walks since the app last took them, oldest first, so that it can show them
+    /// being walked. Not saved; only the newest [`WALKS_KEPT`] are kept.
+    pub walks: Vec<Walk>,
+}
+
+/// How many walks [`GameSession::walks`] holds before the oldest are dropped.
+pub const WALKS_KEPT: usize = 256;
+
+/// One hero's move as it happened: the tiles it stood on, from where it started. Two tiles
+/// in a row that are not neighbours were a jump (a portal).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Walk {
+    pub hero: HeroId,
+    pub owner: PlayerId,
+    pub tiles: Vec<Tile>,
 }
 
 impl GameSession {
@@ -246,6 +262,7 @@ impl GameSession {
             content,
             orders: Default::default(),
             guard_offer: None,
+            walks: Vec::new(),
         };
         let guards = setup.difficulty.guard_percent();
         for object in session.world.objects.values_mut() {
@@ -352,6 +369,7 @@ impl GameSession {
             artifacts: Vec::new(),
             skills: Vec::new(),
             skill_offers: Vec::new(),
+            level_gains: Vec::new(),
             chest: None,
             perk: None,
             cast_today: Vec::new(),
@@ -428,15 +446,34 @@ impl GameSession {
         if h.owner != self.world.current_player {
             return Err(GameError::NotYourTurn);
         }
+        let (owner, start) = (h.owner, h.position);
         let path = realm_adventure::path(&self.world, h.position, to, hero).ok_or(GameError::NoPath)?;
         let before = self.before_move(hero);
         let events = self.world.move_hero(hero, &path);
+        self.record_walk(hero, owner, start, &events);
         for event in &events {
             self.handle_event(hero, event);
         }
         self.week_sight(hero);
         self.after_move(before, &events);
         Ok(events)
+    }
+
+    /// Keeps the tiles `hero` walked over, for the app to show.
+    fn record_walk(&mut self, hero: HeroId, owner: PlayerId, start: Tile, events: &[AdventureEvent]) {
+        let mut tiles = vec![start];
+        for event in events {
+            match event {
+                AdventureEvent::Moved { hero: h, to, .. } | AdventureEvent::Teleported { hero: h, to, .. } if *h == hero => tiles.push(*to),
+                _ => {}
+            }
+        }
+        if tiles.len() < 2 {
+            return;
+        }
+        self.walks.push(Walk { hero, owner, tiles });
+        let extra = self.walks.len().saturating_sub(WALKS_KEPT);
+        self.walks.drain(..extra);
     }
 
     fn handle_event(&mut self, hero: HeroId, event: &AdventureEvent) {
@@ -943,6 +980,8 @@ impl GameSession {
             None
         };
         if let Some(id) = winner_hero {
+            let side = if attacker_won { Side::Attacker } else { Side::Defender };
+            self.field_surgery(id, &pending.battle, side);
             report.level_ups = self.grant_experience(id, outcome.experience);
         }
         // A hero that fled keeps its survivors but is done for the day.
@@ -964,45 +1003,14 @@ impl GameSession {
             let name = self.hero_name(pending.attacker);
             self.log(if attacker_won { format!("{name} is victorious!") } else { format!("{name} was beaten back.") });
         }
+        // Heroes still standing may have learned from the spells cast against them.
+        self.battle_insight(pending.attacker, &pending.battle, Side::Attacker);
+        if let Opponent::Hero(id) = pending.opponent {
+            self.battle_insight(id, &pending.battle, Side::Defender);
+        }
         self.note_battle(note, attacker_won);
         self.check_defeats();
         Ok(report)
-    }
-
-    /// Adds experience and applies level-ups; returns how many levels were gained.
-    fn grant_experience(&mut self, hero: HeroId, amount: u64) -> u32 {
-        let Some(h) = self.world.hero(hero) else { return 0 };
-        let learning = u64::from(h.skill_rank(SkillKind::Learning));
-        let amount = self.week_experience(amount * (100 + 15 * learning) / 100);
-        let start = h.level;
-        let gained = self.raise_levels(hero, amount);
-        for _ in 0..gained {
-            self.offer_skills(hero);
-        }
-        if gained > 0 {
-            let name = self.hero_name(hero);
-            self.log(format!("{name} reaches level {}.", start + gained));
-        }
-        gained
-    }
-
-    /// Adds experience and applies the attribute cycle; returns how many levels were gained.
-    fn raise_levels(&mut self, hero: HeroId, amount: u64) -> u32 {
-        let Some(h) = self.world.hero_mut(hero) else { return 0 };
-        h.experience += amount;
-        let mut gained = 0;
-        while h.experience >= experience_for_level(h.level) {
-            h.level += 1;
-            gained += 1;
-            // Attributes rise in a fixed cycle: might, ward, arcana, lore.
-            match h.level % 4 {
-                0 => h.attributes.might += 1,
-                1 => h.attributes.ward += 1,
-                2 => h.attributes.arcana += 1,
-                _ => h.attributes.lore += 1,
-            }
-        }
-        gained
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1102,54 +1110,6 @@ impl GameSession {
         }
     }
 
-    /// Queues a level-up choice of two skills. Computer heroes choose at once.
-    fn offer_skills(&mut self, hero: HeroId) {
-        let Some(h) = self.world.hero(hero) else { return };
-        let mut pool = h.learnable();
-        // Raising a known skill and learning a new one are both usually on offer.
-        let known: Vec<SkillKind> = pool.iter().copied().filter(|&k| h.skill_rank(k) > 0).collect();
-        let fresh: Vec<SkillKind> = pool.iter().copied().filter(|&k| h.skill_rank(k) == 0).collect();
-        let owner = h.owner;
-        let mut offer = Vec::new();
-        if !known.is_empty() && !fresh.is_empty() && self.roll(3) != 0 {
-            offer.push(known[self.roll(known.len() as u64) as usize]);
-            offer.push(fresh[self.roll(fresh.len() as u64) as usize]);
-        } else {
-            while offer.len() < 2 && !pool.is_empty() {
-                let i = self.roll(pool.len() as u64) as usize;
-                offer.push(pool.remove(i));
-            }
-        }
-        if offer.is_empty() {
-            return;
-        }
-        if self.controller(owner) == Controller::Computer {
-            // Prefer what makes armies hit harder, then whatever comes first.
-            let pick = offer
-                .iter()
-                .copied()
-                .max_by_key(|k| matches!(k, SkillKind::Swordcraft | SkillKind::Bulwark | SkillKind::Pathfinding))
-                .unwrap_or(offer[0]);
-            self.apply_skill(hero, pick);
-        } else if let Some(h) = self.world.hero_mut(hero) {
-            h.skill_offers.push(offer);
-        }
-    }
-
-    fn apply_skill(&mut self, hero: HeroId, kind: SkillKind) {
-        let Some(h) = self.world.hero_mut(hero) else { return };
-        if !h.learn(kind) {
-            return;
-        }
-        let rank = h.skill_rank(kind);
-        let (owner, at, sight) = (h.owner, h.position, realm_adventure::hero_sight(h));
-        if kind == SkillKind::Scouting {
-            self.world.reveal(owner, at, sight);
-        }
-        let name = self.hero_name(hero);
-        self.log(format!("{name} {} {}.", if rank == 1 { "learns" } else { "improves" }, kind.name()));
-    }
-
     /// Experience a chest of `gold` is worth instead.
     pub fn chest_experience(gold: i64) -> u64 {
         u64::try_from(gold.max(0)).unwrap_or(0) * 4 / 5
@@ -1198,31 +1158,6 @@ impl GameSession {
         Some(Forecast { attacker_won: outcome.winner == Side::Attacker, losses, experience: outcome.experience })
     }
 
-    /// Settles the hero's oldest level-up choice with `kind`, which must be on offer.
-    pub fn choose_skill(&mut self, hero: HeroId, kind: SkillKind) -> Result<(), GameError> {
-        let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;
-        if h.owner != self.world.current_player {
-            return Err(GameError::NotYourTurn);
-        }
-        if !h.skill_offers.first().is_some_and(|o| o.contains(&kind)) {
-            return Err(GameError::NoSkillChoice);
-        }
-        let later = match self.world.hero_mut(hero) {
-            Some(h) => {
-                h.skill_offers.remove(0);
-                std::mem::take(&mut h.skill_offers).len()
-            }
-            None => 0,
-        };
-        self.apply_skill(hero, kind);
-        // Later choices were rolled before this one; roll them again against what the hero
-        // knows now, so none offers a skill it can no longer take.
-        for _ in 0..later {
-            self.offer_skills(hero);
-        }
-        Ok(())
-    }
-
     // -----------------------------------------------------------------------------------------
     // Saving
     // -----------------------------------------------------------------------------------------
@@ -1237,7 +1172,7 @@ impl GameSession {
 
     pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
         let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
-        let mut session = GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() }, scenario: data.scenario, guard_offer: None };
+        let mut session = GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() }, scenario: data.scenario, guard_offer: None, walks: Vec::new() };
         session.restore_perks();
         Ok(session)
     }
@@ -1294,6 +1229,22 @@ mod tests {
         assert!(guard_total(&hard) > guard_total(&normal));
         assert!(army_size(&easy, PlayerId(0)) > army_size(&normal, PlayerId(0)));
         assert!(army_size(&easy, PlayerId(1)) < army_size(&normal, PlayerId(1)));
+    }
+
+    #[test]
+    fn a_move_is_recorded_as_a_walk_from_where_the_hero_stood() {
+        let mut s = two_player([Controller::Human, Controller::Computer]);
+        let hero = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap();
+        let (id, at) = (hero.id, hero.position);
+        let to = at
+            .neighbors()
+            .into_iter()
+            .find(|&t| s.world.map.step_cost(at, t).is_some() && !s.world.objects.contains_key(&t) && s.world.hero_at(t).is_none())
+            .unwrap();
+        s.move_hero(id, to).unwrap();
+        assert_eq!(s.walks, vec![Walk { hero: id, owner: PlayerId(0), tiles: vec![at, to] }]);
+        let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &s.save_json().unwrap()).unwrap();
+        assert!(loaded.walks.is_empty(), "walks are not saved");
     }
 
     #[test]

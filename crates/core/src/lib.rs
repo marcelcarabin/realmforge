@@ -7,6 +7,9 @@
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, AddAssign, Sub, SubAssign};
 
+mod skills;
+pub use skills::*;
+
 // ---------------------------------------------------------------------------------------------
 // Identifiers
 // ---------------------------------------------------------------------------------------------
@@ -447,90 +450,6 @@ pub struct Artifact {
 /// How many artifacts a hero can carry.
 pub const MAX_ARTIFACTS: usize = 6;
 
-/// Hero skills, learned and improved by choosing at each new level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SkillKind {
-    /// +1 might per rank.
-    Swordcraft,
-    /// +1 ward per rank.
-    Bulwark,
-    /// +1 arcana per rank.
-    Sorcery,
-    /// +150 movement per rank.
-    Pathfinding,
-    /// +2 sight per rank.
-    Scouting,
-    /// +250 gold a day per rank.
-    Estates,
-    /// +2 focus regained a day per rank.
-    Mysticism,
-    /// +15% experience per rank.
-    Learning,
-}
-
-impl SkillKind {
-    pub const ALL: [SkillKind; 8] = [
-        Self::Swordcraft,
-        Self::Bulwark,
-        Self::Sorcery,
-        Self::Pathfinding,
-        Self::Scouting,
-        Self::Estates,
-        Self::Mysticism,
-        Self::Learning,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Swordcraft => "Swordcraft",
-            Self::Bulwark => "Bulwark",
-            Self::Sorcery => "Sorcery",
-            Self::Pathfinding => "Pathfinding",
-            Self::Scouting => "Scouting",
-            Self::Estates => "Estates",
-            Self::Mysticism => "Mysticism",
-            Self::Learning => "Learning",
-        }
-    }
-
-    /// What one rank does, for the UI.
-    pub fn effect(self) -> &'static str {
-        match self {
-            Self::Swordcraft => "+1 Might; +1 morale at rank 3",
-            Self::Bulwark => "+1 Ward",
-            Self::Sorcery => "+1 Arcana",
-            Self::Pathfinding => "+150 movement a day",
-            Self::Scouting => "+2 sight on the map; +1 luck from rank 2",
-            Self::Estates => "+250 gold a day",
-            Self::Mysticism => "+2 focus a day",
-            Self::Learning => "+15% experience",
-        }
-    }
-
-    /// What `rank` ranks add to a hero.
-    pub fn bonus(self, rank: u8) -> Bonus {
-        let r = i32::from(rank);
-        match self {
-            Self::Swordcraft => Bonus { might: r, morale: i32::from(rank >= 3), ..Bonus::default() },
-            Self::Bulwark => Bonus { ward: r, ..Bonus::default() },
-            Self::Sorcery => Bonus { arcana: r, ..Bonus::default() },
-            Self::Pathfinding => Bonus { movement: 150 * r, ..Bonus::default() },
-            Self::Estates => Bonus { gold: 250 * i64::from(rank), ..Bonus::default() },
-            Self::Scouting => Bonus { luck: i32::from(rank >= 2), ..Bonus::default() },
-            Self::Mysticism | Self::Learning => Bonus::default(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Skill {
-    pub kind: SkillKind,
-    pub rank: u8,
-}
-
-/// How many different skills a hero can learn, and how far each can be raised.
-pub const MAX_SKILLS: usize = 6;
-pub const MAX_SKILL_RANK: u8 = 3;
 
 /// A hero on the adventure map.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -554,6 +473,10 @@ pub struct Hero {
     /// Level-up choices still to be made, oldest first: pick one skill of each pair.
     #[serde(default)]
     pub skill_offers: Vec<Vec<SkillKind>>,
+    /// The attribute each pending level raised, in step with `skill_offers` (may be shorter in
+    /// old saves).
+    #[serde(default)]
+    pub level_gains: Vec<Option<Attribute>>,
     /// Gold in a chest the hero has opened, still to be kept or traded for experience.
     #[serde(default)]
     pub chest: Option<i64>,
@@ -708,6 +631,7 @@ mod tests {
             artifacts: vec![Artifact { id: ArtifactId::new("a"), bonus: Bonus { might: 2, lore: 1, ..Bonus::default() } }],
             skills: vec![],
             skill_offers: vec![],
+            level_gains: Vec::new(),
             chest: None,
             perk: Some(Perk::Gold(100)),
             cast_today: Vec::new(),

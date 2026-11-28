@@ -57,7 +57,7 @@ pub(crate) fn rush_home(session: &mut GameSession, hero: HeroId, threats: &Threa
     for (foe, town) in endangered {
         let Some(t) = session.town(town) else { continue };
         let garrison = army_strength(&session.content, &t.garrison);
-        if !outmatches(behind_fort(garrison + own, session.fort_bonus(town)), foe, 100) {
+        if !outmatches(behind_fort(garrison + own, crate::strength::town_defense(session, town)), foe, 100) {
             continue;
         }
         // The plain spell if it leads there, else one that lets the caster choose.

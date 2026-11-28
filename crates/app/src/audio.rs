@@ -21,8 +21,8 @@ const FADE_SECONDS: f32 = 1.5;
 /// The longest step the fade takes in one frame, so a stalled frame does not skip it.
 const MAX_STEP: f32 = 0.1;
 // The files leave headroom for these: music and an effect at full peak still do not clip.
-const DEFAULT_MUSIC: f32 = 0.6;
-const DEFAULT_SFX: f32 = 0.7;
+pub const DEFAULT_MUSIC: f32 = 0.6;
+pub const DEFAULT_SFX: f32 = 0.7;
 
 /// A one-shot sound effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,11 +109,36 @@ pub enum Track {
     Battle,
     /// The fanfare for a game that has been won.
     Victory,
+    /// Adventure music for the Emberkin: a warm forge beat under a reed tune.
+    AdventureEmberkin,
+    /// Adventure music for the Tidewardens: sea pads, surf and bells.
+    AdventureTidewardens,
+    /// Adventure music for the Thornfolk: knocking plucks and a dry hand drum.
+    AdventureThornfolk,
 }
 
 impl Track {
     /// Every track, in declaration order.
-    pub const ALL: [Track; 5] = [Track::Menu, Track::Adventure, Track::Meadow, Track::Battle, Track::Victory];
+    pub const ALL: [Track; 8] = [
+        Track::Menu,
+        Track::Adventure,
+        Track::Meadow,
+        Track::Battle,
+        Track::Victory,
+        Track::AdventureEmberkin,
+        Track::AdventureTidewardens,
+        Track::AdventureThornfolk,
+    ];
+
+    /// The adventure music for a faction by its id, or [`Track::Meadow`] for one without its own.
+    pub fn adventure_for(faction: &str) -> Track {
+        match faction {
+            "emberkin" => Track::AdventureEmberkin,
+            "tidewardens" => Track::AdventureTidewardens,
+            "thornfolk" => Track::AdventureThornfolk,
+            _ => Track::Meadow,
+        }
+    }
 
     fn file(self) -> &'static str {
         match self {
@@ -122,6 +147,9 @@ impl Track {
             Track::Meadow => "music/meadow.ogg",
             Track::Battle => "music/battle.ogg",
             Track::Victory => "music/victory.ogg",
+            Track::AdventureEmberkin => "music/adventure_emberkin.ogg",
+            Track::AdventureTidewardens => "music/adventure_tidewardens.ogg",
+            Track::AdventureThornfolk => "music/adventure_thornfolk.ogg",
         }
     }
 
@@ -449,6 +477,15 @@ mod tests {
             let bytes = std::fs::read(assets().join(file)).unwrap();
             assert!(looks_like_sound(&bytes), "{file}");
         }
+    }
+
+    #[test]
+    fn each_faction_has_its_own_adventure_track() {
+        let tracks = ["emberkin", "tidewardens", "thornfolk"].map(Track::adventure_for);
+        assert_eq!(tracks[0], Track::AdventureEmberkin);
+        assert_eq!(tracks[1], Track::AdventureTidewardens);
+        assert_eq!(tracks[2], Track::AdventureThornfolk);
+        assert_eq!(Track::adventure_for("no-such-faction"), Track::Meadow);
     }
 
     #[test]

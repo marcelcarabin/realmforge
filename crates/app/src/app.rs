@@ -6,6 +6,7 @@ use realm_game::GameSession;
 
 use crate::art::Art;
 use crate::audio::Audio;
+use crate::settings::Settings;
 
 /// Which screen is showing. Each frame `main` hands control to the module owning the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,12 +40,23 @@ pub struct App {
     pub audio: Audio,
     /// The player chose a quick battle: the battle screen plays it out at once.
     pub quick_battle: bool,
+    /// The player's preferences, loaded at start and written whenever they change.
+    pub settings: Settings,
 }
 
 impl App {
     /// Call after the window exists: loading the art creates GPU textures.
     pub fn new() -> Self {
-        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false, art: Art::load(), audio: Audio::load(), quick_battle: false }
+        Self {
+            session: None,
+            screen: Screen::MainMenu,
+            notice: None,
+            quit: false,
+            art: Art::load(),
+            audio: Audio::load(),
+            quick_battle: false,
+            settings: Settings::load(&save_dir()),
+        }
     }
 
     /// Where to go after a battle finishes (the battle module calls this).
