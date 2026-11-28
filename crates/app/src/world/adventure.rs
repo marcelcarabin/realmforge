@@ -240,9 +240,9 @@ fn covered(scale: f32) -> f32 {
 
 /// The zoom buttons in the map's top-right corner: zoom in, then zoom out.
 fn zoom_buttons(ui: &Ui, view: Rect) -> [Rect; 2] {
-    let (side, gap) = (ui.s(38.0), ui.s(6.0));
-    let x = view.right() - ui.s(24.0) - side;
-    let y = view.y + ui.s(24.0);
+    let (side, gap) = (ui.s(28.0), ui.s(4.0));
+    let x = view.right() - ui.s(18.0) - side;
+    let y = view.y + ui.s(18.0);
     [snap(Rect::new(x, y, side, side)), snap(Rect::new(x, y + side + gap, side, side))]
 }
 
