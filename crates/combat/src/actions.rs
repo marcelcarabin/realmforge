@@ -171,7 +171,8 @@ impl Battle {
             }
             Action::Batter { segment, from } => {
                 self.batter(id, segment, from, &mut events)?;
-                self.advance_turn(&mut events);
+                // Like any other blow: high morale may grant another action.
+                self.end_turn(id, &mut events);
             }
             Action::Wait => {
                 if stack.waited {

@@ -387,6 +387,8 @@ impl Battle {
         for (tower, t) in towers.iter().enumerate() {
             let target = self
                 .living(Side::Attacker)
+                // Towers shoot at creatures; machines are left to the defenders.
+                .filter(|s| !s.is_machine())
                 .max_by_key(|s| (s.stats.tier, s.total_hp(), Reverse(s.id)))
                 .map(|s| s.id);
             let Some(target) = target else {

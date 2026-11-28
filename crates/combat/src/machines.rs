@@ -50,11 +50,13 @@ pub fn machine_stats(kind: MachineKind) -> UnitStats {
     }
 }
 
-/// Where a machine is deployed: odd rows of the back column, clear of the army's rows.
+/// Where a machine is deployed: odd rows of the back column, clear of the army's rows and
+/// of a siege's catapult and keep.
 pub(crate) fn machine_hex(kind: MachineKind, side: Side) -> Hex {
     let row = match kind {
         MachineKind::MendersTent => THORNBOW_ROW - 4,
-        MachineKind::Thornbow => THORNBOW_ROW,
+        // Row 3, not the middle row: a siege puts the catapult and the keep on row 5.
+        MachineKind::Thornbow => THORNBOW_ROW - 2,
         MachineKind::QuiverWagon => THORNBOW_ROW + 4,
     };
     let column = match side {
@@ -136,5 +138,22 @@ impl Battle {
             amount: u64::from(amount.unsigned_abs()),
             revived: 0,
         });
+    }
+}
+
+#[cfg(test)]
+mod placement {
+    use super::*;
+    use crate::siege::Siege;
+
+    #[test]
+    fn machines_never_stand_on_the_catapult_or_a_tower() {
+        let siege = Siege::new(3);
+        let fixed: Vec<Hex> = siege.towers().iter().map(|t| t.hex).chain([siege.catapult()]).collect();
+        for kind in MachineKind::ALL {
+            for side in [Side::Attacker, Side::Defender] {
+                assert!(!fixed.contains(&machine_hex(kind, side)), "{kind:?} on {side:?} side");
+            }
+        }
     }
 }
