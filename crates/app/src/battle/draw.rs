@@ -1,5 +1,6 @@
 //! Renders the battle screen. Reads state only; all input is handled elsewhere.
 
+use super::siege;
 use super::walls;
 use super::anim::{Tone, FLOAT_SECONDS};
 use super::ground;
@@ -165,7 +166,7 @@ fn aim(view: &View) {
                 bold_ring(layout, hex, Color::new(0.65, 0.93, 1.0, 1.0));
             }
         }
-        Some(Action::Attack { from, .. }) => {
+        Some(Action::Attack { from, .. }) | Some(Action::Batter { from, .. }) => {
             for hex in active.footprint_at(*from) {
                 bold_ring(layout, hex, STRIKE);
             }
@@ -186,7 +187,7 @@ fn aim_line(view: &View) {
         return;
     };
     match view.intent {
-        Some(Action::Attack { from, .. }) => {
+        Some(Action::Attack { from, .. }) | Some(Action::Batter { from, .. }) => {
             let start = active
                 .footprint_at(*from)
                 .find(|h| h.distance(hovered) == 1)
@@ -232,6 +233,14 @@ fn pose(view: &View, stack: &BattleStack) -> Option<TokenPose> {
     let mut front = view.animator.front_pixel(stack.id, layout)?;
     // Lunge towards the target while striking; rock back while shooting.
     if let Some(playing) = view.animator.current() {
+        if let BattleEvent::Battered { stack: striker, segment, .. } = playing.event {
+            let wall = view.battle.siege().and_then(|s| s.segments().get(segment));
+            if let (true, Some(wall)) = (striker == stack.id, wall) {
+                let swing = (playing.progress() * std::f32::consts::PI).sin();
+                let goal = layout.center(wall.hex);
+                front += (goal - front).normalize_or_zero() * swing * layout.radius * 0.7;
+            }
+        }
         if let BattleEvent::Attacked {
             attacker,
             target,
@@ -270,6 +279,10 @@ fn pose(view: &View, stack: &BattleStack) -> Option<TokenPose> {
 /// Something that stands on the field and may hide what is behind it.
 enum Standing<'a> {
     Rock(Hex),
+    /// A segment of a siege wall, by index.
+    Segment(usize),
+    Tower(usize),
+    Catapult,
     Creature(&'a BattleStack, TokenPose),
 }
 
@@ -283,6 +296,15 @@ fn standing(view: &View) {
         .iter()
         .map(|&hex| (layout.center(hex).y, Standing::Rock(hex)))
         .collect();
+    // Masonry sorts just ahead of a creature on the same row.
+    let mut masonry = Vec::new();
+    if let Some(s) = view.battle.siege() {
+        let depth = |hex: Hex| layout.center(hex).y - 0.5;
+        masonry = siege::masonry(s, |i| view.animator.segment_hp(i).unwrap_or(0));
+        all.extend(s.segments().iter().enumerate().map(|(i, x)| (depth(x.hex), Standing::Segment(i))));
+        all.extend(s.towers().iter().enumerate().map(|(i, t)| (depth(t.hex), Standing::Tower(i))));
+        all.push((depth(s.catapult()), Standing::Catapult));
+    }
     all.extend(view.battle.stacks().iter().filter_map(|s| {
         let pose = pose(view, s)?;
         Some((pose.front.y, Standing::Creature(s, pose)))
@@ -295,6 +317,9 @@ fn standing(view: &View) {
                 walls::draw(view.theme, layout, view.battle.walls(), *hex);
             }
             Standing::Rock(hex) => ground::obstacle(view.pictures, view.theme, layout, *hex),
+            Standing::Segment(i) => siege::segment(view, &masonry, *i),
+            Standing::Tower(i) => siege::tower(view, &masonry, *i),
+            Standing::Catapult => siege::catapult(view),
             Standing::Creature(stack, pose) => {
                 let is_acting = acting == Some(stack.id);
                 if is_acting {
@@ -319,6 +344,7 @@ fn standing(view: &View) {
         status_marks(stack, pose);
     }
     projectile(view);
+    siege::missiles(view);
 }
 
 /// Small marks above a creature: defending, stunned, and spell effects.
@@ -440,6 +466,14 @@ fn banner(view: &View) {
         ),
         BattleEvent::Retreated { side } => format!("{} retreats!", view.names.side(*side)),
         BattleEvent::RoundStarted { round } => format!("Round {round}"),
+        BattleEvent::Breached { segment } => {
+            let gate = view
+                .battle
+                .siege()
+                .and_then(|s| s.segments().get(*segment))
+                .is_some_and(|s| s.kind == realm_combat::SegmentKind::Gate);
+            if gate { "The gate is broken!" } else { "The wall is breached!" }.to_owned()
+        }
         _ => return,
     };
     let u = view.screen.unit;
@@ -468,6 +502,7 @@ pub fn battlefield(view: &View) {
             view.battle.fort_bonus(side),
         );
     }
+    siege::ground(view);
     grid(&screen.hex, &marks(view.theme));
     highlights(view);
     aim(view);

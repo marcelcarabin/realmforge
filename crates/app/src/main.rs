@@ -39,6 +39,8 @@ async fn main() {
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
+    //   REALMFORGE_DEMO=siege|siege1|siege2|breach  a siege of a level 3 (1, 2) town; breach plays on
+    //                                               until the wall is broken
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -199,6 +201,71 @@ mod demo {
         Ok(())
     }
 
+    /// Fortifies the rival's town to `level`, garrisons it and marches the first hero in.
+    /// With `breach`, the computer plays both sides until the wall is broken.
+    fn siege(s: &mut GameSession, level: u8, breach: bool) -> Result<(), GameError> {
+        let me = PlayerId(0);
+        let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+        let town = s.towns.iter().find(|t| t.owner == Some(PlayerId(1))).map(|t| t.id).ok_or(GameError::UnknownTown)?;
+        let (gate, faction) = s.town(town).map(|t| (t.position, t.faction.clone())).ok_or(GameError::UnknownTown)?;
+        let mine = s.current_player().faction.clone();
+        let theirs: Vec<_> = s.content.units_of(&faction).map(|u| u.id.clone()).collect();
+        let ours: Vec<_> = s.content.units_of(&mine).map(|u| u.id.clone()).collect();
+        let t = &mut s.towns[town.0 as usize];
+        t.built.push(realm_core::BuildingId::new("common.fort"));
+        for l in 1..=level {
+            t.built.push(realm_core::BuildingId::new(format!("{faction}.fortification_{l}")));
+        }
+        t.garrison = realm_core::Army::default();
+        for (unit, count) in theirs.iter().zip([24, 14, 8, 4]) {
+            t.garrison.add(unit, count);
+        }
+        if let Some(h) = s.world.hero_mut(hero) {
+            h.army = realm_core::Army::default();
+            for (unit, count) in ours.iter().zip([30, 18, 12, 8, 4]) {
+                h.army.add(unit, count);
+            }
+        }
+        // Clear the way: no rival hero about, and a free tile beside the town.
+        let rivals: Vec<_> = s.world.heroes.iter().filter(|h| h.owner != me).map(|h| h.id).collect();
+        for r in rivals {
+            s.world.remove_hero(r);
+        }
+        let beside = gate
+            .neighbors()
+            .into_iter()
+            .find(|&t| s.world.map.passable(t) && s.town_at(t).is_none())
+            .ok_or(GameError::NoPath)?;
+        s.world.objects.remove(&beside);
+        if let Some(h) = s.world.hero_mut(hero) {
+            h.position = beside;
+        }
+        s.move_hero(hero, gate)?;
+        if breach {
+            let broken = |s: &GameSession| {
+                s.battle.as_ref().is_none_or(|b| {
+                    let attacker_to_act = b
+                        .battle
+                        .active()
+                        .and_then(|id| b.battle.stack(id))
+                        .is_some_and(|x| x.side == realm_combat::Side::Attacker);
+                    // A breach in view: no creature standing in its rubble.
+                    let open = b.battle.siege().is_some_and(|x| {
+                        x.segments().iter().any(|g| !g.standing() && b.battle.stack_at(g.hex).is_none())
+                    });
+                    open && attacker_to_act
+                })
+            };
+            for _ in 0..400 {
+                if broken(s) {
+                    break;
+                }
+                s.battle_ai_step()?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn start(app: &mut App, which: &str) -> Result<(), GameError> {
         let content = Content::load_embedded().map_err(|e| GameError::Setup(e.to_string()))?;
         let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
@@ -281,6 +348,15 @@ mod demo {
                         h.skill_offers.push(vec![SkillKind::Pathfinding, SkillKind::Mysticism]);
                     }
                 }
+            }
+            "siege" | "siege1" | "siege2" | "breach" => {
+                let level = match which {
+                    "siege1" => 1,
+                    "siege2" => 2,
+                    _ => 3,
+                };
+                siege(&mut s, level, which == "breach")?;
+                app.screen = Screen::Battle;
             }
             "newgame" => app.screen = Screen::NewGame,
             "open" => {

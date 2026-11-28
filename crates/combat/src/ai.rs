@@ -10,10 +10,13 @@
 //!    then the spot touching fewer other enemies;
 //! 4. walks towards the nearest place from which it could attack, else defends.
 //!
+//! Sieges change steps 3 and 4: see `siege::ai`.
+//!
 //! It never waits, retreats, or uses buff spells.
 
 use crate::actions::Action;
 use crate::field::{all_hexes, index, CELLS};
+use crate::siege;
 use crate::spells::spell_power;
 use crate::state::{Battle, BattleStack, Side};
 use realm_core::{Ability, Hex, SpellEffect};
@@ -38,7 +41,7 @@ pub fn choose_action(battle: &Battle) -> Action {
     }
     match attack {
         Some((_, action)) => action,
-        None => advance(battle, stack),
+        None => siege::ai::plan(battle, stack).unwrap_or_else(|| advance(battle, stack)),
     }
 }
 
@@ -79,6 +82,7 @@ fn best_shot(battle: &Battle, stack: &BattleStack) -> Option<(i128, Action)> {
 fn best_melee(battle: &Battle, stack: &BattleStack) -> Option<(i128, Action)> {
     let mut spots = vec![stack.position];
     spots.extend(battle.reachable(stack.id));
+    spots.retain(|&h| siege::ai::may_stand(battle, stack, h));
     let mut best = None;
     for target in battle.living(stack.side.opponent()) {
         let value = score(target, expected_blow(battle, stack, target, false));
@@ -206,8 +210,13 @@ fn advance(battle: &Battle, stack: &BattleStack) -> Action {
             .filter(|&h| battle.terrain_allows(stack, h) && touches_enemy(h))
             .collect();
     }
+    advance_to(battle, stack, &goals)
+}
+
+/// Moves along the shortest route towards the nearest of `goals`, else defends.
+pub(crate) fn advance_to(battle: &Battle, stack: &BattleStack, goals: &[Hex]) -> Action {
     let flying = stack.stats.has(Ability::Flying);
-    let routes = (!flying).then(|| walking_distances(battle, stack, &goals));
+    let routes = (!flying).then(|| walking_distances(battle, stack, goals));
     let remaining = |h: Hex| match &routes {
         Some(field) => field[index(h)],
         None => goals.iter().map(|g| g.distance(h)).min(),
@@ -224,7 +233,7 @@ fn advance(battle: &Battle, stack: &BattleStack) -> Action {
 
 /// Steps from each hex to the nearest goal around obstacles. Other stacks are ignored, since
 /// they move.
-fn walking_distances(battle: &Battle, stack: &BattleStack, goals: &[Hex]) -> [Option<u32>; CELLS] {
+pub(crate) fn walking_distances(battle: &Battle, stack: &BattleStack, goals: &[Hex]) -> [Option<u32>; CELLS] {
     let mut distance = [None; CELLS];
     let mut frontier = VecDeque::new();
     for &goal in goals {

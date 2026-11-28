@@ -20,6 +20,15 @@ pub(crate) fn army_strength(content: &Content, army: &Army) -> u64 {
 /// How much tougher, in percent, each point of fort defense makes the defenders count.
 const PERCENT_PER_FORT_DEFENSE: u64 = 10;
 
+/// Fort defense each level of stone fortifications counts as: walls, towers and a moat.
+const DEFENSE_PER_FORTIFICATION: i32 = 3;
+
+/// What a town's works count for in [`behind_fort`]: its fort's defense bonus, and its siege
+/// fortifications.
+pub(crate) fn town_defense(session: &realm_game::GameSession, town: realm_core::TownId) -> i32 {
+    session.fort_bonus(town) + DEFENSE_PER_FORTIFICATION * i32::from(session.fortification_level(town))
+}
+
 /// The strength of defenders fighting behind a fort of `bonus` defense, walls included.
 pub(crate) fn behind_fort(strength: u64, bonus: i32) -> u64 {
     let extra = u64::try_from(bonus).unwrap_or(0) * PERCENT_PER_FORT_DEFENSE;

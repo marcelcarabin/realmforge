@@ -71,6 +71,9 @@ pub const FLOAT_SECONDS: f32 = 1.2;
 #[derive(Debug, Default)]
 pub struct Animator {
     views: Vec<StackView>,
+    /// Hit points shown for each segment of a siege wall, and where each stands.
+    segments: Vec<u32>,
+    segment_hexes: Vec<Hex>,
     queue: VecDeque<BattleEvent>,
     current: Option<Playing>,
     floats: Vec<Floating>,
@@ -97,8 +100,19 @@ fn duration(event: &BattleEvent) -> f32 {
         BattleEvent::BuffExpired { .. }
         | BattleEvent::Waited { .. }
         | BattleEvent::Defended { .. } => 0.1,
+        BattleEvent::CatapultFired { .. } => 0.75,
+        BattleEvent::TowerShot { .. } => 0.4,
+        BattleEvent::Battered { .. } => 0.3,
+        BattleEvent::Breached { .. } => 0.35,
         BattleEvent::BattleEnded { .. } => 0.0,
     }
+}
+
+fn wall_snapshot(battle: &Battle) -> Vec<u32> {
+    battle
+        .siege()
+        .map(|s| s.segments().iter().map(|x| x.hp).collect())
+        .unwrap_or_default()
 }
 
 fn snapshot(battle: &Battle) -> Vec<StackView> {
@@ -118,6 +132,11 @@ impl Animator {
     pub fn new(battle: &Battle) -> Self {
         Self {
             views: snapshot(battle),
+            segments: wall_snapshot(battle),
+            segment_hexes: battle
+                .siege()
+                .map(|s| s.segments().iter().map(|x| x.hex).collect())
+                .unwrap_or_default(),
             ..Self::default()
         }
     }
@@ -130,6 +149,11 @@ impl Animator {
     /// True when everything queued has been shown.
     pub fn idle(&self) -> bool {
         self.current.is_none() && self.queue.is_empty()
+    }
+
+    /// Hit points shown for a siege wall segment.
+    pub fn segment_hp(&self, segment: usize) -> Option<u32> {
+        self.segments.get(segment).copied()
     }
 
     pub fn view(&self, id: StackId) -> Option<&StackView> {
@@ -154,6 +178,7 @@ impl Animator {
         let started = self.advance(seconds);
         if self.idle() {
             self.views = snapshot(battle);
+            self.segments = wall_snapshot(battle);
         }
         started
     }
@@ -193,6 +218,8 @@ impl Animator {
     /// Changes that show as soon as an event starts.
     fn begin(&mut self, event: &BattleEvent) {
         match *event {
+            BattleEvent::Battered { segment, damage, .. } => self.knock(segment, damage),
+            BattleEvent::Breached { segment } => self.wall_float(segment, "Breach!".into(), Tone::Info),
             BattleEvent::Damaged {
                 stack,
                 damage,
@@ -249,9 +276,26 @@ impl Animator {
         }
     }
 
+    /// Takes hit points off a shown wall segment.
+    fn knock(&mut self, segment: usize, damage: u32) {
+        if let Some(hp) = self.segments.get_mut(segment) {
+            *hp = hp.saturating_sub(damage);
+        }
+        let text = if damage > 0 { format!("-{damage} wall") } else { "Miss".into() };
+        self.wall_float(segment, text, Tone::Harm);
+    }
+
+    fn wall_float(&mut self, segment: usize, text: String, tone: Tone) {
+        if let Some(&at) = self.segment_hexes.get(segment) {
+            self.floats.push(Floating { at, text, tone, age: 0.0 });
+        }
+    }
+
     /// Changes that show once an event is over.
     fn end(&mut self, event: &BattleEvent) {
         match event {
+            // The stone lands as the throw ends.
+            BattleEvent::CatapultFired { segment, damage } => self.knock(*segment, *damage),
             BattleEvent::Moved { stack, path } => {
                 if let (Some(view), Some(&to)) = (self.views.get_mut(stack.0), path.last()) {
                     view.position = to;

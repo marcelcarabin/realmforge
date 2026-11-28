@@ -57,6 +57,12 @@ impl Battle {
             self.finish(Side::Defender, Ending::RoundLimit, events);
             return;
         }
+        if self.round >= 1 {
+            self.siege_volley(events);
+            if self.outcome.is_some() {
+                return;
+            }
+        }
         self.round += 1;
         events.push(BattleEvent::RoundStarted { round: self.round });
         let first_round = self.round == 1;

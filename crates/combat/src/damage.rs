@@ -9,7 +9,8 @@
 //! target is more than [`LONG_RANGE`] hexes away or an enemy stands next to the shooter (once,
 //! even if both). A blow always does at least 1 damage.
 //!
-//! A fort adds its bonus to the defense of every defending creature.
+//! A fort adds its bonus to the defense of every defending creature. In a siege, a shot that
+//! crosses an intact wall is halved too, and the moat lowers defense (see `siege`).
 //!
 //! Defending adds `max(2, defense / 5)` defense until the round ends.
 
@@ -59,7 +60,8 @@ impl Battle {
             .saturating_add(ward)
             .saturating_add(target.defense_bonus())
             .saturating_add(guard)
-            .saturating_add(self.fort_bonus(target.side));
+            .saturating_add(self.fort_bonus(target.side))
+            .saturating_sub(self.moat_penalty(target));
         attack.saturating_sub(defense)
     }
 
@@ -70,7 +72,9 @@ impl Battle {
             .flat_map(|a| target.footprint().map(move |b| a.distance(b)))
             .min()
             .unwrap_or(0);
-        range > LONG_RANGE || self.has_adjacent_enemy(shooter)
+        range > LONG_RANGE
+            || self.has_adjacent_enemy(shooter)
+            || self.shot_crosses_wall(shooter, target)
     }
 
     fn scale(&self, base: i64, attacker: &BattleStack, target: &BattleStack, half: bool) -> u64 {

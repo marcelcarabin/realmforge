@@ -138,6 +138,7 @@ impl Battle {
             obstacles,
             walls: Vec::new(),
             fort: 0,
+            siege: None,
             heroes,
             round: 0,
             queue: VecDeque::new(),

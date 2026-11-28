@@ -21,7 +21,7 @@ fn embedded_content_loads_with_expected_sizes() {
     assert_eq!(c.units.len(), 21);
     assert_eq!(c.spells.len(), 12);
     assert_eq!(c.heroes.len(), 8);
-    assert_eq!(c.buildings.len(), 52);
+    assert_eq!(c.buildings.len(), 61);
     assert_eq!(c.upgrades.len(), 21);
 }
 
@@ -215,6 +215,25 @@ fn spells_cover_levels_one_to_four_three_each() {
         assert_eq!(n, 3, "level {level} spell count");
     }
     assert!(c.spells.iter().any(|s| matches!(s.effect, SpellEffect::Stun)));
+}
+
+#[test]
+fn every_faction_has_a_three_level_fortification_chain() {
+    let c = content();
+    for name in FACTIONS {
+        let id = faction_id(name);
+        let mut levels: Vec<u8> = c
+            .buildings
+            .iter()
+            .filter(|b| b.faction.as_ref() == Some(&id))
+            .filter_map(|b| match b.effect {
+                BuildingEffect::Fortification { level } => Some(level),
+                _ => None,
+            })
+            .collect();
+        levels.sort_unstable();
+        assert_eq!(levels, vec![1, 2, 3], "{name}");
+    }
 }
 
 #[test]

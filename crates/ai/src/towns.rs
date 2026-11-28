@@ -339,13 +339,15 @@ fn next_building(session: &GameSession, town: &Town) -> Option<BuildingId> {
     missing
         .iter()
         .filter(|b| ready(b) && (chain.is_empty() || spares_the_goal(b)))
-        // Income pays for everything else, and a fort guards it if the gold is spare. The
-        // rest waits until every dwelling stands.
+        // Income pays for everything else, and a fort and its first stone walls guard it if
+        // the gold is spare. The rest waits until every dwelling stands.
         .filter(|b| {
             chain.is_empty()
                 || match b.effect {
                     BuildingEffect::Income(_) => true,
-                    BuildingEffect::Fort { .. } => stock.gold >= reserved.gold + b.cost.gold,
+                    BuildingEffect::Fort { .. } | BuildingEffect::Fortification { level: 1 } => {
+                        stock.gold >= reserved.gold + b.cost.gold
+                    }
                     _ => false,
                 }
         })
@@ -383,6 +385,7 @@ fn priority(building: &BuildingDef) -> (u8, i64) {
         BuildingEffect::Income(income) => (1, income.gold),
         BuildingEffect::DwellingUpgrade { tier, .. } => (2, i64::from(tier)),
         BuildingEffect::Fort { .. } => (3, 0),
+        BuildingEffect::Fortification { level } => (3, i64::from(level)),
         BuildingEffect::Tavern => (4, 0),
         BuildingEffect::SpellGuild { level } => (5, i64::from(level)),
         BuildingEffect::Market => (6, 0),
@@ -745,6 +748,49 @@ mod tests {
             "{:?}",
             s.log
         );
+    }
+
+    /// Once its dwellings stand and the treasury is full, a town walls itself in, level by
+    /// level.
+    #[test]
+    fn a_rich_town_builds_its_fortifications() {
+        let mut s = two_computers();
+        let town = s
+            .towns
+            .iter()
+            .find(|t| t.owner == Some(PlayerId(0)))
+            .expect("town")
+            .id;
+        let faction = s.town(town).expect("town").faction.clone();
+        let dwellings: Vec<BuildingId> = s
+            .content
+            .buildings
+            .iter()
+            .filter(|b| b.faction.as_ref() == Some(&faction))
+            .filter(|b| matches!(b.effect, BuildingEffect::Dwelling { .. }))
+            .map(|b| b.id.clone())
+            .collect();
+        s.towns[town.0 as usize].built.extend(dwellings);
+        let top = BuildingId::new(format!("{faction}.fortification_3"));
+        for _ in 0..40 {
+            s.world.players[0].resources = Resources {
+                gold: 100_000,
+                timber: 200,
+                stone: 200,
+                ..Resources::default()
+            };
+            for kind in ResourceKind::ALL {
+                if s.world.players[0].resources.get(kind) == 0 {
+                    *s.world.players[0].resources.get_mut(kind) = 50;
+                }
+            }
+            s.towns[town.0 as usize].built_today = false;
+            build(&mut s, town);
+            if s.town(town).expect("town").has_building(&top) {
+                break;
+            }
+        }
+        assert_eq!(s.fortification_level(town), 3, "{:?}", s.town(town).expect("town").built);
     }
 
     #[test]

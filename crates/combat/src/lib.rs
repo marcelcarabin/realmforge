@@ -12,6 +12,7 @@ mod event;
 pub mod field;
 mod movement;
 mod setup;
+mod siege;
 mod spells;
 mod state;
 mod turns;
@@ -25,6 +26,7 @@ pub use actions::{Action, ActionError, CastTarget};
 pub use ai::choose_action;
 pub use event::{AttackKind, BattleEvent};
 pub use setup::{CreatureBonus, HeroSetup, SetupError, SideSetup};
+pub use siege::{Segment, SegmentKind, Siege, Tower, GATE_ROW, MAX_LEVEL, MOAT_DEFENSE_PENALTY, WALL_COLUMN};
 pub use state::{
     Battle, BattleOutcome, BattleStack, Buff, BuffKind, Ending, Side, StackId, REGENERATION_ROUNDS,
     ROUND_LIMIT,

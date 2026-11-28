@@ -4,6 +4,7 @@ mod ai;
 mod combat;
 mod fort;
 mod setup;
+mod siege;
 mod spells;
 mod turns;
 

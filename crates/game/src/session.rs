@@ -783,8 +783,8 @@ impl GameSession {
                 (SideSetup { army: t.garrison.clone(), hero: None }, t.owner)
             }
         };
-        let fort = match opponent {
-            Opponent::Town(id) => self.fort_bonus(id),
+        let held = match opponent {
+            Opponent::Town(id) => Some(id),
             // A hero met in its own town fights from behind the walls too.
             Opponent::Hero(id) => self
                 .world
@@ -793,15 +793,19 @@ impl GameSession {
                     self.town_at(foe.position)
                         .filter(|t| t.owner == Some(foe.owner))
                 })
-                .map_or(0, |t| self.fort_bonus(t.id)),
-            Opponent::Guard(_) => 0,
+                .map(|t| t.id),
+            Opponent::Guard(_) => None,
         };
+        let fort = held.map_or(0, |t| self.fort_bonus(t));
+        // Stone fortifications make it a siege.
+        let siege = held.map_or(0, |t| self.fortification_level(t));
         let attacker_human = self.controller(hero.owner) == Controller::Human;
         let defender_human = defender_owner.is_some_and(|o| self.controller(o) == Controller::Human);
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         let battle = Battle::new(self.hero_side(&hero), defender, &Rules::new(&self.content), self.seed)
             .map_err(|e| GameError::Setup(e.to_string()))?
-            .with_fort(fort);
+            .with_fort(fort)
+            .with_siege(siege);
         let name = self.hero_name(attacker);
         self.log(format!("{name} enters battle!"));
         self.battle = Some(PendingBattle { battle, attacker, opponent, human: [attacker_human, defender_human] });

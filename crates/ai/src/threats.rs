@@ -1,6 +1,6 @@
 //! Where rival heroes can strike on their next turn.
 
-use crate::strength::{army_strength, behind_fort, outmatches};
+use crate::strength::{army_strength, behind_fort, town_defense, outmatches};
 use realm_adventure::{daily_movement, reachable_today};
 use realm_core::{HeroId, PlayerId, Tile, TownId};
 use realm_game::GameSession;
@@ -75,7 +75,7 @@ impl Threats {
         let defense = match session.town_at(at) {
             Some(t) if t.owner == Some(session.world.current_player) => behind_fort(
                 own + army_strength(&session.content, &t.garrison),
-                session.fort_bonus(t.id),
+                town_defense(session, t.id),
             ),
             _ => own,
         };
@@ -108,7 +108,7 @@ impl Threats {
             .map_or(0, |h| army_strength(&session.content, &h.army));
         let defense = behind_fort(
             visitor + army_strength(&session.content, &t.garrison),
-            session.fort_bonus(town),
+            town_defense(session, town),
         );
         let foe = self.strongest_reaching(session, t.position);
         if foe > 0 && outmatches(foe, defense, DANGER_PERCENT) {

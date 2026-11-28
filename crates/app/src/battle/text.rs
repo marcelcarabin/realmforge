@@ -93,6 +93,21 @@ pub fn describe(event: &BattleEvent, battle: &Battle, names: &Names) -> String {
         BattleEvent::Waited { stack } => format!("{} waits", who(stack)),
         BattleEvent::Defended { stack } => format!("{} takes a defensive stance", who(stack)),
         BattleEvent::Retreated { side } => format!("{} retreats", names.side(*side)),
+        BattleEvent::CatapultFired { damage: 0, .. } => "The catapult misses the wall".to_owned(),
+        BattleEvent::CatapultFired { damage, .. } => {
+            format!("The catapult's stone strikes the wall ({damage} damage)")
+        }
+        BattleEvent::Battered { stack, damage, .. } => {
+            format!("{} batters the wall ({damage} damage)", who(stack))
+        }
+        BattleEvent::Breached { segment } => {
+            let gate = battle
+                .siege()
+                .and_then(|s| s.segments().get(*segment))
+                .is_some_and(|s| s.kind == realm_combat::SegmentKind::Gate);
+            if gate { "The gate is broken down!" } else { "The wall is breached!" }.to_owned()
+        }
+        BattleEvent::TowerShot { target, .. } => format!("An arrow tower shoots at {}", who(target)),
         BattleEvent::BattleEnded { winner, .. } => {
             format!("The battle goes to {}", names.side(*winner))
         }

@@ -19,7 +19,7 @@ impl Battle {
     pub(crate) fn terrain_allows(&self, stack: &BattleStack, front: Hex) -> bool {
         stack
             .footprint_at(front)
-            .all(|h| in_bounds(h) && !self.obstacles.contains(&h))
+            .all(|h| in_bounds(h) && !self.obstacles.contains(&h) && self.siege_allows(stack.side, h))
     }
 
     /// Front hexes the stack can move to this turn, nearest first; excludes where it is.
@@ -67,6 +67,10 @@ impl Battle {
             let Some(done) = steps[index(at)].filter(|&d| d < range) else {
                 continue;
             };
+            // Wading into a moat ends the move.
+            if at != stack.position && self.in_moat(stack, at) {
+                continue;
+            }
             for next in at.neighbors() {
                 if !self.can_stand(stack, next) || steps[index(next)].is_some() {
                     continue;

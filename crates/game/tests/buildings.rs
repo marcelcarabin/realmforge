@@ -228,7 +228,11 @@ fn assault(s: &mut GameSession, defender_in_town: bool) -> [i32; 2] {
     s.world.hero_mut(hero).expect("hero").position = beside;
     s.move_hero(hero, gate).expect("attacks");
     let battle = &s.battle.as_ref().expect("battle").battle;
-    assert_eq!(battle.walls().is_empty(), battle.fort_bonus(Side::Defender) == 0);
+    // A siege's stone walls take the place of the fort's plain one.
+    assert_eq!(
+        battle.walls().is_empty(),
+        battle.fort_bonus(Side::Defender) == 0 || battle.siege().is_some()
+    );
     [
         battle.fort_bonus(Side::Attacker),
         battle.fort_bonus(Side::Defender),
@@ -250,6 +254,32 @@ fn a_fort_shields_the_garrison_and_a_visiting_hero() {
         let bonus = s.fort_bonus(rival);
         assert!(bonus > 0);
         assert_eq!(assault(&mut s, defender_in_town), [0, bonus]);
+    }
+}
+
+#[test]
+fn fortifications_turn_an_assault_into_a_siege_of_their_level() {
+    for defender_in_town in [false, true] {
+        let mut s = game(7);
+        assault(&mut s, defender_in_town);
+        assert!(s.battle.as_ref().expect("battle").battle.siege().is_none());
+        for level in 1..=3u8 {
+            let mut s = game(7);
+            let rival = town_of(&s, 1);
+            let faction = s.town(rival).expect("town").faction.clone();
+            s.end_turn().expect("their turn");
+            raise(&mut s, rival, &format!("{faction}.fortification_{level}"));
+            s.end_turn().expect("my turn");
+            assert_eq!(s.fortification_level(rival), level);
+            let bonus = assault(&mut s, defender_in_town);
+            assert!(bonus[1] > 0, "the fort comes first");
+            let battle = &s.battle.as_ref().expect("battle").battle;
+            assert_eq!(battle.siege().map(|x| x.level()), Some(level));
+            // The computer can play the siege out and foresee it.
+            assert!(s.forecast().is_some());
+            s.auto_resolve().expect("resolves");
+            assert!(s.battle.is_none());
+        }
     }
 }
 
