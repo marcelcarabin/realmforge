@@ -42,6 +42,9 @@ async fn main() {
     //   REALMFORGE_DEMO=open  the whole map revealed
     //   REALMFORGE_DEMO=inspect|inspect_map|inspect_build|inspect_battle  right-click cards pinned
     //   REALMFORGE_INSPECT_AT=x,y              hold the right button at window point x,y
+    //   REALMFORGE_POINTER_AT=x,y              rest the pointer at window point x,y, no button held
+    //   REALMFORGE_DEMO=townscene[-faction]  a town with nearly everything built, a building
+    //                                        pointed at (the keep unless REALMFORGE_POINTER_AT)
     //   REALMFORGE_DEMO=mapspells|mapspells-pick  a hero with every map spell, its spellbook or town picker open
     //   REALMFORGE_DEMO=mapspells-cast  the same hero after casting far sight and a tailwind
     //   REALMFORGE_DEMO=machines|machines-auto  a battle with all three war machines and
@@ -55,6 +58,15 @@ async fn main() {
         if let Err(e) = demo::start(&mut app, &which) {
             eprintln!("demo setup failed: {e}");
         }
+    }
+    let pointer_at = std::env::var("REALMFORGE_POINTER_AT").ok();
+    if let Some((x, y)) = pointer_at.as_deref().and_then(|v| v.split_once(',')) {
+        if let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) {
+            world::pretend_pointer_at(vec2(x, y));
+        }
+    } else if std::env::var("REALMFORGE_DEMO").is_ok_and(|d| d.starts_with("townscene")) {
+        // Over the keep, in the middle of the town picture.
+        world::pretend_pointer_at(vec2(screen_width() * 0.36, screen_height() * 0.42));
     }
     if let Some((x, y)) = std::env::var("REALMFORGE_INSPECT_AT").ok().as_deref().and_then(|v| v.split_once(',')) {
         if let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) {
@@ -453,6 +465,42 @@ mod demo {
                 };
                 siege(&mut s, level, which == "breach")?;
                 app.screen = Screen::Battle;
+            }
+            _ if which.starts_with("townscene") => {
+                // Every building of the faction but a few, which show as outlines to build.
+                let town = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| t.id).ok_or(GameError::UnknownTown)?;
+                let faction = match which.strip_prefix("townscene-") {
+                    Some(name) => realm_core::FactionId::new(name),
+                    None => s.current_player().faction.clone(),
+                };
+                let skip = ["common.tavern", "common.spell_guild_4", "common.grand_exchequer"];
+                let wanted: Vec<_> = s
+                    .content
+                    .buildings
+                    .iter()
+                    .filter(|b| b.faction.as_ref().is_none_or(|f| f == &faction))
+                    .filter(|b| !skip.contains(&b.id.as_str()) && b.id.as_str() != format!("{faction}.dwelling_7"))
+                    .map(|b| b.id.clone())
+                    .collect();
+                let t = &mut s.towns[town.0 as usize];
+                let place = t.name.split(" (").next().unwrap_or_default().to_string();
+                let mut title = faction.as_str().to_string();
+                if let Some(first) = title.get_mut(0..1) {
+                    first.make_ascii_uppercase();
+                }
+                t.name = format!("{place} ({title})");
+                t.faction = faction;
+                t.built = wanted;
+                t.available.clear();
+                s.world.players[0].resources = realm_core::Resources {
+                    gold: 50_000,
+                    timber: 50,
+                    stone: 50,
+                    aether: 20,
+                    glimmer: 20,
+                    brimsalt: 20,
+                };
+                app.screen = Screen::Town(town);
             }
             "newgame" => app.screen = Screen::NewGame,
             "open" => {

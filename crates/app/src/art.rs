@@ -186,7 +186,41 @@ pub struct Sprite {
     /// Full size first, each following one half as large.
     levels: Vec<Texture2D>,
     anchor: Vec2,
+    /// The coverage of a small level of the picture, for pointing at its shape.
+    mask: Mask,
+    /// The picture's shape in plain white, made on first use (for glows and outlines).
+    silhouette: OnceCell<Texture2D>,
 }
+
+/// One alpha value per pixel of a shrunken copy of a picture.
+struct Mask {
+    width: usize,
+    height: usize,
+    alpha: Vec<u8>,
+}
+
+impl Mask {
+    fn of(image: &Image) -> Mask {
+        Mask {
+            width: usize::from(image.width),
+            height: usize::from(image.height),
+            alpha: image.bytes.as_chunks::<4>().0.iter().map(|p| p[3]).collect(),
+        }
+    }
+
+    /// The alpha at `uv` (0..1 across the picture); outside it, clear.
+    fn at(&self, uv: Vec2) -> u8 {
+        if !(0.0..1.0).contains(&uv.x) || !(0.0..1.0).contains(&uv.y) || self.alpha.is_empty() {
+            return 0;
+        }
+        let x = ((uv.x * self.width as f32) as usize).min(self.width - 1);
+        let y = ((uv.y * self.height as f32) as usize).min(self.height - 1);
+        self.alpha[y * self.width + x]
+    }
+}
+
+/// Pictures are pointed at on a copy at most this many pixels on a side.
+const MASK_SIDE: u16 = 256;
 
 impl Deref for Sprite {
     type Target = Texture2D;
@@ -204,12 +238,35 @@ impl Sprite {
             texture
         };
         let mut levels = vec![upload(&image)];
+        let mut mask = (image.width.max(image.height) <= MASK_SIDE).then(|| Mask::of(&image));
         let mut current = image;
         while current.width.min(current.height) > SMALLEST_LEVEL {
             current = halve(&current);
             levels.push(upload(&current));
+            if mask.is_none() && current.width.max(current.height) <= MASK_SIDE {
+                mask = Some(Mask::of(&current));
+            }
         }
-        Sprite { levels, anchor }
+        let mask = mask.unwrap_or_else(|| Mask::of(&current));
+        Sprite { levels, anchor, mask, silhouette: OnceCell::new() }
+    }
+
+    /// Whether the picture is solid at `uv` (0..1 across it): what pointing at it hits.
+    pub fn solid_at(&self, uv: Vec2) -> bool {
+        self.mask.at(uv) >= 96
+    }
+
+    /// The solid part of the picture's shape in white, at the mask's size. Half-clear
+    /// pixels are left out: a glow drawn behind the picture would show through them.
+    pub fn silhouette(&self) -> &Texture2D {
+        self.silhouette.get_or_init(|| {
+            let solid = |a: u8| (u32::from(a.saturating_sub(150)) * 255 / 80).min(255) as u8;
+            let bytes = self.mask.alpha.iter().flat_map(|&a| [255, 255, 255, solid(a)]).collect();
+            let image = Image { bytes, width: self.mask.width as u16, height: self.mask.height as u16 };
+            let texture = Texture2D::from_image(&image);
+            texture.set_filter(FilterMode::Linear);
+            texture
+        })
     }
 
     /// Foot point in full-size pixels from the top-left corner.
@@ -219,6 +276,10 @@ impl Sprite {
 
     /// Draws the part `source` (in full-size pixels) stretched over `dest`.
     fn draw_part(&self, source: Rect, dest: Rect, flip_x: bool) {
+        self.draw_part_tinted(source, dest, flip_x, WHITE);
+    }
+
+    fn draw_part_tinted(&self, source: Rect, dest: Rect, flip_x: bool, tint: Color) {
         let full = self.levels[0].size();
         let widths: Vec<f32> = self.levels.iter().map(Texture2D::width).collect();
         let wanted = dest.w.abs() * full.x / source.w * screen_dpi_scale();
@@ -228,7 +289,7 @@ impl Sprite {
             level,
             dest.x,
             dest.y,
-            WHITE,
+            tint,
             DrawTextureParams {
                 dest_size: Some(dest.size()),
                 source: Some(Rect::new(
@@ -251,6 +312,16 @@ impl Sprite {
 /// Draws the whole picture as large as fits inside `rect`, centred, keeping its shape.
 pub fn draw_fit(sprite: &Sprite, rect: Rect) {
     sprite.draw_part(sprite.whole(), fit_rect(sprite.size(), rect), false);
+}
+
+/// [`draw_fit`] with the picture's colours multiplied by `tint` (its alpha fades it).
+pub fn draw_fit_tinted(sprite: &Sprite, rect: Rect, tint: Color) {
+    sprite.draw_part_tinted(sprite.whole(), fit_rect(sprite.size(), rect), false, tint);
+}
+
+/// Where [`draw_fit`] puts the picture inside `rect`.
+pub fn fitted(sprite: &Sprite, rect: Rect) -> Rect {
+    fit_rect(sprite.size(), rect)
 }
 
 /// Fills `rect` completely, cropping what does not fit (for backdrops).
@@ -354,7 +425,7 @@ impl Art {
         self.get(&portrait_id(id))
     }
 
-    /// A faction's town building; `key` is `keep`, `hall`, `fort`, `market`, `tavern`, `mage`
+    /// A faction's town building; `key` is `keep`, `hall`, `fort`, `market`, `tavern`, `mage`, `forge`
     /// or `dwelling_1` to `dwelling_7`.
     pub fn building(&self, faction: &FactionId, key: &str) -> Option<&Sprite> {
         self.get(&building_id(faction, key))
@@ -495,6 +566,18 @@ mod tests {
             .unwrap();
         let img = Image::from_file_with_format(&bytes, None).unwrap();
         assert_eq!((img.width, img.height), (8, 4));
+    }
+
+    #[test]
+    fn the_mask_answers_where_the_picture_is_solid() {
+        // 2x2: only the lower right pixel is opaque.
+        let image = Image { bytes: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [9, 9, 9, 255]].concat(), width: 2, height: 2 };
+        let mask = Mask::of(&image);
+        assert_eq!(mask.at(vec2(0.75, 0.75)), 255);
+        assert_eq!(mask.at(vec2(0.25, 0.75)), 0);
+        assert_eq!(mask.at(vec2(0.25, 0.25)), 0);
+        assert_eq!(mask.at(vec2(1.2, 0.75)), 0, "outside the picture");
+        assert_eq!(mask.at(vec2(0.75, -0.1)), 0, "outside the picture");
     }
 
     #[test]

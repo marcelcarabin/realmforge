@@ -15,6 +15,7 @@ building/emberkin.dwelling_4 building/emberkin.dwelling_4.png 512 498 256.5 487.
 building/emberkin.dwelling_5 building/emberkin.dwelling_5.png 512 442 296.0 431.0
 building/emberkin.dwelling_6 building/emberkin.dwelling_6.png 512 479 260.0 469.0
 building/emberkin.dwelling_7 building/emberkin.dwelling_7.png 512 512 259.0 502.0
+building/emberkin.forge building/emberkin.forge.png 512 412 265.0 401.0
 building/emberkin.fort building/emberkin.fort.png 512 442 266.5 431.0
 building/emberkin.hall building/emberkin.hall.png 512 495 286.0 484.0
 building/emberkin.keep building/emberkin.keep.png 512 495 255.0 484.0
@@ -28,6 +29,7 @@ building/thornfolk.dwelling_4 building/thornfolk.dwelling_4.png 495 512 243.5 50
 building/thornfolk.dwelling_5 building/thornfolk.dwelling_5.png 512 485 258.0 474.0
 building/thornfolk.dwelling_6 building/thornfolk.dwelling_6.png 512 477 258.5 466.0
 building/thornfolk.dwelling_7 building/thornfolk.dwelling_7.png 501 512 254.0 502.0
+building/thornfolk.forge building/thornfolk.forge.png 512 425 253.5 415.0
 building/thornfolk.fort building/thornfolk.fort.png 512 470 254.5 459.0
 building/thornfolk.hall building/thornfolk.hall.png 450 512 261.0 501.0
 building/thornfolk.keep building/thornfolk.keep.png 512 443 257.0 432.0
@@ -41,6 +43,7 @@ building/tidewardens.dwelling_4 building/tidewardens.dwelling_4.png 489 512 247.
 building/tidewardens.dwelling_5 building/tidewardens.dwelling_5.png 512 415 260.5 405.0
 building/tidewardens.dwelling_6 building/tidewardens.dwelling_6.png 512 436 223.0 425.0
 building/tidewardens.dwelling_7 building/tidewardens.dwelling_7.png 512 505 280.0 495.0
+building/tidewardens.forge building/tidewardens.forge.png 512 367 248.0 356.0
 building/tidewardens.fort building/tidewardens.fort.png 512 364 244.0 354.0
 building/tidewardens.hall building/tidewardens.hall.png 512 452 255.5 440.0
 building/tidewardens.keep building/tidewardens.keep.png 512 420 256.5 409.0

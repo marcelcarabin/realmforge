@@ -159,6 +159,16 @@
   ],
   "source": "4:True:isnet-general-use:24807ec5e89e556a6abb51d653d9c6ef2414b13d"
  },
+ "building/emberkin.forge": {
+  "file": "building/emberkin.forge.png",
+  "width": 512,
+  "height": 412,
+  "anchor": [
+   265.0,
+   401.0
+  ],
+  "source": "4:True:isnet-general-use:7d91e56a5d3f6b6c7e1c3c394c4789a7251a0a7e"
+ },
  "building/emberkin.fort": {
   "file": "building/emberkin.fort.png",
   "width": 512,
@@ -289,6 +299,16 @@
   ],
   "source": "4:True:isnet-general-use:1ade240580f97ee2617c1e3a9dc5b5381e0f3783"
  },
+ "building/thornfolk.forge": {
+  "file": "building/thornfolk.forge.png",
+  "width": 512,
+  "height": 425,
+  "anchor": [
+   253.5,
+   415.0
+  ],
+  "source": "4:True:isnet-general-use:7904614fc6f54a4499dd8e8341a1c822159b8486"
+ },
  "building/thornfolk.fort": {
   "file": "building/thornfolk.fort.png",
   "width": 512,
@@ -418,6 +438,16 @@
    495.0
   ],
   "source": "4:True:isnet-general-use:8a02d670a6b6924db95371be25f0c227ab6e75fe"
+ },
+ "building/tidewardens.forge": {
+  "file": "building/tidewardens.forge.png",
+  "width": 512,
+  "height": 367,
+  "anchor": [
+   248.0,
+   356.0
+  ],
+  "source": "4:True:isnet-general-use:15261206a7becb3852a001ca0725b940f8a2c457"
  },
  "building/tidewardens.fort": {
   "file": "building/tidewardens.fort.png",
