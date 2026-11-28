@@ -25,11 +25,11 @@ pub const PANEL_W: f32 = 344.0;
 pub const STRIP_H: f32 = 56.0;
 /// The strip and the side panel are drawn at this share of the layout scale, leaving the
 /// map more room.
-const COMPACT: f32 = 0.8 / super::widgets::UI_SHRINK;
+const COMPACT: f32 = 0.7 / super::widgets::UI_SHRINK;
 /// The strip is shrunk further still.
-const STRIP_COMPACT: f32 = 0.62 / super::widgets::UI_SHRINK;
+const STRIP_COMPACT: f32 = 0.52 / super::widgets::UI_SHRINK;
 /// The slim band along the bottom: the chronicle, with the controls in a tooltip.
-pub const LOG_H: f32 = 62.0;
+pub const LOG_H: f32 = 50.0;
 /// The minimap stands unframed in the lower left corner, at most this long on a side, and
 /// rises above the band, over the map.
 const MINIMAP_SIDE: f32 = 200.0;
@@ -681,15 +681,15 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     ui.heading("Chronicle", r.x + ui.s(18.0), middle + ui.s(7.0), BODY - 3.0, ui.s(104.0));
     let keys_w = ui.width_of("Keys (?)", TINY) + ui.s(20.0);
     let keys = Rect::new(r.right() - keys_w - ui.s(12.0), middle - ui.s(12.0), keys_w, ui.s(24.0));
-    let page = Rect::new(r.x + ui.s(122.0), r.y + ui.s(7.0), keys.x - r.x - ui.s(122.0 + 12.0), r.h - ui.s(14.0));
+    let page = Rect::new(r.x + ui.s(122.0), r.y + ui.s(5.0), keys.x - r.x - ui.s(122.0 + 12.0), r.h - ui.s(10.0));
     ui.row(page);
     // The newest entry on its own line; older ones share the line below, fainter.
     let lines = &session.log[session.log.len().saturating_sub(LOG_LINES)..];
     let width = page.w - ui.s(24.0);
     if let Some((newest, older)) = lines.split_last() {
-        ui.text_fit(newest, page.x + ui.s(12.0), page.y + ui.s(21.0), super::SMALL, CREAM, width);
+        ui.text_fit(newest, page.x + ui.s(12.0), page.y + ui.s(17.0), super::SMALL, CREAM, width);
         let earlier: Vec<&str> = older.iter().rev().map(String::as_str).collect();
-        ui.text_fit(&earlier.join("   ·   "), page.x + ui.s(12.0), page.y + ui.s(40.0), TINY, style::faded(TAN, 0.8), width);
+        ui.text_fit(&earlier.join("   ·   "), page.x + ui.s(12.0), page.y + ui.s(34.0), TINY, style::faded(TAN, 0.8), width);
     }
     let hovered = ui.hovered(keys);
     ui.text_centered("Keys (?)", keys, TINY, if hovered { CREAM } else { style::faded(TAN, 0.85) });
