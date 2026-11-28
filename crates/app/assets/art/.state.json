@@ -1,4 +1,164 @@
 {
+ "artifact/beekeepers_veil": {
+  "file": "artifact/beekeepers_veil.png",
+  "width": 256,
+  "height": 216,
+  "anchor": [
+   132.0,
+   210.0
+  ],
+  "source": "4:True:isnet-general-use:ba47f599d6a410608646b9213d6aeeb2c092f18b"
+ },
+ "artifact/bellfounders_mallet": {
+  "file": "artifact/bellfounders_mallet.png",
+  "width": 177,
+  "height": 256,
+  "anchor": [
+   92.4,
+   250.0
+  ],
+  "source": "4:True:isnet-general-use:8aebff52eb0128a4fdfbb0d068351b79e759ff17"
+ },
+ "artifact/drowned_reeves_sabre": {
+  "file": "artifact/drowned_reeves_sabre.png",
+  "width": 199,
+  "height": 256,
+  "anchor": [
+   96.8,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:3d76b2e4df4691bb9475bf81b40cd7e30494f9b8"
+ },
+ "artifact/dustroad_cape": {
+  "file": "artifact/dustroad_cape.png",
+  "width": 222,
+  "height": 256,
+  "anchor": [
+   110.0,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:e7e6e932de5d89b8b69a9e826e5d39ec9aa7fb1d"
+ },
+ "artifact/eelsilver_band": {
+  "file": "artifact/eelsilver_band.png",
+  "width": 224,
+  "height": 256,
+  "anchor": [
+   100.5,
+   250.0
+  ],
+  "source": "4:True:isnet-general-use:f32679dfae86b96418c1232ddbee3ec0dee98db1"
+ },
+ "artifact/gamblers_knot": {
+  "file": "artifact/gamblers_knot.png",
+  "width": 247,
+  "height": 256,
+  "anchor": [
+   147.5,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:c8efb33f0ffb9fc6d9be7bd9e58aeb9ad5789ba3"
+ },
+ "artifact/heronbone_ring": {
+  "file": "artifact/heronbone_ring.png",
+  "width": 237,
+  "height": 256,
+  "anchor": [
+   115.5,
+   250.0
+  ],
+  "source": "4:True:isnet-general-use:5507ab461810a730cbae806190b1ea18bd807efc"
+ },
+ "artifact/millpond_pendant": {
+  "file": "artifact/millpond_pendant.png",
+  "width": 169,
+  "height": 256,
+  "anchor": [
+   84.5,
+   250.0
+  ],
+  "source": "4:True:isnet-general-use:21264ae973ae01080d20a7ce0084a0c0383b959e"
+ },
+ "artifact/moonwell_diadem": {
+  "file": "artifact/moonwell_diadem.png",
+  "width": 256,
+  "height": 173,
+  "anchor": [
+   109.5,
+   167.0
+  ],
+  "source": "4:True:isnet-general-use:15d358c9e70a94d61a7109b9208cf3bb3d0bbf5c"
+ },
+ "artifact/nightwatch_mantle": {
+  "file": "artifact/nightwatch_mantle.png",
+  "width": 235,
+  "height": 256,
+  "anchor": [
+   122.0,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:3aa724305a1464a56b1329e710088e7b1f44c2a2"
+ },
+ "artifact/oakheart_pavise": {
+  "file": "artifact/oakheart_pavise.png",
+  "width": 158,
+  "height": 256,
+  "anchor": [
+   89.0,
+   250.0
+  ],
+  "source": "4:True:isnet-general-use:e4cb87b62c1fac853184f8ea9f65bb116246d62e"
+ },
+ "artifact/quilted_roadcoat": {
+  "file": "artifact/quilted_roadcoat.png",
+  "width": 202,
+  "height": 256,
+  "anchor": [
+   105.0,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:f9ce7d4a3650f1552c85712e11888f3c0333c2d4"
+ },
+ "artifact/riveted_brigandine": {
+  "file": "artifact/riveted_brigandine.png",
+  "width": 198,
+  "height": 256,
+  "anchor": [
+   112.0,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:9f46be7f2afb5605fbfa90f3fed5459d7f3403bc"
+ },
+ "artifact/signal_hatchet": {
+  "file": "artifact/signal_hatchet.png",
+  "width": 181,
+  "height": 256,
+  "anchor": [
+   90.0,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:b819f2944864dfda36edef118ecb8ca70f2e38fc"
+ },
+ "artifact/watchfire_helm": {
+  "file": "artifact/watchfire_helm.png",
+  "width": 226,
+  "height": 256,
+  "anchor": [
+   154.5,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:c4b4100de1f0e05165040927e9260f5e307fac51"
+ },
+ "artifact/waxed_gaiters": {
+  "file": "artifact/waxed_gaiters.png",
+  "width": 201,
+  "height": 256,
+  "anchor": [
+   109.0,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:5a698babb2218aecaddd9dd3a27ba38583c5153e"
+ },
  "backdrop/battle.forest": {
   "file": "backdrop/battle.forest.jpg",
   "width": 1600,
@@ -538,6 +698,16 @@
    430.0
   ],
   "source": "4:True:isnet-general-use:a4f3276750153987663eb1426caf51fe9933d11d"
+ },
+ "doll/mannequin": {
+  "file": "doll/mannequin.png",
+  "width": 720,
+  "height": 960,
+  "anchor": [
+   360.0,
+   960.0
+  ],
+  "source": "4:False:-:62ecd7da8b8235373af6048b2cd417ac70f71b4a"
  },
  "object/chest": {
   "file": "object/chest.png",
