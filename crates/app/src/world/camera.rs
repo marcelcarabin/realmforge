@@ -16,6 +16,8 @@ const DRAG_SLOP: f32 = 6.0;
 /// Tiles the map may be scrolled down past its top edge, so that heroes and other tall
 /// sprites on the first row are not cut off.
 const TOP_HEADROOM: f32 = 1.0;
+/// Tiles the view may scroll past each edge of the map.
+const EDGE_ROOM: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -69,6 +71,8 @@ impl Camera {
     /// Keeps the viewport on the map; an axis smaller than the viewport is centred.
     /// `covered` pixels along the bottom of the view are hidden, so the map may be
     /// scrolled that much further up. The top edge has `TOP_HEADROOM` tiles of slack.
+    /// Keeps the camera over the map, with `EDGE_ROOM` tiles of slack past every edge so
+    /// things on the outermost tiles are seen whole, not cut by the window.
     pub fn clamp_over(&mut self, view: Rect, px: f32, width: u32, height: u32, covered: f32) {
         let axis = |value: f32, shown: f32, size: f32, before: f32, beyond: f32| {
             let (low, high) = (shown / 2.0 - before, size - shown / 2.0 + beyond);
@@ -78,8 +82,8 @@ impl Camera {
                 value.clamp(low, high)
             }
         };
-        self.x = axis(self.x, view.w / px, width as f32, 0.0, 0.0);
-        self.y = axis(self.y, view.h / px, height as f32, TOP_HEADROOM, covered / px);
+        self.x = axis(self.x, view.w / px, width as f32, EDGE_ROOM, EDGE_ROOM);
+        self.y = axis(self.y, view.h / px, height as f32, TOP_HEADROOM + EDGE_ROOM, covered / px + EDGE_ROOM);
     }
 
     /// Columns and rows at least partly inside the viewport.
@@ -215,7 +219,7 @@ mod tests {
     fn clamp_keeps_the_viewport_on_the_map() {
         let mut c = at(-100.0, 100.0);
         c.clamp_over(VIEW, 40.0, 36, 36, 0.0);
-        assert_eq!((c.x, c.y), (5.0, 33.5));
+        assert_eq!((c.x, c.y), (5.0 - EDGE_ROOM, 33.5 + EDGE_ROOM));
     }
 
     #[test]
@@ -229,11 +233,11 @@ mod tests {
     fn the_map_can_be_scrolled_up_past_whatever_covers_the_bottom() {
         let mut c = at(10.0, 100.0);
         c.clamp_over(VIEW, 40.0, 36, 36, 80.0);
-        assert_eq!(c.y, 33.5 + 2.0);
+        assert_eq!(c.y, 33.5 + 2.0 + EDGE_ROOM);
         // Elsewhere it behaves as before, with a tile of headroom above the first row.
         let mut c = at(-100.0, -100.0);
         c.clamp_over(VIEW, 40.0, 36, 36, 80.0);
-        assert_eq!((c.x, c.y), (5.0, 2.5 - TOP_HEADROOM));
+        assert_eq!((c.x, c.y), (5.0 - EDGE_ROOM, 2.5 - TOP_HEADROOM - EDGE_ROOM));
     }
 
     #[test]
