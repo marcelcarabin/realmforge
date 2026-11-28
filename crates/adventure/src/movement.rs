@@ -156,6 +156,10 @@ impl World {
         let mut events = Vec::new();
         let target = path.tiles.last().copied();
         for &next in &path.tiles {
+            // A path through a Deepway names its far mouth too: the hero is there already.
+            if self.hero(hero).is_some_and(|h| h.position == next) {
+                continue;
+            }
             if !self.step(hero, next, target, &mut events) {
                 break;
             }
@@ -323,7 +327,11 @@ impl World {
             MapObject::Shrine { attribute, amount } => {
                 events.push(self.visit_shrine(id, at, attribute, amount))
             }
-            MapObject::Portal { to } => self.teleport(id, at, to, events),
+            MapObject::Portal { to } => {
+                self.teleport(id, at, to, events);
+            }
+            // The walk goes on from the far mouth, unless something met on the way stops it.
+            MapObject::Deepway { to } => return !self.teleport(id, at, to, events),
             MapObject::Lair {
                 unit,
                 available,
@@ -425,14 +433,21 @@ impl World {
     }
 
     /// Moves a hero through a portal. A hero waiting at the exit blocks it (friend) or is
-    /// attacked (enemy); a guard watching the exit attacks on arrival.
-    fn teleport(&mut self, id: HeroId, from: Tile, to: Tile, events: &mut Vec<AdventureEvent>) {
+    /// attacked (enemy); a guard watching the exit attacks on arrival. Returns true if the
+    /// hero came through and nothing waited there.
+    fn teleport(
+        &mut self,
+        id: HeroId,
+        from: Tile,
+        to: Tile,
+        events: &mut Vec<AdventureEvent>,
+    ) -> bool {
         if !self.map.passable(to) {
             events.push(AdventureEvent::Blocked { hero: id, tile: to });
-            return;
+            return false;
         }
         let Some(owner) = self.hero(id).map(|h| h.owner) else {
-            return;
+            return false;
         };
         if let Some((other, theirs)) = self.hero_at(to).map(|h| (h.id, h.owner)) {
             events.push(if theirs == owner {
@@ -444,7 +459,7 @@ impl World {
                     foe: Foe::Hero(other),
                 }
             });
-            return;
+            return false;
         }
         let mut sight = crate::fog::HERO_SIGHT;
         if let Some(hero) = self.hero_mut(id) {
@@ -459,6 +474,8 @@ impl World {
                 tile: guard,
                 foe: Foe::Guard,
             });
+            return false;
         }
+        true
     }
 }

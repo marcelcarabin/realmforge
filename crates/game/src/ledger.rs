@@ -189,7 +189,7 @@ impl GameSession {
                 places[i][category.index()] = place;
             }
         }
-        let total = self.world.map.width as u64 * self.world.map.height as u64;
+        let total = self.world.map.playable_tiles();
         let rivals = self
             .world
             .players

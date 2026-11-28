@@ -5,7 +5,9 @@
 
 use crate::difficulty::{percent_of, scale_count, Difficulty};
 use crate::rules::Rules;
-use realm_adventure::{daily_movement, generate_with_relics, AdventureEvent, Foe, MapObject, MapParams, World};
+use realm_adventure::{
+    daily_movement, generate_with_relics, generate_with_underground, AdventureEvent, Foe, MapObject, MapParams, World,
+};
 use realm_combat::{choose_action, Battle, BattleEvent, Side, SideSetup};
 use realm_content::{BuildingEffect, Content};
 use realm_core::{
@@ -30,6 +32,11 @@ pub enum MapSize {
 }
 
 impl MapSize {
+    /// Whether maps of this size have an underground beneath them.
+    pub fn has_underground(self) -> bool {
+        self != MapSize::Small
+    }
+
     pub fn tiles(self) -> u32 {
         match self {
             MapSize::Small => 36,
@@ -212,7 +219,7 @@ pub struct GameSession {
 pub const WALKS_KEPT: usize = 256;
 
 /// One hero's move as it happened: the tiles it stood on, from where it started. Two tiles
-/// in a row that are not neighbours were a jump (a portal).
+/// in a row that are not neighbours were a jump (a portal or a Deepway).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Walk {
     pub hero: HeroId,
@@ -229,7 +236,8 @@ impl GameSession {
         let size = setup.size.tiles();
         let players = u8::try_from(setup.players.len()).map_err(|_| GameError::Setup("too many players".into()))?;
         let relics: Vec<(ArtifactId, u8)> = content.artifacts.iter().map(|a| (a.id.clone(), a.rarity)).collect();
-        let generated = generate_with_relics(MapParams { width: size, height: size, players, seed: setup.seed }, &pool, &relics)
+        let generate = if setup.size.has_underground() { generate_with_underground } else { generate_with_relics };
+        let generated = generate(MapParams { width: size, height: size, players, seed: setup.seed }, &pool, &relics)
             .map_err(|e| GameError::Setup(e.to_string()))?;
 
         let mut seated = Vec::new();

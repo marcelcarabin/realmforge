@@ -517,6 +517,18 @@ pub fn map_tile(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> O
                 Line::faint("Boarding and landing each take the rest of the day; the boat stays where it is left"),
             ],
         ),
+        MapObject::Deepway { to } => {
+            let down = session.world.map.layer_of(*to) == realm_adventure::UNDERGROUND;
+            site(
+                "deepway",
+                "Deepway",
+                if down { "A stair into the dark" } else { "A stair up to the daylight" }.into(),
+                vec![
+                    Line::plain(if down { "Walk onto it to go below" } else { "Walk onto it to climb to the surface" }),
+                    Line::faint("Coming through costs nothing beyond the step; a hero waiting at the far end bars a friend and meets a foe"),
+                ],
+            )
+        }
         MapObject::Portal { .. } => site(
             "portal",
             "Portal",

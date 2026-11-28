@@ -114,7 +114,7 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
         let picture = |ui: &Ui, square: Rect| paint::town_icon(ui, &town.faction, square);
         inspect::offer(ui, row(ui, right, i), || Some(cards::town(session, town, me)));
         if ui.entry(row(ui, right, i), short, false, picture) {
-            state.camera.center_on(town.position);
+            state.look_at(session, town.position);
             action = Some(PanelAction::OpenTown(town.id));
         }
     }

@@ -66,6 +66,16 @@ pub fn generate(params: MapParams, unit_pool: &[UnitId]) -> Result<GeneratedMap,
     generate_with_relics(params, unit_pool, &[])
 }
 
+/// Like [`generate_with_relics`], and digs an underground beneath the surface, joined to
+/// it by two to four Deepways. The map then has two layers (see [`Map`]).
+pub fn generate_with_underground(
+    params: MapParams,
+    unit_pool: &[UnitId],
+    relic_pool: &[(ArtifactId, u8)],
+) -> Result<GeneratedMap, GenerateError> {
+    build(params, unit_pool, relic_pool, true)
+}
+
 /// Like [`generate`], and also lays relics drawn from `relic_pool` (each artifact with its
 /// rarity, 1 to 3) in the open: rarer ones further out and behind stronger guards. With an
 /// empty pool no relics are laid.
@@ -73,6 +83,15 @@ pub fn generate_with_relics(
     params: MapParams,
     unit_pool: &[UnitId],
     relic_pool: &[(ArtifactId, u8)],
+) -> Result<GeneratedMap, GenerateError> {
+    build(params, unit_pool, relic_pool, false)
+}
+
+fn build(
+    params: MapParams,
+    unit_pool: &[UnitId],
+    relic_pool: &[(ArtifactId, u8)],
+    underground: bool,
 ) -> Result<GeneratedMap, GenerateError> {
     let sides = MIN_SIZE..=MAX_SIZE;
     if !sides.contains(&params.width) || !sides.contains(&params.height) {
@@ -86,6 +105,6 @@ pub fn generate_with_relics(
     }
     let mut rng = ChaCha8Rng::seed_from_u64(params.seed);
     (0..ATTEMPTS)
-        .find_map(|_| place::attempt(params, unit_pool, relic_pool, &mut rng))
+        .find_map(|_| place::attempt(params, unit_pool, relic_pool, underground, &mut rng))
         .ok_or(GenerateError::Exhausted)
 }

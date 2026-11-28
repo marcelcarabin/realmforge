@@ -58,8 +58,9 @@ const TODAY: Color = Color::new(0.80, 1.0, 0.36, 1.0);
 
 /// The numbers on a planned walk: where each day's walking ends, and over the destination
 /// what the walk costs today and what is left (or how many days it takes).
-/// `view` is the map's part of the window: the destination's numbers stay inside it.
-pub fn route_marks(ui: &Ui, hero: &Hero, path: &Path, session: &GameSession, view: Rect, rect: impl Fn(Tile) -> Rect) {
+/// `view` is the map's part of the window: the destination's numbers stay inside it. `to`
+/// is the tile aimed at, and `rect` places a tile, if the layer shown holds it.
+pub fn route_marks(ui: &Ui, hero: &Hero, path: &Path, to: Tile, session: &GameSession, view: Rect, rect: impl Fn(Tile) -> Option<Rect>) {
     let map = &session.world.map;
     let daily = daily_movement(hero);
     let days = route::step_days(map, hero.position, &path.tiles, hero.movement, daily);
@@ -68,13 +69,16 @@ pub fn route_marks(ui: &Ui, hero: &Hero, path: &Path, session: &GameSession, vie
         if pair[0] == pair[1] {
             continue;
         }
-        let (r, day) = (rect(path.tiles[i]), pair[0]);
+        let Some(r) = rect(path.tiles[i]) else { continue };
+        let day = pair[0];
         let ink = if day == 0 { TODAY } else { CREAM };
         plate(ui, r.center(), &format!("Day {}", day + 1), ink);
     }
-    let Some(&to) = path.tiles.last() else { return };
+    if path.tiles.is_empty() {
+        return;
+    }
     let s = route::summary(map, hero.position, &path.tiles, hero.movement, daily);
-    let r = rect(to);
+    let Some(r) = rect(to) else { return };
     let ink = if s.days <= 1 { TODAY } else { CREAM };
     let y = (r.y - ui.s(12.0)).max(view.y + ui.s(16.0));
     plate(ui, vec2(r.center().x, y), &route::label(s), ink);
@@ -165,6 +169,19 @@ pub fn island_course(session: &GameSession) -> Option<Tile> {
         .map(|(_, at)| at)
 }
 
+/// The Deepway mouth nearest the first hero, on the same layer.
+fn nearest_deepway(session: &GameSession) -> Option<Tile> {
+    let map = &session.world.map;
+    let at = session.world.heroes.iter().find(|h| h.owner == session.world.current_player)?.position;
+    session
+        .world
+        .objects
+        .iter()
+        .filter(|(&t, o)| matches!(o, MapObject::Deepway { .. }) && map.layer_of(t) == map.layer_of(at))
+        .map(|(&t, _)| t)
+        .min_by_key(|t| ((t.x - at.x).abs().max((t.y - at.y).abs()), *t))
+}
+
 /// The boat nearest the first hero.
 fn nearest_boat(session: &GameSession) -> Option<Tile> {
     let me = session.world.current_player;
@@ -185,6 +202,8 @@ pub fn demo_route(session: &GameSession) -> Option<Tile> {
     let days = match std::env::var("REALMFORGE_DEMO").ok()?.as_str() {
         "sail" => return island_course(session),
         "sail-shore" => return nearest_boat(session),
+        // Into the Deepway beside the hero.
+        "underground-gate" => return nearest_deepway(session),
         "route" => 2,
         "walk" => 1,
         _ => return None,

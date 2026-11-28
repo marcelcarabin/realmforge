@@ -145,6 +145,20 @@ pub fn scenery(map: &Map, tile: Tile) -> Vec<Prop> {
                 add("rock.1", x, y, 0.46, 0.34, 163);
             }
         }
+        Terrain::Rock if roll(180) < 0.20 => {
+            let (x, y) = spot(181);
+            let grown = 0.80 + 0.40 * roll(183);
+            add("stalagmite", x, y, 0.80 * grown, 0.78 * grown, 184);
+        }
+        Terrain::Fungus if roll(170) < 0.30 => {
+            let (x, y) = spot(185);
+            let grown = 0.75 + 0.40 * roll(187);
+            add("glowcap", x, y, 0.56 * grown, 0.52 * grown, 188);
+        }
+        Terrain::CaveFloor if roll(170) < 0.025 => {
+            let (x, y) = spot(189);
+            add("rock.1", x, y, 0.40, 0.30, 191);
+        }
         Terrain::Snow if roll(170) < 0.34 => lone_trees(&mut props, tile, "tree.snowpine", vec2(0.62, 0.84)),
         Terrain::Swamp if roll(170) < 0.40 => lone_trees(&mut props, tile, "tree.dead", vec2(0.70, 0.82)),
         Terrain::Sand if roll(170) < 0.09 => lone_trees(&mut props, tile, "tree.palm", vec2(0.70, 0.88)),
@@ -192,6 +206,8 @@ fn prop_tint(key: &str) -> Color {
         "tree.oak" | "tree.pine" => Color::new(0.60, 0.68, 0.72, 1.0),
         "tree.palm" => Color::new(0.75, 0.80, 0.80, 1.0),
         "hill.1" => Color::new(0.66, 0.70, 0.70, 1.0),
+        // Dim shapes in the dark: nothing a hero could mistake for treasure.
+        "stalagmite" => Color::new(0.52, 0.46, 0.46, 1.0),
         _ => WHITE,
     }
 }
@@ -326,6 +342,12 @@ pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
             let glow = Color::new(0.45, 0.85, 1.0, 0.18 + 0.14 * pulse);
             style::soft_ellipse(foot - vec2(0.0, 0.2 * px), 0.65 * px, 0.34 * px, glow);
             token(ui, "shrine", foot, vec2(0.96, 1.02), px);
+        }
+        MapObject::Deepway { .. } => {
+            let pulse = 0.5 + 0.5 * (time * 1.7 + phase).sin();
+            let glow = Color::new(1.0, 0.62, 0.22, 0.24 + 0.18 * pulse);
+            style::soft_ellipse(foot - vec2(0.0, 0.22 * px), 0.82 * px, 0.46 * px, glow);
+            token(ui, "deepway", foot + vec2(0.0, 0.04 * px), vec2(1.34, 1.18), px);
         }
         MapObject::Portal { .. } => {
             let pulse = 0.5 + 0.5 * (time * 2.4 + phase).sin();

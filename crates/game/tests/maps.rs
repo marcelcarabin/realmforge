@@ -63,8 +63,8 @@ fn guard_strength(s: &GameSession, at: Tile) -> Option<u64> {
 }
 
 /// Tiles a hero can get to from the first start, beating guards, with a boat wherever one
-/// is wanted if `sailing`.
-fn open_ground(s: &GameSession, sailing: bool) -> HashSet<Tile> {
+/// is wanted if `sailing`, and through the Deepways if `delving`.
+fn open_ground(s: &GameSession, sailing: bool, delving: bool) -> HashSet<Tile> {
     let start = s.world.heroes[0].position;
     let mut seen = HashSet::from([start]);
     let mut queue = VecDeque::from([start]);
@@ -73,6 +73,13 @@ fn open_ground(s: &GameSession, sailing: bool) -> HashSet<Tile> {
             let open = match s.world.objects.get(&n) {
                 None | Some(MapObject::Guard { .. }) => true,
                 Some(MapObject::Boat) => sailing,
+                // Walking onto one mouth brings a hero out at the other.
+                Some(MapObject::Deepway { to }) => {
+                    if delving && seen.insert(*to) {
+                        queue.push_back(*to);
+                    }
+                    false
+                }
                 Some(_) => false,
             };
             let ground = s.world.map.passable(n) || (sailing && s.world.map.is_water(n));
@@ -93,8 +100,8 @@ fn ashore(land: &HashSet<Tile>, at: Tile) -> bool {
 fn every_town_and_object_can_be_reached() {
     each_map(|s, _, map| {
         // Guards can be beaten, anything else can only be walked or sailed up to.
-        let seen = open_ground(s, true);
-        let land = open_ground(s, false);
+        let seen = open_ground(s, true, true);
+        let land = open_ground(s, false, false);
         for (&at, object) in &s.world.objects {
             assert!(
                 at.neighbors().iter().any(|n| seen.contains(n)),
@@ -128,8 +135,9 @@ fn every_seat_gets_the_same_guarded_riches() {
         let mut gold = vec![0usize; players];
         let mut rare = vec![0usize; players];
         let mut guarding = vec![0u64; players];
-        let land = open_ground(s, false);
-        // Islands are prizes for whoever sails there.
+        let land = open_ground(s, false, false);
+        // Islands are prizes for whoever sails there, and the underground for whoever
+        // delves.
         for (&at, object) in s.world.objects.iter().filter(|(&at, _)| ashore(&land, at)) {
             let MapObject::Mine { kind, .. } = object else {
                 continue;
@@ -165,7 +173,7 @@ fn every_seat_gets_the_same_guarded_riches() {
 #[test]
 fn every_town_starts_with_the_same_mines_and_piles_close_by() {
     each_map(|s, _, map| {
-        let land = open_ground(s, false);
+        let land = open_ground(s, false, false);
         let near: Vec<Vec<String>> = s
             .towns
             .iter()

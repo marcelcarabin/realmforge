@@ -1,5 +1,7 @@
 //! Putting objects on the landscape and checking the result is playable.
 
+mod deep;
+
 use super::sea::Sea;
 use super::terrain::{
     all_tiles, chebyshev, land_route, landscape, lay_roads, random_tile, square, town_sites,
@@ -87,6 +89,7 @@ pub(super) fn attempt(
     params: MapParams,
     pool: &[UnitId],
     relics: &[(ArtifactId, u8)],
+    underground: bool,
     rng: &mut ChaCha8Rng,
 ) -> Option<GeneratedMap> {
     let towns = town_sites(params.width, params.height, params.players, rng);
@@ -124,7 +127,13 @@ pub(super) fn attempt(
     builder.portals(area);
     builder.sites(area)?;
     builder.relics(area, relics)?;
-    builder.playable().then_some(GeneratedMap {
+    if !builder.playable() {
+        return None;
+    }
+    if underground {
+        builder.underground(relics)?;
+    }
+    Some(GeneratedMap {
         map: builder.map,
         objects: builder.objects,
         start_tiles: builder.starts,
