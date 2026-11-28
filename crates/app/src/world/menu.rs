@@ -208,8 +208,8 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
         }
     }
 
-    let at = ui.frame_rect(830.0, 606.0, 0.0, 0.0);
-    ui.heading("Difficulty", at.x, at.y, HEADING, ui.s(130.0));
+    let at = ui.frame_rect(790.0, 606.0, 0.0, 0.0);
+    ui.heading("Difficulty", at.x, at.y, HEADING, ui.s(172.0));
     for (j, level) in Difficulty::ALL.into_iter().enumerate() {
         let r = ui.frame_rect(970.0 + j as f32 * 96.0, 576.0, 88.0, 40.0);
         if ui.choice(r, level.name(), menu.form.difficulty == level) {
