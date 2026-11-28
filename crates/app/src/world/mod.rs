@@ -2,6 +2,7 @@
 
 mod adventure;
 mod adventure_panel;
+mod ambience;
 mod backdrop;
 mod camera;
 mod cards;

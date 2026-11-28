@@ -2,6 +2,7 @@
 //! the planned path. Sizes are shares of a tile; whatever stands lower on screen is drawn
 //! over what stands behind it.
 
+use super::ambience;
 use super::paint;
 use super::terrain::{noise, unit_noise, value_noise};
 use super::theme::{banner_pole, player_color};
@@ -209,6 +210,11 @@ pub fn town(ui: &Ui, r: Rect, faction: &FactionId, owner: Option<PlayerId>, time
     if let Some(owner) = owner {
         let at = foot + vec2(0.88, -0.12) * r.w;
         banner_pole(at, 1.05 * r.w, player_color(Some(owner)), time, 0.4);
+    }
+    // Only a town with an owner keeps its hearths smoking.
+    if owner.is_some() {
+        let phase = (foot.x + foot.y * 1.3) * 0.37;
+        ambience::chimney_smoke(foot + vec2(-0.02, -1.50) * r.w, r.w, time, phase);
     }
 }
 

@@ -49,6 +49,7 @@ async fn main() {
     //   REALMFORGE_DEMO=forge  a town with a Forge Yard and a hero to equip
     //   REALMFORGE_DEMO=siege|siege1|siege2|breach  a siege of a level 3 (1, 2) town; breach plays on
     //                                               until the wall is broken
+    //   REALMFORGE_DEMO=ambience|ambience-sun  the map on a Monday or a Sunday (the day's light, town smoke)
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     //   REALMFORGE_SHOT_FRAME=n                take that frame instead of the 120th
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
@@ -453,6 +454,12 @@ mod demo {
                 };
                 siege(&mut s, level, which == "breach")?;
                 app.screen = Screen::Battle;
+            }
+            // The map on a Monday morning, or on a Sunday evening (see world/ambience.rs).
+            "ambience" | "ambience-sun" => {
+                s.world.date.day = if which == "ambience" { 1 } else { 7 };
+                let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
+                s.world.reveal(me, Tile::new(w / 2, h / 2), w.max(h));
             }
             "newgame" => app.screen = Screen::NewGame,
             "open" => {

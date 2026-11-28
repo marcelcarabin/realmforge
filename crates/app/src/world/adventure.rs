@@ -579,6 +579,8 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
             map_draw::guard_count(ui, r, &super::guard_size::plaque(*count, exact));
         }
     }
+    // The day's light over the whole map, below the mist and the panels.
+    super::ambience::tint_map(view, world.date);
 }
 
 /// The mist over the unexplored, and the flag at the end of the planned walk.
