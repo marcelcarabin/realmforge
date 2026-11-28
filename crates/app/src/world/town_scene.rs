@@ -33,7 +33,7 @@ const fn plot(key: &'static str, x: f32, y: f32, w: f32, h: f32) -> Plot {
 }
 
 /// Every plot, back to front: nearer plots are lower and drawn over those behind.
-pub const PLOTS: [Plot; 14] = [
+pub const PLOTS: [Plot; 15] = [
     plot("dwelling_4", 0.108, 0.545, 0.205, 0.390),
     plot("dwelling_7", 0.884, 0.550, 0.225, 0.480),
     plot("mage", 0.280, 0.575, 0.190, 0.460),
@@ -41,6 +41,8 @@ pub const PLOTS: [Plot; 14] = [
     plot("keep", 0.500, 0.735, 0.430, 0.680),
     plot("dwelling_5", 0.130, 0.750, 0.245, 0.320),
     plot("dwelling_6", 0.868, 0.762, 0.255, 0.345),
+    // In front of the great sanctum's left wing, between it and the keep.
+    plot("rumor_hall", 0.745, 0.765, 0.105, 0.215),
     plot("forge", 0.470, 0.800, 0.150, 0.190),
     plot("market", 0.690, 0.836, 0.230, 0.255),
     plot("tavern", 0.362, 0.848, 0.160, 0.222),
@@ -62,6 +64,7 @@ pub fn plot_key(effect: &BuildingEffect) -> Option<String> {
         BuildingEffect::Tavern => "tavern".into(),
         BuildingEffect::ForgeYard => "forge".into(),
         BuildingEffect::DwellingUpgrade { .. } => return None,
+        BuildingEffect::Ledger => "rumor_hall".into(),
     })
 }
 
@@ -76,6 +79,8 @@ pub enum Action {
     Market,
     Hire,
     Forge,
+    /// Open the Whisper Ledger.
+    Ledger,
     /// Show this card until the next click.
     Card(Box<Card>),
 }
@@ -271,6 +276,7 @@ fn hint(content: &Content, faction: &FactionId, placed: &Placed) -> String {
         BuildingEffect::Tavern => "Click to hire a hero (2500 gold)".to_string(),
         BuildingEffect::ForgeYard => "Click to buy war machines".to_string(),
         BuildingEffect::Fort { .. } | BuildingEffect::Fortification { .. } => "Click for the defences".to_string(),
+        BuildingEffect::Ledger => "Click for the Whisper Ledger".to_string(),
         BuildingEffect::DwellingUpgrade { .. } => String::new(),
     }
 }
@@ -334,6 +340,7 @@ fn action(session: &GameSession, town: &Town, placed: &Placed) -> Option<Action>
         BuildingEffect::Fort { .. } | BuildingEffect::Fortification { .. } => {
             Action::Card(Box::new(defences_card(session, town, building)))
         }
+        BuildingEffect::Ledger => Action::Ledger,
         BuildingEffect::DwellingUpgrade { .. } => return None,
     })
 }

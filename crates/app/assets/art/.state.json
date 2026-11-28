@@ -219,6 +219,16 @@
   ],
   "source": "4:True:isnet-general-use:8d437479c467fc68cc1684609e08f29cfdd293de"
  },
+ "building/emberkin.rumor_hall": {
+  "file": "building/emberkin.rumor_hall.png",
+  "width": 389,
+  "height": 512,
+  "anchor": [
+   223.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:abbc4e0c9bfbb336109694c176acf04630e39400"
+ },
  "building/emberkin.tavern": {
   "file": "building/emberkin.tavern.png",
   "width": 512,
@@ -359,6 +369,16 @@
   ],
   "source": "4:True:isnet-general-use:aa4c3c7f5b5b61024e67f1072fbe6f1a4883ea81"
  },
+ "building/thornfolk.rumor_hall": {
+  "file": "building/thornfolk.rumor_hall.png",
+  "width": 401,
+  "height": 512,
+  "anchor": [
+   212.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:499380b15d2094b3c8bf5397fd7d37294c7d0158"
+ },
  "building/thornfolk.tavern": {
   "file": "building/thornfolk.tavern.png",
   "width": 512,
@@ -498,6 +518,16 @@
    357.0
   ],
   "source": "4:True:isnet-general-use:5058889d0909e7711e7a4882bfb857707425819e"
+ },
+ "building/tidewardens.rumor_hall": {
+  "file": "building/tidewardens.rumor_hall.png",
+  "width": 378,
+  "height": 512,
+  "anchor": [
+   193.5,
+   502.0
+  ],
+  "source": "4:True:isnet-general-use:514e28d6a3fbefd63cd2cfa47a7eb05c1b5d0141"
  },
  "building/tidewardens.tavern": {
   "file": "building/tidewardens.tavern.png",

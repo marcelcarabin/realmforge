@@ -333,6 +333,7 @@ pub fn building(session: &GameSession, town: &Town, building: &BuildingDef, effe
         }
         BuildingEffect::Income(income) => does.push(Line::plain(format!("Adds {} to the town's daily income", cost_text(&income)))),
         BuildingEffect::Tavern => does.push(Line::plain("Lets heroes be hired here")),
+        BuildingEffect::Ledger => does.push(Line::plain("Lets the owner read the Whisper Ledger of every ruler")),
         _ => {}
     }
     does.extend(effects.into_iter().map(Line::plain));

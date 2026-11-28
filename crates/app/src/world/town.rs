@@ -122,6 +122,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let card_open = state.town.card.is_some() && state.town.market.is_none();
     let card_pointer = card_open.then(|| ui.shield());
     let mut scene_hire = false;
+    let mut scene_ledger = false;
     match town_scene::draw(ui, session, town, picture) {
         Some(town_scene::Action::Recruit(tier)) => {
             state.town.tab = Tab::Recruit;
@@ -145,6 +146,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
             cue(Sfx::Page);
         }
         Some(town_scene::Action::Hire) => scene_hire = true,
+        Some(town_scene::Action::Ledger) => scene_ledger = true,
         Some(town_scene::Action::Card(card)) => {
             state.town.card = Some(*card);
             cue(Sfx::Page);
@@ -264,6 +266,13 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
 
     match command {
         Some(command) => run(app, state, id, command),
+        // The Rumor Hall: back to the map with the Whisper Ledger open.
+        None if scene_ledger => {
+            if let Some(session) = &*app.session {
+                state.adventure.ledger_now(session);
+            }
+            go(app, Screen::Adventure);
+        }
         None if leave => go(app, Screen::Adventure),
         None => {}
     }

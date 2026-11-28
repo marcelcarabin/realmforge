@@ -21,6 +21,7 @@ building/emberkin.hall building/emberkin.hall.png 512 495 286.0 484.0
 building/emberkin.keep building/emberkin.keep.png 512 495 255.0 484.0
 building/emberkin.mage building/emberkin.mage.png 493 512 247.0 501.0
 building/emberkin.market building/emberkin.market.png 512 351 262.5 341.0
+building/emberkin.rumor_hall building/emberkin.rumor_hall.png 389 512 223.5 501.0
 building/emberkin.tavern building/emberkin.tavern.png 512 453 242.5 442.0
 building/thornfolk.dwelling_1 building/thornfolk.dwelling_1.png 512 463 258.5 452.0
 building/thornfolk.dwelling_2 building/thornfolk.dwelling_2.png 512 353 259.5 342.0
@@ -35,6 +36,7 @@ building/thornfolk.hall building/thornfolk.hall.png 450 512 261.0 501.0
 building/thornfolk.keep building/thornfolk.keep.png 512 443 257.0 432.0
 building/thornfolk.mage building/thornfolk.mage.png 512 509 260.5 498.0
 building/thornfolk.market building/thornfolk.market.png 512 417 266.5 407.0
+building/thornfolk.rumor_hall building/thornfolk.rumor_hall.png 401 512 212.5 501.0
 building/thornfolk.tavern building/thornfolk.tavern.png 512 481 253.0 470.0
 building/tidewardens.dwelling_1 building/tidewardens.dwelling_1.png 512 423 254.5 413.0
 building/tidewardens.dwelling_2 building/tidewardens.dwelling_2.png 512 398 249.5 387.0
@@ -49,6 +51,7 @@ building/tidewardens.hall building/tidewardens.hall.png 512 452 255.5 440.0
 building/tidewardens.keep building/tidewardens.keep.png 512 420 256.5 409.0
 building/tidewardens.mage building/tidewardens.mage.png 483 512 242.0 501.0
 building/tidewardens.market building/tidewardens.market.png 512 368 248.0 357.0
+building/tidewardens.rumor_hall building/tidewardens.rumor_hall.png 378 512 193.5 502.0
 building/tidewardens.tavern building/tidewardens.tavern.png 512 441 258.0 430.0
 object/chest object/chest.png 512 467 222.0 456.0
 object/hero.emberkin object/hero.emberkin.png 441 512 299.0 497.0
