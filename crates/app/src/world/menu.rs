@@ -58,8 +58,8 @@ pub fn main_menu(app: &mut Game, state: &mut State, ui: &mut Ui) {
         return;
     }
     title(ui, "Raise your banner. Take the realm.");
-    ui.panel(ui.frame_rect(540.0, 430.0, 360.0, 292.0));
-    let button = |ui: &Ui, row: f32| ui.frame_rect(570.0, 462.0 + row * 80.0, 300.0, 62.0);
+    ui.panel(ui.frame_rect(575.0, 430.0, 290.0, 220.0));
+    let button = |ui: &Ui, row: f32| ui.frame_rect(600.0, 458.0 + row * 60.0, 240.0, 46.0);
     if ui.button(button(ui, 0.0), "New Game", true) {
         state.menu.seed_focused = false;
         go(app, Screen::NewGame);
