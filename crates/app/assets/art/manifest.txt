@@ -47,6 +47,7 @@ building/tidewardens.keep building/tidewardens.keep.png 512 420 256.5 409.0
 building/tidewardens.mage building/tidewardens.mage.png 483 512 242.0 501.0
 building/tidewardens.market building/tidewardens.market.png 512 368 248.0 357.0
 building/tidewardens.tavern building/tidewardens.tavern.png 512 441 258.0 430.0
+object/boat object/boat.png 415 512 269.0 501.0
 object/chest object/chest.png 512 467 222.0 456.0
 object/hero.emberkin object/hero.emberkin.png 441 512 299.0 497.0
 object/hero.thornfolk object/hero.thornfolk.png 482 477 216.8 467.0

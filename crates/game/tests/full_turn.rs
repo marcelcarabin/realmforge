@@ -47,6 +47,8 @@ fn move_enter_town_build_recruit_and_fight() {
     // March on the nearest guard over the following days and fight it on screen-like steps.
     let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
     let pos = s.world.hero(hero).unwrap().position;
+    // Island guards are across the water.
+    guards.retain(|&g| realm_adventure::path(&s.world, pos, g, hero).is_some());
     guards.sort_by_key(|g| (g.x - pos.x).abs().max((g.y - pos.y).abs()));
     let target = guards[0];
     let mut fought = false;

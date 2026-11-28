@@ -300,13 +300,17 @@ pub fn building(session: &GameSession, town: &Town, building: &BuildingDef, effe
         _ => None,
     };
     let built = town.has_building(&building.id);
-    let mut card = Card {
-        picture: Picture::Building {
+    let picture = match building.effect {
+        BuildingEffect::Shipyard => Picture::Object("boat".to_string()),
+        _ => Picture::Building {
             faction: town.faction.clone(),
             key: town_scene::plot_key(&building.effect),
             dweller: dweller.clone(),
             name: building.name.clone(),
         },
+    };
+    let mut card = Card {
+        picture,
         title: building.name.clone(),
         kind: if built { format!("Built in {}", town.name) } else { "Not yet built".to_string() },
         ..Card::default()
@@ -501,6 +505,15 @@ pub fn map_tile(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> O
             &format!("Shrine of {attribute:?}"),
             "Shrine".into(),
             vec![Line::plain(format!("+{amount} {attribute:?} for good")), Line::faint("Each hero may pray here once")],
+        ),
+        MapObject::Boat => site(
+            "boat",
+            "Boat",
+            "Moored and empty".into(),
+            vec![
+                Line::plain("A hero beside it boards it by walking onto it, then sails the open water"),
+                Line::faint("Boarding and landing each take the rest of the day; the boat stays where it is left"),
+            ],
         ),
         MapObject::Portal { .. } => site(
             "portal",

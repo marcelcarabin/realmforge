@@ -1,6 +1,7 @@
 //! Walking heroes and resolving what they run into.
 
 use crate::fog::hero_sight;
+use crate::map::TravelStep;
 use crate::object::{guard_covering, AttributeKind, MapObject};
 use crate::path::Path;
 use crate::world::World;
@@ -69,6 +70,16 @@ pub enum AdventureEvent {
     EnterTown {
         hero: HeroId,
         town: TownId,
+    },
+    /// The hero boarded the boat on `tile`. Boarding takes the rest of the day.
+    Embarked {
+        hero: HeroId,
+        tile: Tile,
+    },
+    /// The hero went ashore, leaving the boat on `boat`. Landing takes the rest of the day.
+    Disembarked {
+        hero: HeroId,
+        boat: Tile,
     },
     Teleported {
         hero: HeroId,
@@ -169,7 +180,11 @@ impl World {
             hero: id,
             tile: next,
         };
-        let Some(cost) = self.map.step_cost(from, next) else {
+        let Some(travel) = self
+            .map
+            .travel_step(from, next)
+            .filter(|_| self.berth_free(from, next))
+        else {
             events.push(blocked);
             return false;
         };
@@ -178,7 +193,7 @@ impl World {
             events.push(blocked);
             return false;
         }
-        if cost > movement {
+        if travel.needed() > movement {
             events.push(AdventureEvent::OutOfMovement { hero: id });
             return false;
         }
@@ -189,18 +204,18 @@ impl World {
         };
 
         if matches!(self.objects.get(&next), Some(MapObject::Guard { .. })) {
-            self.spend(id, cost);
+            self.spend(id, travel);
             events.push(battle(next, Foe::Guard));
             return false;
         }
         if let Some((enemy, _)) = other {
-            self.spend(id, cost);
+            self.spend(id, travel);
             events.push(battle(next, Foe::Hero(enemy)));
             return false;
         }
         let guard = guard_covering(&self.map, &self.objects, next, target);
         if let Some(guard) = guard {
-            self.spend(id, cost);
+            self.spend(id, travel);
             if !self.objects.contains_key(&next) {
                 self.place(id, from, next, events);
             }
@@ -208,14 +223,42 @@ impl World {
             return false;
         }
 
-        self.spend(id, cost);
+        self.spend(id, travel);
         self.place(id, from, next, events);
-        !self.interact(id, owner, next, events)
+        !self.interact(id, owner, next, events) && !travel.ends_day
     }
 
-    fn spend(&mut self, id: HeroId, cost: i32) {
+    /// Water is entered only by boarding the boat there (from land) or, aboard one, where
+    /// no other boat lies.
+    fn berth_free(&self, from: Tile, to: Tile) -> bool {
+        if !self.map.is_water(to) {
+            return true;
+        }
+        let boat = self.objects.get(&to) == Some(&MapObject::Boat);
+        boat != self.map.is_water(from)
+    }
+
+    fn spend(&mut self, id: HeroId, travel: TravelStep) {
         if let Some(hero) = self.hero_mut(id) {
-            hero.movement -= cost;
+            hero.movement = travel.left_after(hero.movement);
+        }
+    }
+
+    /// Takes the boarded boat off the map, or leaves it behind on landing.
+    fn change_boats(&mut self, id: HeroId, from: Tile, to: Tile, events: &mut Vec<AdventureEvent>) {
+        match (self.map.is_water(from), self.map.is_water(to)) {
+            (false, true) => {
+                self.objects.remove(&to);
+                events.push(AdventureEvent::Embarked { hero: id, tile: to });
+            }
+            (true, false) => {
+                self.leave_boat(from);
+                events.push(AdventureEvent::Disembarked {
+                    hero: id,
+                    boat: from,
+                });
+            }
+            _ => {}
         }
     }
 
@@ -227,6 +270,7 @@ impl World {
         let (owner, sight) = (hero.owner, hero_sight(hero));
         self.reveal(owner, to, sight);
         events.push(AdventureEvent::Moved { hero: id, from, to });
+        self.change_boats(id, from, to, events);
     }
 
     /// Resolves the object the hero just stepped onto. Returns true if there was one.
@@ -316,8 +360,9 @@ impl World {
                     artifact,
                 });
             }
-            // Guards are fought before they can be stepped on.
-            MapObject::Guard { .. } => {}
+            // Guards are fought before they can be stepped on, and a boat is boarded,
+            // not visited.
+            MapObject::Guard { .. } | MapObject::Boat => {}
         }
         true
     }

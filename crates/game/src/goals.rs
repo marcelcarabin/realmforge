@@ -109,9 +109,10 @@ impl GameSession {
     fn found_capital(&mut self) -> Option<TownId> {
         let (w, h) = (self.world.map.width as i32, self.world.map.height as i32);
         let centre = Tile::new(w / 2, h / 2);
-        // Without guards in the way, every hero must be able to walk to its gate.
+        // Without guards in the way, every hero must be able to walk to its gate: boats do
+        // not count.
         let mut open = self.world.clone();
-        open.objects.retain(|_, o| !matches!(o, MapObject::Guard { .. }));
+        open.objects.retain(|_, o| !matches!(o, MapObject::Guard { .. } | MapObject::Boat));
         let heroes: Vec<_> = self.world.heroes.iter().map(|h| (h.id, h.position)).collect();
         let world = &self.world;
         let clear = |t: Tile| world.map.passable(t) && !world.objects.contains_key(&t) && world.hero_at(t).is_none();

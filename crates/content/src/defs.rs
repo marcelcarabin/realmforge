@@ -53,6 +53,8 @@ pub enum BuildingEffect {
     Tavern,
     /// Sells war machines to heroes in the town.
     ForgeYard,
+    /// Builds boats. Only a town near water may put one up.
+    Shipyard,
 }
 
 /// The better form of a creature, recruited once its dwelling's upgrade

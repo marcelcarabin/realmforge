@@ -51,6 +51,14 @@
         effect: ForgeYard,
     ),
     (
+        id: "common.shipyard",
+        name: "Tarwright's Slip",
+        faction: None,
+        cost: (gold: 1500, timber: 10),
+        requires: [],
+        effect: Shipyard,
+    ),
+    (
         id: "common.tavern",
         name: "Drover's Tavern",
         faction: None,

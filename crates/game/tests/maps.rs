@@ -62,24 +62,39 @@ fn guard_strength(s: &GameSession, at: Tile) -> Option<u64> {
     Some(u64::from(*count) * u64::try_from(u.hit_points * (u.attack + u.defense)).ok()?)
 }
 
+/// Tiles a hero can get to from the first start, beating guards, with a boat wherever one
+/// is wanted if `sailing`.
+fn open_ground(s: &GameSession, sailing: bool) -> HashSet<Tile> {
+    let start = s.world.heroes[0].position;
+    let mut seen = HashSet::from([start]);
+    let mut queue = VecDeque::from([start]);
+    while let Some(at) = queue.pop_front() {
+        for n in at.neighbors() {
+            let open = match s.world.objects.get(&n) {
+                None | Some(MapObject::Guard { .. }) => true,
+                Some(MapObject::Boat) => sailing,
+                Some(_) => false,
+            };
+            let ground = s.world.map.passable(n) || (sailing && s.world.map.is_water(n));
+            if open && ground && seen.insert(n) {
+                queue.push_back(n);
+            }
+        }
+    }
+    seen
+}
+
+/// Whether a hero on foot can walk up to `at`; what lies on islands cannot.
+fn ashore(land: &HashSet<Tile>, at: Tile) -> bool {
+    at.neighbors().iter().any(|n| land.contains(n))
+}
+
 #[test]
 fn every_town_and_object_can_be_reached() {
     each_map(|s, _, map| {
-        // Guards can be beaten, anything else can only be walked up to.
-        let start = s.world.heroes[0].position;
-        let mut seen = HashSet::from([start]);
-        let mut queue = VecDeque::from([start]);
-        while let Some(at) = queue.pop_front() {
-            for n in at.neighbors() {
-                let open = matches!(
-                    s.world.objects.get(&n),
-                    None | Some(MapObject::Guard { .. })
-                );
-                if open && s.world.map.step_cost(at, n).is_some() && seen.insert(n) {
-                    queue.push_back(n);
-                }
-            }
-        }
+        // Guards can be beaten, anything else can only be walked or sailed up to.
+        let seen = open_ground(s, true);
+        let land = open_ground(s, false);
         for (&at, object) in &s.world.objects {
             assert!(
                 at.neighbors().iter().any(|n| seen.contains(n)),
@@ -87,7 +102,7 @@ fn every_town_and_object_can_be_reached() {
             );
         }
         for h in &s.world.heroes {
-            assert!(seen.contains(&h.position), "{map}: a start is cut off");
+            assert!(land.contains(&h.position), "{map}: a start is cut off");
         }
     });
 }
@@ -113,7 +128,9 @@ fn every_seat_gets_the_same_guarded_riches() {
         let mut gold = vec![0usize; players];
         let mut rare = vec![0usize; players];
         let mut guarding = vec![0u64; players];
-        for (&at, object) in &s.world.objects {
+        let land = open_ground(s, false);
+        // Islands are prizes for whoever sails there.
+        for (&at, object) in s.world.objects.iter().filter(|(&at, _)| ashore(&land, at)) {
             let MapObject::Mine { kind, .. } = object else {
                 continue;
             };
@@ -148,6 +165,7 @@ fn every_seat_gets_the_same_guarded_riches() {
 #[test]
 fn every_town_starts_with_the_same_mines_and_piles_close_by() {
     each_map(|s, _, map| {
+        let land = open_ground(s, false);
         let near: Vec<Vec<String>> = s
             .towns
             .iter()
@@ -157,7 +175,9 @@ fn every_town_starts_with_the_same_mines_and_piles_close_by() {
                     .objects
                     .iter()
                     .filter(|(&at, _)| {
-                        distance(at, town.position) <= 8 && sector(s, at) == town.id.0 as usize
+                        distance(at, town.position) <= 8
+                            && sector(s, at) == town.id.0 as usize
+                            && ashore(&land, at)
                     })
                     .filter_map(|(_, o)| match o {
                         MapObject::Mine { kind, .. }

@@ -84,6 +84,8 @@ pub enum GameError {
     Spell(crate::mapspells::SpellError),
     /// A war machine cannot be bought.
     Machine(&'static str),
+    /// A shipyard or a boat cannot be built.
+    Shipyard(&'static str),
 }
 
 impl std::fmt::Display for GameError {
@@ -104,6 +106,7 @@ impl std::fmt::Display for GameError {
             GameError::NoChest => f.write_str("no chest to open"),
             GameError::Spell(e) => write!(f, "cannot cast: {e}"),
             GameError::Machine(why) => write!(f, "cannot buy the machine: {why}"),
+            GameError::Shipyard(why) => write!(f, "cannot build: {why}"),
             GameError::Trade(e) => f.write_str(match e {
                 realm_town::TradeError::NoMarket => "you need a market to trade",
                 realm_town::TradeError::SameResource => "choose two different resources",
@@ -533,6 +536,7 @@ impl GameSession {
             Some(Some(f)) if *f != town_faction => return Err(GameError::Build(realm_town::BuildError::Unknown)),
             _ => {}
         }
+        self.site_check(town, building)?;
         let rules = Rules::new(&self.content);
         let t = self.towns.get_mut(town.0 as usize).ok_or(GameError::UnknownTown)?;
         let left = realm_town::build(t, building, &stock, &rules).map_err(GameError::Build)?;

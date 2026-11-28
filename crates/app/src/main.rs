@@ -47,6 +47,8 @@ async fn main() {
     //   REALMFORGE_DEMO=machines|machines-auto  a battle with all three war machines and
     //                                           morale and luck; -auto lets the computer play
     //   REALMFORGE_DEMO=forge  a town with a Forge Yard and a hero to equip
+    //   REALMFORGE_DEMO=shipyard|sail-shore|sail  a shipyard in town; a hero beside its new boat;
+    //                                           the hero at sea with a course set for an island
     //   REALMFORGE_DEMO=siege|siege1|siege2|breach  a siege of a level 3 (1, 2) town; breach plays on
     //                                               until the wall is broken
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
@@ -254,6 +256,49 @@ mod demo {
         Ok(())
     }
 
+    /// Gives our town a shipyard. For `sail-shore` and `sail` it launches a boat and brings
+    /// the first hero beside it; for `sail` the hero then boards and puts out to sea.
+    fn sail(s: &mut GameSession, which: &str) -> Result<Screen, GameError> {
+        let me = PlayerId(0);
+        let (town, gate) = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| (t.id, t.position)).ok_or(GameError::UnknownTown)?;
+        s.world.players[0].resources.gold += 5_000;
+        s.world.players[0].resources.timber += 20;
+        // The whole sea in view.
+        s.world.reveal(me, gate, 16);
+        s.build(town, &realm_core::BuildingId::new("common.shipyard"))?;
+        if which == "shipyard" {
+            return Ok(Screen::Town(town));
+        }
+        let boat = s.build_boat(town)?;
+        let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+        let shore = boat
+            .neighbors()
+            .into_iter()
+            .find(|&t| s.world.map.passable(t) && !s.world.objects.contains_key(&t) && s.world.hero_at(t).is_none())
+            .ok_or(GameError::NoPath)?;
+        if let Some(h) = s.world.hero_mut(hero) {
+            h.position = shore;
+        }
+        if which == "sail" {
+            s.move_hero(hero, boat)?;
+            while {
+                s.end_turn()?;
+                s.world.current_player != me
+            } {}
+            // A little way out, towards the island.
+            let course = crate::world::island_course(s).ok_or(GameError::NoPath)?;
+            let at = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
+            let path = realm_adventure::path(&s.world, at, course, hero).ok_or(GameError::NoPath)?;
+            let out = path.tiles.iter().take(2).take_while(|&&t| s.world.map.is_water(t)).last().copied();
+            if let Some(out) = out {
+                s.move_hero(hero, out)?;
+            }
+            // Straight to the map, past the morning's news.
+            s.dismiss_summary(false);
+        }
+        Ok(Screen::Adventure)
+    }
+
     /// Fortifies the rival's town to `level`, garrisons it and marches the first hero in.
     /// With `breach`, the computer plays both sides until the wall is broken.
     fn siege(s: &mut GameSession, level: u8, breach: bool) -> Result<(), GameError> {
@@ -376,6 +421,8 @@ mod demo {
                 }
                 let pos = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
                 let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
+                // Island guards are across the water.
+                guards.retain(|&g| realm_adventure::path(&s.world, pos, g, hero).is_some());
                 // Ties broken by place, so the same guard is chosen every run.
                 guards.sort_by_key(|g| ((g.x - pos.x).abs().max((g.y - pos.y).abs()), g.x, g.y));
                 for _ in 0..15 {
@@ -455,6 +502,7 @@ mod demo {
                 app.screen = Screen::Battle;
             }
             "newgame" => app.screen = Screen::NewGame,
+            "shipyard" | "sail-shore" | "sail" => app.screen = sail(&mut s, which)?,
             "open" => {
                 // The whole map in view, to judge how it reads.
                 let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);

@@ -479,6 +479,16 @@
   ],
   "source": "4:True:isnet-general-use:a4f3276750153987663eb1426caf51fe9933d11d"
  },
+ "object/boat": {
+  "file": "object/boat.png",
+  "width": 415,
+  "height": 512,
+  "anchor": [
+   269.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:837db04d46f05922837a224faa39da77e4c731ff"
+ },
  "object/chest": {
   "file": "object/chest.png",
   "width": 512,

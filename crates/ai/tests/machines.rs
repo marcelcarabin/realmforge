@@ -22,7 +22,10 @@ fn forge_game(gold: i64) -> (GameSession, HeroId) {
         s.towns[town.0 as usize].built.push(BuildingId::new(b));
     }
     let hero = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).expect("hero").id;
-    s.world.hero_mut(hero).expect("hero").position = gate;
+    let h = s.world.hero_mut(hero).expect("hero");
+    h.position = gate;
+    // Spent for the day, so that it is still at home when the town is run.
+    h.movement = 0;
     s.world.players[0].resources.gold = gold;
     (s, hero)
 }
