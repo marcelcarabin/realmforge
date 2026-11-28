@@ -6,6 +6,11 @@ use crate::audio::{cue, Sfx};
 use crate::style::{self, Fonts, Look, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 
+thread_local! {
+    /// The slider being dragged, by where it stands on screen.
+    static SLIDING: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
+}
+
 /// Layouts are authored for this size and scaled to the window.
 pub const DESIGN_W: f32 = 1440.0;
 pub const DESIGN_H: f32 = 900.0;
@@ -257,6 +262,46 @@ impl<'a> Ui<'a> {
         self.draw_button(r, label, true, selected, size);
         let pressed = self.take_click(r);
         self.clicked(pressed)
+    }
+
+    /// A slider from 0 to 1: a recessed groove filled with gold up to `value`, and a brass
+    /// knob. Press anywhere on it and drag; returns the value as it now stands.
+    pub fn slider(&mut self, r: Rect, value: f32) -> f32 {
+        let key = (r.x.round() as i32, r.y.round() as i32);
+        if self.take_click(r) {
+            SLIDING.with(|s| s.set(Some(key)));
+        }
+        let sliding = SLIDING.with(|s| {
+            if !self.down {
+                s.set(None);
+            }
+            s.get() == Some(key)
+        });
+        let knob_r = r.h * 0.42;
+        let (left, right) = (r.x + knob_r, r.right() - knob_r);
+        let mut value = value.clamp(0.0, 1.0);
+        if sliding {
+            // The real pointer: dragging may run past the slider's ends.
+            let x = mouse_position().0;
+            value = ((x - left) / (right - left).max(1.0)).clamp(0.0, 1.0);
+        }
+        let groove_h = (r.h * 0.34).round().max(4.0);
+        let groove = snap(Rect::new(r.x, r.center().y - groove_h / 2.0, r.w, groove_h));
+        self.row(groove);
+        let inset = self.line(2.0);
+        let fill_w = (left - r.x) + (right - left) * value - inset;
+        if fill_w > 0.0 {
+            let fill = Rect::new(groove.x + inset, groove.y + inset, fill_w, groove.h - 2.0 * inset);
+            style::gradient_across(fill, style::mix(style::BRASS, style::OUTLINE, 0.35), GOLD);
+        }
+        let centre = vec2(left + (right - left) * value, r.center().y);
+        let lit = sliding || self.hovered(r);
+        style::soft_ellipse(centre + vec2(0.0, self.s(2.5)), knob_r * 1.15, knob_r * 0.9, Color::new(0.0, 0.0, 0.0, 0.45));
+        draw_circle(centre.x, centre.y, knob_r, style::OUTLINE);
+        draw_circle(centre.x, centre.y, knob_r - self.line(1.5), if lit { GOLD } else { style::BRASS });
+        draw_circle(centre.x, centre.y, knob_r * 0.45, style::mix(style::BRASS, style::OUTLINE, 0.45));
+        draw_circle(centre.x - knob_r * 0.28, centre.y - knob_r * 0.32, knob_r * 0.2, style::faded(CREAM, 0.75));
+        value
     }
 
     /// A list entry: a button carrying a picture and a left-aligned name. `picture` draws into

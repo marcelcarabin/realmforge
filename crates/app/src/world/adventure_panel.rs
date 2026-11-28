@@ -128,8 +128,7 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     if ui.button(at(ui, area, left + 106.0, bottom - 88.0, 100.0, 30.0), "Realm", true) {
         action = Some(PanelAction::Realm);
     }
-    let menu_label = if state.leaving { "Leave?" } else { "Menu" };
-    if ui.button(at(ui, area, left + 212.0, bottom - 88.0, 100.0, 30.0), menu_label, true) {
+    if ui.button(at(ui, area, left + 212.0, bottom - 88.0, 100.0, 30.0), "Menu", true) {
         action = Some(PanelAction::Menu);
     }
     let end = at(ui, area, left, bottom - 52.0, 312.0, 38.0);

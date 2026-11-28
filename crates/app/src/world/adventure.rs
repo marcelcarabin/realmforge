@@ -9,6 +9,7 @@ use super::theme::resource_strip;
 use super::fog::{self, FogLayer};
 use super::realm::{self, RealmAction};
 use super::widgets::{layout_scale, snap, Ui, BODY, HEADING, TINY};
+use super::walk::{Replay, Shown};
 use super::{flow, format, go, hero_orders, map_draw, paint, route, saves, spells, terrain, Game};
 use crate::style::{self, CREAM, TAN};
 use crate::app::{save_dir, Screen};
@@ -45,6 +46,15 @@ thread_local! {
 /// Seconds between zoom steps, so that one trackpad swipe does not run through them all.
 const ZOOM_REPEAT: f64 = 0.18;
 
+/// The in-game menu: back to the map, save, the settings, or leave.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GameMenu {
+    /// The settings are open in its place.
+    pub settings: bool,
+    /// Main Menu was pressed once; a second press leaves.
+    pub leaving: bool,
+}
+
 #[derive(Default)]
 pub struct AdventureState {
     pub camera: Camera,
@@ -61,8 +71,14 @@ pub struct AdventureState {
     pub selected: Option<HeroId>,
     /// The previewed move: its destination and route.
     plan: Option<(Tile, Path)>,
-    /// Set by the first press of the Menu button.
-    pub leaving: bool,
+    /// The in-game menu is open over the map.
+    pub game_menu: Option<GameMenu>,
+    /// Heroes' walks being played back on the map.
+    replay: Replay,
+    /// The walk being played back is a rival's; the camera returns once they are done.
+    watching: bool,
+    /// The day and player last autosaved for.
+    pub autosaved: Option<(u32, PlayerId)>,
     /// The chosen hero's spellbook is open over the map.
     pub reading: bool,
     /// A map spell waiting for the player to pick the town it leads to.
@@ -105,7 +121,20 @@ impl AdventureState {
             let meeting = self.meeting.filter(|m| m.heroes.iter().all(|&h| mine(h)));
             // So does a spellbook opened before the first frame.
             let (reading, picking) = (self.reading, self.picking.take());
-            *self = AdventureState { viewer: Some(me), camera: Camera { zoom: self.camera.zoom, ..self.camera }, meeting, reading, picking, ..Default::default() };
+            // Walks waiting to be shown, the autosave mark and the menu outlast the seat.
+            let (replay, watching, autosaved, game_menu) = (std::mem::take(&mut self.replay), self.watching, self.autosaved, self.game_menu);
+            *self = AdventureState {
+                viewer: Some(me),
+                camera: Camera { zoom: self.camera.zoom, ..self.camera },
+                meeting,
+                reading,
+                picking,
+                replay,
+                watching,
+                autosaved,
+                game_menu,
+                ..Default::default()
+            };
             if let Some(hero) = session.world.heroes.iter().find(|h| h.owner == me) {
                 self.select(session, hero.id);
                 if let Some(to) = hero_orders::demo_route(session) {
@@ -143,10 +172,7 @@ impl AdventureState {
 
 fn save_game(app: &mut Game) {
     let Some(session) = &*app.session else { return };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let stem = saves::save_stem(now, session.world.date.day);
+    let stem = saves::save_stem(saves::now(), session.world.date.day);
     let saved = session
         .save_json()
         .map_err(|e| e.to_string())
@@ -156,6 +182,92 @@ fn save_game(app: &mut Game) {
         Ok(path) => format!("Saved as {}", path.file_name().unwrap_or_default().to_string_lossy()),
         Err(e) => format!("Could not save: {e}"),
     });
+}
+
+/// Saves the game as the current human's day begins, keeping the last few autosaves.
+fn autosave(app: &mut Game, state: &mut AdventureState) {
+    let Some(session) = &*app.session else { return };
+    let mark = (session.world.date.day, session.world.current_player);
+    // Self-check runs leave the player's saves alone.
+    let demo = std::env::var_os("REALMFORGE_DEMO").is_some();
+    if demo || state.autosaved == Some(mark) || !session.is_human_turn() || session.battle.is_some() {
+        return;
+    }
+    state.autosaved = Some(mark);
+    let stem = saves::autosave_stem(saves::now(), session.world.date.day);
+    let saved = session
+        .save_json()
+        .map_err(|e| e.to_string())
+        .and_then(|json| saves::write_autosave(&save_dir(), &stem, &json).map_err(|e| e.to_string()));
+    if let Err(e) = saved {
+        *app.notice = Some(format!("Could not autosave: {e}"));
+    }
+}
+
+/// Takes the walks the rules made since the last frame into the playback: the player's own,
+/// and with "Watch" the computers' that the player can see. Only on a human's turn, so the
+/// map is drawn as they see it; walks made earlier wait in the session.
+fn take_walks(session: &mut GameSession, state: &mut AdventureState, settings: &crate::settings::Settings) {
+    if session.walks.is_empty() || !session.is_human_turn() {
+        return;
+    }
+    let me = session.world.current_player;
+    let step = settings.animation_speed.step_seconds();
+    for walk in std::mem::take(&mut session.walks) {
+        let Some(step) = step else { continue };
+        let computer = session.world.player(walk.owner).is_some_and(|p| p.controller == realm_core::Controller::Computer);
+        let seen = walk.tiles.iter().any(|&t| session.world.visible(me, t));
+        let alive = session.world.hero(walk.hero).is_some();
+        if walk.owner == me || (computer && settings.watch_rivals && seen && alive) {
+            if walk.owner != me && !state.replay.active() {
+                state.camera.center_on(walk.tiles[0]);
+            }
+            state.watching |= walk.owner != me;
+            state.replay.push(walk, step);
+        }
+    }
+}
+
+/// One frame of the walks played back: the map with the heroes on their way, and nothing to
+/// press but a click or a key to see the end at once.
+fn play_walks(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
+    let skip = ui.click || [KeyCode::Space, KeyCode::Escape, KeyCode::Enter].into_iter().any(is_key_pressed);
+    ui.click = false;
+    if skip {
+        state.replay.finish();
+    } else if state.replay.update(get_frame_time().min(0.1)) {
+        // A rival's next hero sets out: the map turns to it.
+        if let Some(w) = state.replay.current().filter(|w| w.owner != session.world.current_player) {
+            state.camera.center_on(w.tiles[0]);
+        }
+    }
+    let me = session.world.current_player;
+    let marching = state.replay.current().map(|w| (w.hero, w.owner));
+    if let Some(shown) = marching.and_then(|(hero, _)| state.replay.shown(hero)) {
+        if session.world.visible(me, shown.tile()) {
+            keep_in_view(&mut state.camera, shown.tile());
+        }
+    }
+    if !state.replay.active() && std::mem::take(&mut state.watching) {
+        // Back to the player's own hero once the rivals have marched.
+        if let Some(id) = state.selected {
+            state.select(session, id);
+        }
+    }
+    let view = map_view(ui.scale);
+    let (width, height) = (session.world.map.width, session.world.map.height);
+    state.camera.clamp_over(view, state.camera.tile_px(ui.scale), width, height, covered(ui.scale));
+    still_map(ui, session, state);
+    if let Some((hero, owner)) = marching.filter(|&(_, owner)| owner != me) {
+        let ruler = session.world.player(owner).map_or_else(String::new, |p| p.name.clone());
+        let line = format!("{ruler}'s turn: {} on the march", session.hero_name(hero));
+        let w = (ui.width_of(&line, BODY) + ui.s(60.0)).min(view.w - ui.s(40.0));
+        let r = snap(Rect::new(view.x + (view.w - w) / 2.0, view.y + ui.s(16.0), w, ui.s(66.0)));
+        ui.panel(r);
+        style::gold_edge(r, ui.line(1.6));
+        ui.text_centered(&line, Rect::new(r.x, r.y - ui.s(10.0), r.w, r.h), BODY, CREAM);
+        ui.text_centered("Click or Space to skip", Rect::new(r.x, r.y + ui.s(17.0), r.w, r.h), TINY, TAN);
+    }
 }
 
 fn end_turn(app: &mut Game, state: &mut AdventureState) {
@@ -243,7 +355,8 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
     }
     state.sync(session);
     state.replan(session);
-    if let Some(at) = position {
+    // A walk played back keeps its hero in view itself.
+    if let Some(at) = position.filter(|_| app.settings.animation_speed.step_seconds().is_none()) {
         keep_in_view(&mut state.camera, at);
     }
 
@@ -425,7 +538,7 @@ fn click_tile(app: &mut Game, state: &mut AdventureState, tile: Tile) {
 const EDGE_SCROLL: f32 = 22.0;
 
 /// Scrolls and zooms; returns the tile clicked this frame, if any.
-fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32) -> Option<Tile> {
+fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32, scroll: f32) -> Option<Tile> {
     let held = |a, b| is_key_down(a) || is_key_down(b);
     let mut direction = edge_scroll(mouse_position().into(), screen_width(), screen_height(), ui.s(EDGE_SCROLL));
     if held(KeyCode::A, KeyCode::Left) {
@@ -440,7 +553,7 @@ fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32) -> Option
     if is_key_down(KeyCode::Down) {
         direction.y += 1.0;
     }
-    let step = ui.s(SCROLL_SPEED) * get_frame_time().min(0.1);
+    let step = ui.s(SCROLL_SPEED * scroll) * get_frame_time().min(0.1);
     state.camera.pan(direction.clamp(Vec2::splat(-1.0), Vec2::splat(1.0)) * step, px);
 
     let over_map = view.contains(ui.mouse) && !minimap_box().contains(ui.mouse);
@@ -538,14 +651,30 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
             }
         }
     }
-    for hero in world.heroes.iter().filter(|h| seen(h.position)) {
-        let mut r = rect(hero.position);
-        let mut y = hero.position.y as f32 + 0.93;
-        // A hero in a town stands to the lower right so that both can be seen.
-        if matches!(world.objects.get(&hero.position), Some(MapObject::Town(_))) {
-            r = r.offset(vec2(r.w * 0.66, r.h * 0.40).round());
-            y += 0.40;
+    // A hero in a town stands to the lower right so that both can be seen.
+    let place = |tile: Tile| {
+        let r = rect(tile);
+        let y = tile.y as f32 + 0.93;
+        if matches!(world.objects.get(&tile), Some(MapObject::Town(_))) {
+            (r.offset(vec2(r.w * 0.66, r.h * 0.40).round()), y + 0.40)
+        } else {
+            (r, y)
         }
+    };
+    for hero in &world.heroes {
+        // One whose walk is being played back stands somewhere along it.
+        let shown = state.replay.shown(hero.id);
+        if !seen(shown.map_or(hero.position, Shown::tile)) {
+            continue;
+        }
+        let (r, y) = match shown {
+            Some(Shown { from, to, share }) => {
+                let ((a, ya), (b, yb)) = (place(from), place(to));
+                let at = a.point().lerp(b.point(), share).round();
+                (Rect::new(at.x, at.y, a.w, a.h), ya + (yb - ya) * share)
+            }
+            None => place(hero.position),
+        };
         standing.push((y, Standing::Hero(r, hero)));
     }
     standing.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -926,6 +1055,13 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         go(app, Screen::MainMenu);
         return;
     };
+    // The walks just made are shown before anything that follows from them.
+    take_walks(session, state, app.settings);
+    if state.replay.active() {
+        state.sync(session);
+        play_walks(ui, session, state);
+        return;
+    }
     if session.battle.is_some() {
         // A battle the player started is briefed first: fight it, or let it play out.
         // Not against another human, who gets no say in a quick battle.
@@ -962,6 +1098,12 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         }
     }
     state.sync(session);
+    autosave(app, state);
+    if let Some(menu) = state.game_menu {
+        game_menu(app, state, ui, menu);
+        return;
+    }
+    let Some(session) = &mut *app.session else { return };
 
     if state.reading {
         read_spellbook(ui, session, state, app.notice);
@@ -1032,7 +1174,8 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     let view = map_view(ui.scale);
     minimap_input(ui, state, minimap_of(session));
     zoom_input(ui, state, view);
-    let clicked = map_input(ui, state, view, state.camera.tile_px(ui.scale));
+    let scroll = app.settings.scroll_speed.factor();
+    let clicked = map_input(ui, state, view, state.camera.tile_px(ui.scale), scroll);
     let px = state.camera.tile_px(ui.scale);
     let (width, height) = (session.world.map.width, session.world.map.height);
     state.camera.clamp_over(view, px, width, height, covered(ui.scale));
@@ -1046,7 +1189,7 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
 
     let (save_held, save_tapped) = state.save_key.update(is_key_down(KeyCode::S), get_frame_time());
     if save_held {
-        state.camera.pan(vec2(0.0, ui.s(SCROLL_SPEED) * get_frame_time().min(0.1)), px);
+        state.camera.pan(vec2(0.0, ui.s(SCROLL_SPEED * scroll) * get_frame_time().min(0.1)), px);
     }
 
     let action = action.or_else(|| {
@@ -1056,15 +1199,14 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
             Some(PanelAction::Realm)
         } else if save_tapped {
             Some(PanelAction::Save)
+        } else if is_key_pressed(KeyCode::Escape) {
+            Some(PanelAction::Menu)
         } else {
             hero_orders::keys()
         }
     });
     if action.is_some_and(|a| a != PanelAction::EndTurn) || clicked.is_some() {
         state.asked_end = false;
-    }
-    if action.is_some_and(|a| a != PanelAction::Menu) {
-        state.leaving = false;
     }
     match action {
         Some(PanelAction::EndTurn) => match hero_orders::end_turn_question(session, state.asked_end) {
@@ -1094,20 +1236,65 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
             state.reading = true;
             cue(Sfx::Page);
         }
-        Some(PanelAction::Menu) if state.leaving => {
-            *app.session = None;
-            *app.notice = None;
-            go(app, Screen::MainMenu);
-        }
         Some(PanelAction::Menu) => {
-            state.leaving = true;
-            *app.notice = Some("Unsaved progress will be lost. Press Menu again to leave.".into());
+            state.game_menu = Some(GameMenu::default());
+            cue(Sfx::Page);
         }
         None => {
             if let Some(tile) = clicked {
-                state.leaving = false;
                 click_tile(app, state, tile);
             }
         }
+    }
+}
+
+/// The in-game menu over the map at rest: back to the map, save, the settings, or leave for
+/// the title screen (pressed twice, as unsaved progress is lost).
+fn game_menu(app: &mut Game, state: &mut AdventureState, ui: &mut Ui, mut menu: GameMenu) {
+    let Some(session) = &*app.session else { return };
+    still_map(ui, session, state);
+    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.03, 0.02, 0.02, 0.55));
+    if menu.settings {
+        if super::settings_screen::panel(ui, app.settings) {
+            menu.settings = false;
+            cue(Sfx::Page);
+        }
+        state.game_menu = Some(menu);
+        return;
+    }
+    let day = session.world.date;
+    ui.panel(ui.frame_rect(560.0, 250.0, 320.0, if menu.leaving { 360.0 } else { 326.0 }));
+    ui.display("Menu", ui.frame_rect(560.0, 266.0, 320.0, 48.0), HEADING + 6.0, style::GOLD);
+    let when = format!("Week {}, Day {}", day.week(), day.day_of_week());
+    ui.text_centered(&when, ui.frame_rect(560.0, 314.0, 320.0, 24.0), TINY + 1.0, TAN);
+    let button = |ui: &Ui, row: f32| ui.frame_rect(600.0, 352.0 + row * 54.0, 240.0, 42.0);
+    let back = ui.button(button(ui, 0.0), "Return to the Map", true);
+    if ui.button(button(ui, 1.0), "Save Game", true) {
+        menu.leaving = false;
+        save_game(app);
+    }
+    if ui.button(button(ui, 2.0), "Settings", true) {
+        menu.leaving = false;
+        menu.settings = true;
+    }
+    let leave = button(ui, 3.0);
+    if ui.button(leave, if menu.leaving { "Leave without saving?" } else { "Main Menu" }, true) {
+        if menu.leaving {
+            *app.session = None;
+            *app.notice = None;
+            state.game_menu = None;
+            go(app, Screen::MainMenu);
+            return;
+        }
+        menu.leaving = true;
+    }
+    if menu.leaving {
+        style::gold_edge(leave, ui.line(1.6));
+        let r = ui.frame_rect(560.0, 564.0, 320.0, 24.0);
+        ui.text_centered("Progress since the last save will be lost.", r, TINY, style::BAD);
+    }
+    state.game_menu = if back || is_key_pressed(KeyCode::Escape) { None } else { Some(menu) };
+    if state.game_menu.is_none() {
+        cue(Sfx::Page);
     }
 }

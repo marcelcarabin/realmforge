@@ -30,6 +30,6 @@ pub use upgrades::Holder;
 pub use rules::Rules;
 pub use session::{
     experience_for_level, owner_of, BattleReport, Forecast, GameError, GameSession, MapSize, NewGame, Opponent,
-    PendingBattle, PlayerSetup,
+    PendingBattle, PlayerSetup, Walk, WALKS_KEPT,
 };
 pub use session::{army_power, stack_power, JoinAnswer, JoinOffer, LairView, Numbers, Odds, Reaction, DAUNTING_RATIO, RELIC_SALE_GOLD};

@@ -21,8 +21,8 @@ const FADE_SECONDS: f32 = 1.5;
 /// The longest step the fade takes in one frame, so a stalled frame does not skip it.
 const MAX_STEP: f32 = 0.1;
 // The files leave headroom for these: music and an effect at full peak still do not clip.
-const DEFAULT_MUSIC: f32 = 0.6;
-const DEFAULT_SFX: f32 = 0.7;
+pub const DEFAULT_MUSIC: f32 = 0.6;
+pub const DEFAULT_SFX: f32 = 0.7;
 
 /// A one-shot sound effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

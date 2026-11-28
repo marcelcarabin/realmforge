@@ -28,6 +28,8 @@ pub struct MenuState {
     /// `Some` while the load list is open.
     saves: Option<Vec<PathBuf>>,
     first_save: usize,
+    /// The settings are open over the title screen.
+    pub settings: bool,
 }
 
 /// The game's name across the sky, over a soft pool of shade.
@@ -61,18 +63,46 @@ pub fn main_menu(app: &mut Game, state: &mut State, ui: &mut Ui) {
         load_list(app, state, ui);
         return;
     }
+    if state.menu.settings {
+        heading(ui, "Realmforge", 20.0, LOGO_SMALL);
+        if super::settings_screen::panel(ui, app.settings) {
+            state.menu.settings = false;
+        }
+        return;
+    }
     title(ui, "Raise your banner. Take the realm.");
-    ui.panel(ui.frame_rect(615.0, 430.0, 210.0, 164.0));
-    let button = |ui: &Ui, row: f32| ui.frame_rect(635.0, 452.0 + row * 42.0, 170.0, 32.0);
-    if ui.button(button(ui, 0.0), "New Game", true) {
+    // Continue picks up the newest save, manual or automatic, and is there only when one is.
+    let latest = saves::latest_save(&save_dir());
+    let rows = 4 + usize::from(latest.is_some());
+    ui.panel(ui.frame_rect(615.0, 430.0, 210.0, 38.0 + rows as f32 * 42.0));
+    let mut row = 0.0;
+    let mut next = |ui: &Ui| {
+        let r = ui.frame_rect(635.0, 452.0 + row * 42.0, 170.0, 32.0);
+        row += 1.0;
+        r
+    };
+    if let Some(path) = latest {
+        let r = next(ui);
+        if ui.button(r, "Continue", true) {
+            load_save(app, state, &path);
+        }
+        style::gold_edge(r, ui.line(1.4));
+        if ui.hovered(r) {
+            ui.tooltip(&[saves::label(&path)], Rect::new(0.0, 0.0, screen_width(), screen_height()));
+        }
+    }
+    if ui.button(next(ui), "New Game", true) {
         state.menu.seed_focused = false;
         go(app, Screen::NewGame);
     }
-    if ui.button(button(ui, 1.0), "Load Game", true) {
+    if ui.button(next(ui), "Load Game", true) {
         state.menu.saves = Some(saves::list_saves(&save_dir()));
         state.menu.first_save = 0;
     }
-    if ui.button(button(ui, 2.0), "Quit", true) {
+    if ui.button(next(ui), "Settings", true) {
+        state.menu.settings = true;
+    }
+    if ui.button(next(ui), "Quit", true) {
         *app.quit = true;
     }
 }
@@ -86,7 +116,7 @@ fn load_save(app: &mut Game, state: &mut State, path: &Path) {
         // A readable file with no players is not a game.
         Ok(session) if !session.world.players.is_empty() => {
             state.menu.saves = None;
-            begin(app, state, session);
+            begin(app, state, session, true);
         }
         Ok(_) => *app.notice = Some("That save holds no game.".into()),
         Err(e) => *app.notice = Some(format!("Could not load the save: {e}")),
@@ -111,7 +141,7 @@ fn load_list(app: &mut Game, state: &mut State, ui: &mut Ui) {
     state.menu.first_save = state.menu.first_save.min(last_first);
     let mut chosen = None;
     for (row, path) in list.iter().skip(state.menu.first_save).take(SAVES_SHOWN).enumerate() {
-        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = saves::label(path);
         if ui.button(ui.frame_rect(500.0, 352.0 + row as f32 * 42.0, 440.0, 36.0), &name, true) {
             chosen = Some(path.clone());
         }
@@ -288,7 +318,7 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
         };
         let Some(content) = load_content(app) else { return };
         match GameSession::new_game(content, &setup) {
-            Ok(session) => begin(app, state, session),
+            Ok(session) => begin(app, state, session, false),
             Err(e) => *app.notice = Some(e.to_string()),
         }
     }
