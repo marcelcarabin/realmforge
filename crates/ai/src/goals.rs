@@ -58,7 +58,7 @@ mod tests {
             .take(2)
             .map(|f| realm_game::PlayerSetup { name: f.name.clone(), faction: f.id.clone(), controller: realm_core::Controller::Computer })
             .collect();
-        let setup = realm_game::NewGame { players, size: realm_game::MapSize::Small, seed: 11, difficulty: Default::default(), goal: Goal::HoldCapital };
+        let setup = realm_game::NewGame { water: Default::default(), underground: None, players, size: realm_game::MapSize::Small, seed: 11, difficulty: Default::default(), goal: Goal::HoldCapital };
         let mut s = GameSession::new_game(content, &setup).unwrap();
         let capital = s.capital().expect("a capital");
         let mut taken = None;

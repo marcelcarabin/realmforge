@@ -136,7 +136,7 @@ mod tests {
             .enumerate()
             .map(|(i, f)| PlayerSetup { name: format!("P{i}"), faction: FactionId::new(*f), controller: Controller::Human })
             .collect();
-        GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap()
+        GameSession::new_game(content, &NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap()
     }
 
     fn hero_of(s: &GameSession, player: u8) -> &Hero {

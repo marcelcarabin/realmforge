@@ -12,7 +12,7 @@ use realm_core::{Army, PlayerId, Skill, SpellTarget, Stack, Tile};
 fn game(red: Controller, seed: u64) -> GameSession {
     let content = Content::load_embedded().expect("content");
     let factions: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players: vec![
             PlayerSetup { name: "Red".into(), faction: factions[0].clone(), controller: red },
             PlayerSetup { name: "Blue".into(), faction: factions[1].clone(), controller: Controller::Computer },

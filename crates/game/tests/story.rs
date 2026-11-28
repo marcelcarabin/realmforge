@@ -186,7 +186,7 @@ fn random_setup(goal: Goal) -> NewGame {
             controller: if i == 0 { Controller::Human } else { Controller::Computer },
         })
         .collect();
-    NewGame { players, size: MapSize::Small, seed: 99, difficulty: Difficulty::Hard, goal }
+    NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 99, difficulty: Difficulty::Hard, goal }
 }
 
 /// Restarting a game, even one saved and played on, gives the day one it began with.

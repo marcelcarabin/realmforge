@@ -21,7 +21,7 @@ fn walks_through_a_deepway_to_claim_a_mine_below() {
             controller: Controller::Computer,
         })
         .collect();
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players,
         size: MapSize::Small,
         seed: 11,

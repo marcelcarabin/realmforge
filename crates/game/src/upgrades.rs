@@ -209,7 +209,7 @@ mod tests {
             PlayerSetup { name: "A".into(), faction: FactionId::new("emberkin"), controller: Controller::Human },
             PlayerSetup { name: "B".into(), faction: FactionId::new("tidewardens"), controller: Controller::Computer },
         ];
-        let s = GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap();
+        let s = GameSession::new_game(content, &NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap();
         let town = s.towns.iter().find(|t| t.owner == Some(PlayerId(0))).unwrap().id;
         (s, town)
     }

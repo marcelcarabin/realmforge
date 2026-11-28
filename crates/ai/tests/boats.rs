@@ -22,7 +22,7 @@ fn world_with_an_island_mine() -> (GameSession, Tile) {
             controller: Controller::Computer,
         })
         .collect();
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players,
         size: MapSize::Small,
         seed: 11,

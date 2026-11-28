@@ -6,7 +6,7 @@
 use crate::difficulty::{percent_of, scale_count, Difficulty};
 use crate::rules::Rules;
 use realm_adventure::{
-    daily_movement, generate_with_relics, generate_with_underground, AdventureEvent, Foe, MapObject, MapParams, World,
+    daily_movement, generate_custom, AdventureEvent, Foe, MapObject, MapParams, Water, World,
 };
 use realm_combat::{choose_action, Battle, BattleEvent, Side, SideSetup};
 use realm_content::{BuildingEffect, Content};
@@ -63,6 +63,20 @@ pub struct NewGame {
     /// How the game is won. Setups from before goals mean Conquest.
     #[serde(default)]
     pub goal: crate::goals::Goal,
+    /// How much of the map is water.
+    #[serde(default)]
+    pub water: Water,
+    /// Whether the map has an underground; `None` leaves it to the size (see
+    /// [`MapSize::has_underground`]). Small maps never have one.
+    #[serde(default)]
+    pub underground: Option<bool>,
+}
+
+impl NewGame {
+    /// Whether this game's map gets an underground.
+    pub fn wants_underground(&self) -> bool {
+        self.size.has_underground() && self.underground.unwrap_or(true)
+    }
 }
 
 /// Why a command was refused. A refused command changes nothing.
@@ -236,8 +250,8 @@ impl GameSession {
         let size = setup.size.tiles();
         let players = u8::try_from(setup.players.len()).map_err(|_| GameError::Setup("too many players".into()))?;
         let relics: Vec<(ArtifactId, u8)> = content.artifacts.iter().map(|a| (a.id.clone(), a.rarity)).collect();
-        let generate = if setup.size.has_underground() { generate_with_underground } else { generate_with_relics };
-        let generated = generate(MapParams { width: size, height: size, players, seed: setup.seed }, &pool, &relics)
+        let params = MapParams { width: size, height: size, players, seed: setup.seed };
+        let generated = generate_custom(params, setup.water, setup.wants_underground(), &pool, &relics)
             .map_err(|e| GameError::Setup(e.to_string()))?;
 
         let mut seated = Vec::new();
@@ -1228,7 +1242,7 @@ mod tests {
     fn at_level(controllers: [Controller; 2], level: Difficulty) -> GameSession {
         let content = Content::load_embedded().expect("content");
         let factions: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
-        let setup = NewGame {
+        let setup = NewGame { water: Default::default(), underground: None,
             players: vec![
                 PlayerSetup { name: "Red".into(), faction: factions[0].clone(), controller: controllers[0] },
                 PlayerSetup { name: "Blue".into(), faction: factions[1].clone(), controller: controllers[1] },

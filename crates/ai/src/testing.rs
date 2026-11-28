@@ -18,7 +18,7 @@ pub(crate) fn two_computers() -> GameSession {
         .collect();
     GameSession::new_game(
         content,
-        &NewGame {
+        &NewGame { water: Default::default(), underground: None,
             players,
             size: MapSize::Small,
             seed: 11,

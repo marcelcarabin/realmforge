@@ -14,7 +14,7 @@ fn forge_game(gold: i64) -> (GameSession, HeroId) {
         .take(2)
         .map(|f| PlayerSetup { name: f.name.clone(), faction: f.id.clone(), controller: Controller::Computer })
         .collect();
-    let setup = NewGame { players, size: MapSize::Small, seed: 11, difficulty: Default::default(), goal: Default::default() };
+    let setup = NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 11, difficulty: Default::default(), goal: Default::default() };
     let mut s = GameSession::new_game(content, &setup).expect("game starts");
     let town = s.towns.iter().find(|t| t.owner == Some(PlayerId(0))).expect("town").id;
     let gate = s.town(town).expect("town").position;

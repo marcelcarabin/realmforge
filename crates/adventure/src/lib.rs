@@ -17,8 +17,8 @@ mod world;
 
 pub use fog::{hero_sight, Visibility, HERO_SIGHT, TOWN_SIGHT};
 pub use generate::{
-    generate, generate_with_relics, generate_with_underground, GenerateError, GeneratedMap,
-    MapParams,
+    generate, generate_custom, generate_with_relics, generate_with_underground, GenerateError, GeneratedMap,
+    MapParams, Water,
 };
 pub use map::{
     Map, Terrain, TravelStep, BOARD_PLAN_COST, BOARD_STEP, LAYER_GAP, ROAD_COST, SAIL_COST,

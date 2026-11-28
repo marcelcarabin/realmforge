@@ -531,7 +531,7 @@ mod demo {
             return scenario(app, content, rest);
         }
         let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
-        let setup = NewGame {
+        let setup = NewGame { water: Default::default(), underground: None,
             players: vec![
                 PlayerSetup { name: "You".into(), faction: f[0].clone(), controller: Controller::Human },
                 PlayerSetup { name: "Rival".into(), faction: f[1].clone(), controller: Controller::Computer },

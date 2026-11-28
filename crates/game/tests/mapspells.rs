@@ -13,7 +13,7 @@ fn game() -> GameSession {
         .take(2)
         .map(|f| PlayerSetup { name: f.name.clone(), faction: f.id.clone(), controller: Controller::Human })
         .collect();
-    let setup = NewGame { players, size: MapSize::Small, seed: 5, difficulty: Default::default(), goal: Default::default() };
+    let setup = NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 5, difficulty: Default::default(), goal: Default::default() };
     GameSession::new_game(content, &setup).expect("starts")
 }
 

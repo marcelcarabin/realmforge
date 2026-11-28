@@ -27,6 +27,30 @@ pub struct MapParams {
     pub seed: u64,
 }
 
+/// How much of the map is water.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Water {
+    /// Dry land only: no lakes, seas or islands, and so no boats.
+    None,
+    /// A home sea by each town where there is room, and a few open seas.
+    #[default]
+    Normal,
+    /// Wide waters: more and larger open seas, with islands to sail for.
+    Islands,
+}
+
+impl Water {
+    pub const ALL: [Water; 3] = [Water::None, Water::Normal, Water::Islands];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Water::None => "None",
+            Water::Normal => "Normal",
+            Water::Islands => "Islands",
+        }
+    }
+}
+
 /// A freshly generated map. `start_tiles[i]` (where player `i`'s first hero appears) is next
 /// to `town_tiles[i]`, which holds the town `TownId(i)`.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,7 +97,18 @@ pub fn generate_with_underground(
     unit_pool: &[UnitId],
     relic_pool: &[(ArtifactId, u8)],
 ) -> Result<GeneratedMap, GenerateError> {
-    build(params, unit_pool, relic_pool, true)
+    build(params, unit_pool, relic_pool, true, Water::Normal)
+}
+
+/// The fullest form: as much `water` as asked, and an underground or not.
+pub fn generate_custom(
+    params: MapParams,
+    water: Water,
+    underground: bool,
+    unit_pool: &[UnitId],
+    relic_pool: &[(ArtifactId, u8)],
+) -> Result<GeneratedMap, GenerateError> {
+    build(params, unit_pool, relic_pool, underground, water)
 }
 
 /// Like [`generate`], and also lays relics drawn from `relic_pool` (each artifact with its
@@ -84,7 +119,7 @@ pub fn generate_with_relics(
     unit_pool: &[UnitId],
     relic_pool: &[(ArtifactId, u8)],
 ) -> Result<GeneratedMap, GenerateError> {
-    build(params, unit_pool, relic_pool, false)
+    build(params, unit_pool, relic_pool, false, Water::Normal)
 }
 
 fn build(
@@ -92,6 +127,7 @@ fn build(
     unit_pool: &[UnitId],
     relic_pool: &[(ArtifactId, u8)],
     underground: bool,
+    water: Water,
 ) -> Result<GeneratedMap, GenerateError> {
     let sides = MIN_SIZE..=MAX_SIZE;
     if !sides.contains(&params.width) || !sides.contains(&params.height) {
@@ -105,6 +141,6 @@ fn build(
     }
     let mut rng = ChaCha8Rng::seed_from_u64(params.seed);
     (0..ATTEMPTS)
-        .find_map(|_| place::attempt(params, unit_pool, relic_pool, underground, &mut rng))
+        .find_map(|_| place::attempt(params, unit_pool, relic_pool, underground, water, &mut rng))
         .ok_or(GenerateError::Exhausted)
 }

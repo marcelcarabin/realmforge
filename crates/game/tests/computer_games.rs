@@ -10,7 +10,7 @@ const LAST_DAY: u32 = 200;
 
 fn play_out(players: usize, seed: u64) {
     let content = Content::load_embedded().expect("content");
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players: content
             .factions
             .iter()

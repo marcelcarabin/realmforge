@@ -90,10 +90,11 @@ pub(super) fn attempt(
     pool: &[UnitId],
     relics: &[(ArtifactId, u8)],
     underground: bool,
+    water: super::Water,
     rng: &mut ChaCha8Rng,
 ) -> Option<GeneratedMap> {
     let towns = town_sites(params.width, params.height, params.players, rng);
-    let (mut map, seas) = landscape(params.width, params.height, &towns, rng);
+    let (mut map, seas) = landscape(params.width, params.height, &towns, water, rng);
     let starts: Vec<Tile> = towns.iter().map(|t| Tile::new(t.x, t.y + 1)).collect();
     let routes = match towns.as_slice() {
         [only] => {

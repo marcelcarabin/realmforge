@@ -24,7 +24,7 @@ fn each_map(mut check: impl FnMut(&GameSession, usize, &str)) {
     for (size, players) in TABLES {
         let seeds = if size == MapSize::Large { 5 } else { SEEDS };
         for seed in 0..seeds {
-            let setup = NewGame {
+            let setup = NewGame { water: Default::default(), underground: None,
                 players: (0..players)
                     .map(|i| PlayerSetup {
                         name: format!("P{i}"),

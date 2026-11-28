@@ -86,11 +86,17 @@ pub(super) fn carve(map: &mut Map, sea: &Sea, rng: &mut ChaCha8Rng) {
 }
 
 /// Home seas for every town, or for none, and the open seas.
-pub(super) fn plan(map: &Map, towns: &[Tile], rng: &mut ChaCha8Rng) -> Vec<Sea> {
+pub(super) fn plan(map: &Map, towns: &[Tile], water: super::Water, rng: &mut ChaCha8Rng) -> Vec<Sea> {
+    if water == super::Water::None {
+        return Vec::new();
+    }
+    let wide = water == super::Water::Islands;
     let mut seas = home_seas(map, towns, rng).unwrap_or_default();
     let open = (map.width * map.height) as usize / AREA_PER_OPEN_SEA;
+    // Island maps: three times the open seas, each a few tiles wider.
+    let (open, widen) = if wide { (open * 3 + 2, 3) } else { (open, 0) };
     for _ in 0..open {
-        let radius = rng.gen_range(OPEN_RADIUS);
+        let radius = rng.gen_range(OPEN_RADIUS) + widen;
         if let Some(sea) = open_sea(map, towns, &seas, radius, radius + 5, rng) {
             seas.push(sea);
         }

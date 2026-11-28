@@ -10,6 +10,7 @@ use crate::style::{self, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 use realm_content::{load_scenarios, Content, ScenarioDef};
 use realm_core::{Controller, HeroDefId, PlayerId, ResourceKind};
+use realm_adventure::Water;
 use realm_game::{Difficulty, GameSession, Goal, MapSize};
 use std::path::{Path, PathBuf};
 
@@ -253,6 +254,25 @@ fn difficulty_choice(ui: &mut Ui, form: &mut NewGameForm, x: f32, y: f32) {
     }
 }
 
+/// The seed row's right half: how much water, and whether there is an underground.
+fn land_choices(ui: &mut Ui, form: &mut NewGameForm) {
+    let at = ui.frame_rect(748.0, 660.0, 0.0, 0.0);
+    ui.heading("Water", at.x, at.y, HEADING, ui.s(96.0));
+    for (j, water) in Water::ALL.into_iter().enumerate() {
+        let r = ui.frame_rect(846.0 + j as f32 * 92.0, 630.0, 86.0, 40.0);
+        if ui.choice(r, water.name(), form.water == water) {
+            form.water = water;
+        }
+    }
+    // Small maps have no room below.
+    let r = ui.frame_rect(1128.0, 630.0, 124.0, 40.0);
+    if form.size == MapSize::Small {
+        ui.button(r, "Underground", false);
+    } else if ui.choice(r, "Underground", form.underground) {
+        form.underground = !form.underground;
+    }
+}
+
 fn difficulty_about(level: Difficulty) -> &'static str {
     match level {
         Difficulty::Easy => "Easy: double starting treasury, more income and troops, smaller guards, weaker rivals.",
@@ -353,7 +373,7 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
     difficulty_choice(ui, &mut menu.form, 970.0, 576.0);
 
     label(ui, "Seed", 630.0);
-    let field = ui.frame_rect(370.0, 630.0, 376.0, 40.0);
+    let field = ui.frame_rect(370.0, 630.0, 240.0, 40.0);
     if ui.click {
         menu.seed_focused = ui.hovered(field);
     }
@@ -372,11 +392,10 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
         (false, false) => menu.form.seed.clone(),
     };
     ui.text_centered(&shown, field, BODY, CREAM);
-    if ui.button(ui.frame_rect(754.0, 630.0, 120.0, 40.0), "Random", true) {
+    if ui.button(ui.frame_rect(618.0, 630.0, 100.0, 40.0), "Random", true) {
         menu.form.seed.clear();
     }
-    let hint = ui.frame_rect(890.0, 656.0, 360.0, 0.0);
-    ui.text_fit("Click to type a seed; empty means random.", hint.x, hint.y, SMALL, TAN, hint.w);
+    land_choices(ui, &mut menu.form);
 
     label(ui, "Goal", 684.0);
     for (j, goal) in Goal::ALL.into_iter().enumerate() {

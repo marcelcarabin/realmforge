@@ -55,6 +55,7 @@ pub(super) fn landscape(
     width: u32,
     height: u32,
     towns: &[Tile],
+    water: super::Water,
     rng: &mut ChaCha8Rng,
 ) -> (Map, Vec<Sea>) {
     use Terrain::*;
@@ -83,7 +84,9 @@ pub(super) fn landscape(
         }
     }
 
-    for _ in 0..area / 450 {
+    // Ponds; a dry map has none.
+    let ponds = if water == super::Water::None { 0 } else { area / 450 };
+    for _ in 0..ponds {
         let center = random_tile(&map, rng);
         let radius: i32 = rng.gen_range(1..=3);
         for &at in &tiles {
@@ -126,7 +129,7 @@ pub(super) fn landscape(
         }
     }
 
-    let seas = sea::plan(&map, towns, rng);
+    let seas = sea::plan(&map, towns, water, rng);
     for s in &seas {
         sea::carve(&mut map, s, rng);
     }

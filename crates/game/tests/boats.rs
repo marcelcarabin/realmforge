@@ -20,7 +20,7 @@ fn game() -> GameSession {
             controller: Controller::Human,
         })
         .collect();
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players,
         size: MapSize::Small,
         seed: 7,

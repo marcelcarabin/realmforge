@@ -8,7 +8,7 @@ use realm_game::{GameSession, MapSize, NewGame, PlayerSetup};
 fn game() -> GameSession {
     let content = Content::load_embedded().expect("content");
     let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players: vec![
             PlayerSetup { name: "You".into(), faction: f[0].clone(), controller: Controller::Human },
             PlayerSetup { name: "Rival".into(), faction: f[1].clone(), controller: Controller::Computer },

@@ -15,7 +15,7 @@ fn setup(goal: Goal, seed: u64) -> NewGame {
         .enumerate()
         .map(|(i, f)| PlayerSetup { name: format!("P{i}"), faction: f.id.clone(), controller: Controller::Human })
         .collect();
-    NewGame { players, size: MapSize::Small, seed, difficulty: Default::default(), goal }
+    NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed, difficulty: Default::default(), goal }
 }
 
 fn game(goal: Goal) -> GameSession {
