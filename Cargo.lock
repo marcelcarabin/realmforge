@@ -498,6 +498,8 @@ dependencies = [
 name = "realm-game"
 version = "0.1.0"
 dependencies = [
+ "rand",
+ "rand_chacha",
  "realm-adventure",
  "realm-ai",
  "realm-combat",

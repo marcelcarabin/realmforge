@@ -1,6 +1,6 @@
 //! The loaded game content and its lookups.
 
-use crate::defs::{BuildingDef, ClassDef, FactionDef, UpgradeDef};
+use crate::defs::{BuildingDef, ClassDef, FactionDef, UpgradeDef, WeekRollDef};
 use crate::error::ContentError;
 use realm_core::{ArtifactDef, ArtifactId, BuildingId, FactionId, HeroClass, HeroDef, HeroDefId, SpellDef, SpellId, UnitId, UnitStats};
 use serde::de::DeserializeOwned;
@@ -16,6 +16,8 @@ pub struct RonSources<'a> {
     pub artifacts: &'a str,
     /// Upgraded creatures; empty text means none.
     pub upgrades: &'a str,
+    /// The weekly event table.
+    pub weeks: &'a str,
 }
 
 /// All game content, parsed and checked. Build it with [`Content::load_embedded`].
@@ -30,6 +32,8 @@ pub struct Content {
     /// Upgraded creatures. Not in `units`, which holds each faction's seven base creatures;
     /// [`Content::unit`] finds both.
     pub upgrades: Vec<UpgradeDef>,
+    /// Weighted weekly event themes, drawn at the start of each week.
+    pub weeks: Vec<WeekRollDef>,
 }
 
 impl Content {
@@ -43,6 +47,7 @@ impl Content {
             heroes: include_str!("../data/heroes.ron"),
             artifacts: include_str!("../data/artifacts.ron"),
             upgrades: include_str!("../data/upgrades.ron"),
+            weeks: include_str!("../data/weeks.ron"),
         })
     }
 
@@ -56,6 +61,7 @@ impl Content {
             heroes: parse("heroes.ron", src.heroes)?,
             artifacts: parse("artifacts.ron", src.artifacts)?,
             upgrades: if src.upgrades.trim().is_empty() { Vec::new() } else { parse("upgrades.ron", src.upgrades)? },
+            weeks: parse("weeks.ron", src.weeks)?,
         };
         content.validate()?;
         Ok(content)

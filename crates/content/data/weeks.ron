@@ -1,0 +1,16 @@
+// The weekly event table. Each new week draws one theme by weight; the game knows the kinds.
+// `wandering_host` is drawn only in a month's first week (every fourth week from the fifth).
+[
+    (kind: "quiet", weight: 4),
+    (kind: "glinting_vein", weight: 2),
+    (kind: "sap_and_stone", weight: 2),
+    (kind: "long_roads", weight: 2),
+    (kind: "clear_skies", weight: 2),
+    (kind: "kindred", weight: 3),
+    (kind: "fair", weight: 2),
+    (kind: "lantern_owl", weight: 2),
+    (kind: "restless_wilds", weight: 2),
+    (kind: "withered_field", weight: 1),
+    (kind: "swarm", weight: 2),
+    (kind: "wandering_host", weight: 3),
+]
