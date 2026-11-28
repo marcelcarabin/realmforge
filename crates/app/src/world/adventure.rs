@@ -24,6 +24,8 @@ pub const STRIP_H: f32 = 56.0;
 /// The strip and the side panel are drawn at this share of the layout scale, leaving the
 /// map more room.
 const COMPACT: f32 = 0.8;
+/// The strip is shrunk further still.
+const STRIP_COMPACT: f32 = 0.62;
 /// The slim band along the bottom: the chronicle and a few words on the controls.
 pub const LOG_H: f32 = 100.0;
 /// The framed minimap stands in the lower left corner and rises above the band, over the
@@ -219,14 +221,19 @@ fn keep_in_view(camera: &mut Camera, at: Tile) {
 }
 
 fn map_view(scale: f32) -> Rect {
-    let top = (STRIP_H * COMPACT * scale).round();
+    let top = (STRIP_H * STRIP_COMPACT * scale).round();
     snap(Rect::new(0.0, top, screen_width() - (PANEL_W * COMPACT * scale).round(), screen_height() - top - LOG_H * scale))
 }
 
 /// Runs `draw` with the layout scale shrunk to `COMPACT`.
 fn compact<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
+    compact_to(ui, COMPACT, draw)
+}
+
+/// Runs `draw` with the layout scale shrunk to `share`.
+fn compact_to<R>(ui: &mut Ui, share: f32, draw: impl FnOnce(&mut Ui) -> R) -> R {
     let full = ui.scale;
-    ui.scale = full * COMPACT;
+    ui.scale = full * share;
     let result = draw(ui);
     ui.scale = full;
     result
@@ -555,7 +562,7 @@ fn draw_surround(ui: &mut Ui, session: &GameSession, state: &mut AdventureState,
     let date = session.world.date;
     let title = format!("{}  -  Week {}, Day {}", player.name, date.week(), date.day_of_week());
     let strip = snap(Rect::new(0.0, 0.0, screen_width(), view.y));
-    compact(ui, |ui| resource_strip(ui, strip, player.id, &title, &player.resources));
+    compact_to(ui, STRIP_COMPACT, |ui| resource_strip(ui, strip, player.id, &title, &player.resources));
 
     let chart = minimap_box();
     let band = ui.s(LOG_H);
