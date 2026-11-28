@@ -56,6 +56,11 @@ async fn main() {
     //   REALMFORGE_DEMO=settings|settings-game|gamemenu  the settings over the title screen or
     //                                               the map, or the in-game menu
     //   REALMFORGE_DEMO=rivals  the rival's turn played back on the map
+    //   REALMFORGE_DEMO=scenario-list  the New Game screen's scenarios
+    //   REALMFORGE_DEMO=scenario[-id]  a scenario on its first day (the first one without an id)
+    //   REALMFORGE_DEMO=scenario-intro[-id]  a scenario's story before play
+    //   REALMFORGE_DEMO=scenario-open[-id]  the same with the whole map revealed
+    //   REALMFORGE_DEMO=restart  the in-game menu asking whether to restart
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     //   REALMFORGE_SHOT_FRAME=n                take that frame instead of the 120th
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
@@ -386,8 +391,37 @@ mod demo {
         }
     }
 
+    /// The scenario demos; `rest` is what follows "scenario".
+    fn scenario(app: &mut App, content: Content, rest: &str) -> Result<(), GameError> {
+        let (mode, id) = match rest.strip_prefix('-') {
+            Some(rest) => ["list", "intro", "open"]
+                .into_iter()
+                .find_map(|m| rest.strip_prefix(m).map(|id| (m, id.trim_start_matches('-'))))
+                .unwrap_or(("play", rest)),
+            None => ("play", ""),
+        };
+        if mode == "list" || mode == "intro" {
+            app.screen = Screen::NewGame;
+            crate::world::open_scenarios((mode == "intro").then_some(id));
+            return Ok(());
+        }
+        let all = realm_content::load_scenarios(&content).map_err(|e| GameError::Setup(e.to_string()))?;
+        let def = all.iter().find(|d| d.id == id).or_else(|| all.first()).ok_or_else(|| GameError::Setup("no scenarios".into()))?;
+        let mut s = GameSession::new_scenario(content, def, Default::default())?;
+        if mode == "open" {
+            let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
+            s.world.reveal(PlayerId(0), Tile::new(w / 2, h / 2), w.max(h));
+        }
+        app.screen = Screen::Adventure;
+        app.session = Some(s);
+        Ok(())
+    }
+
     pub fn start(app: &mut App, which: &str) -> Result<(), GameError> {
         let content = Content::load_embedded().map_err(|e| GameError::Setup(e.to_string()))?;
+        if let Some(rest) = which.strip_prefix("scenario") {
+            return scenario(app, content, rest);
+        }
         let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
         let setup = NewGame {
             players: vec![
@@ -551,6 +585,7 @@ mod demo {
                 return Ok(());
             }
             "settings-game" | "gamemenu" => crate::world::open_settings(which == "settings-game", which == "gamemenu"),
+            "restart" => crate::world::open_restart(),
             "rivals" => {
                 // The whole map in view, then the rival's turn: its marches are played back.
                 let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);

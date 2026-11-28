@@ -113,6 +113,7 @@ fn progress(session: &GameSession, player: PlayerId) -> String {
         Goal::HoldCapital => format!("   Capital {}/{} days", standing.value, standing.target),
         Goal::TreasureHunt => format!("   Treasures {}/{}", standing.value, standing.target),
         Goal::Survival => format!("   Score {}", standing.value),
+        Goal::Story => format!("   Gold {}/{}", standing.value, standing.target),
     }
 }
 
@@ -138,7 +139,7 @@ pub fn overview(ui: &mut Ui, session: &GameSession) -> Option<RealmAction> {
     draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.01, 0.02, 0.66));
     ui.panel(ui.rect(left, top, W, h));
     ui.title_centered("The Realm", ui.rect(left, top + 20.0, W, 44.0), 34.0, GOLD);
-    ui.text_centered(&session.goal().about(), ui.rect(left, top + 62.0, W, 24.0), SMALL, CREAM);
+    ui.text_centered(&session.goal_about(), ui.rect(left, top + 62.0, W, 24.0), SMALL, CREAM);
     let week = match session.week_event() {
         Some(e) => format!("This week: {} - {}  Click an entry to look at it.", e.name(), e.effect(&session.week_event_people())),
         None => "Click an entry to look at it.".to_string(),
