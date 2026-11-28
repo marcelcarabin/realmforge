@@ -167,26 +167,33 @@ def death(rng):
 
 
 def victory(rng):
-    c = Canvas(3.0)
+    """A bright four-second brass fanfare in D: a call, a rising answer and a held major chord."""
+    c = Canvas(4.0)
     for at, midi, length in ((0.0, 62, 0.16), (0.2, 62, 0.16), (0.4, 66, 0.16), (0.6, 69, 0.36),
-                             (1.02, 66, 0.2), (1.28, 74, 1.1)):
+                             (1.02, 66, 0.2), (1.28, 74, 1.0), (2.4, 69, 0.2), (2.6, 71, 0.2),
+                             (2.8, 74, 0.2), (3.0, 78, 0.2), (3.2, 74, 0.8)):
         c.add(at, inst.horn(rng, midi, length, 0.03, 1.2), 0.8)
     for midi in (50, 57, 66):
-        c.add(1.28, inst.horn(rng, midi, 1.1, 0.06), 0.35)
-    for at in (0.0, 0.6, 1.28):
+        c.add(1.28, inst.horn(rng, midi, 1.0, 0.06), 0.35)
+    for midi in (62, 69):
+        c.add(3.2, inst.horn(rng, midi, 0.8, 0.04, 1.1), 0.45)
+    for at in (0.0, 0.6, 1.28, 3.2):
         c.add(at, inst.frame_drum(rng, 75, 0.9), 0.7)
-    c.add(1.28, inst.cymbal(rng, 1.5), 0.25)
+    c.add(3.2, inst.cymbal(rng, 1.6), 0.25)
     return room(rng, c.out, 1.2, 0.25)
 
 
 def defeat(rng):
-    c = Canvas(3.4)
-    for at, midi, length in ((0.0, 57, 0.5), (0.58, 53, 0.5), (1.16, 52, 0.5), (1.74, 50, 1.2)):
+    """A four-second low lament: a falling horn line over a dark pad, ending on a low drum."""
+    c = Canvas(4.0)
+    for at, midi, length in ((0.0, 57, 0.5), (0.58, 53, 0.5), (1.16, 52, 0.5), (1.74, 50, 1.0),
+                             (2.9, 49, 0.6)):
         c.add(at, inst.horn(rng, midi, length, 0.12, 0.7), 0.8)
         c.add(at, inst.pad(rng, midi - 12, length, 0.15, 0.4), 0.35)
     for midi in (53, 57):
-        c.add(1.74, inst.pad(rng, midi, 1.2, 0.3, 0.4), 0.3)
-    for at in (0.0, 1.74):
+        c.add(1.74, inst.pad(rng, midi, 1.6, 0.3, 0.4), 0.3)
+    c.add(2.9, inst.pad(rng, 38, 1.0, 0.3, 0.4), 0.35)
+    for at in (0.0, 1.74, 2.9):
         c.add(at, inst.frame_drum(rng, 55, 1.3, 1.0, 0.2), 0.8)
     return room(rng, c.out, 1.5, 0.3)
 
