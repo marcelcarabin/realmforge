@@ -7,7 +7,7 @@ use super::paint;
 use super::terrain::{noise, unit_noise, value_noise};
 use super::theme::{banner_pole, player_color};
 use super::widgets::Ui;
-use crate::art::{draw_anchored, Sprite};
+use crate::art::Sprite;
 use crate::style::{self, CREAM, GOLD, OUTLINE};
 use macroquad::prelude::*;
 use realm_adventure::{Map, MapObject, Terrain};
@@ -181,7 +181,18 @@ pub fn prop_shadow(ui: &Ui, r: Rect, prop: &Prop) {
 /// Draws one piece of scenery on a tile at `r`.
 pub fn prop(ui: &Ui, r: Rect, prop: &Prop) {
     if let Some((sprite, foot, height)) = placed(ui, r, prop) {
-        draw_anchored(sprite, foot, height, prop.flip);
+        crate::art::draw_anchored_tinted(sprite, foot, height, prop.flip, prop_tint(prop.key));
+    }
+}
+
+/// Green trees and grassy mounds are painted bright: they are deepened to sit with the grass, so that
+/// treasure and buildings stand out from the woods.
+fn prop_tint(key: &str) -> Color {
+    match key {
+        "tree.oak" | "tree.pine" => Color::new(0.60, 0.68, 0.72, 1.0),
+        "tree.palm" => Color::new(0.75, 0.80, 0.80, 1.0),
+        "hill.1" => Color::new(0.66, 0.70, 0.70, 1.0),
+        _ => WHITE,
     }
 }
 

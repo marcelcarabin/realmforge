@@ -336,6 +336,12 @@ pub fn draw_anchored(sprite: &Sprite, foot_pos: Vec2, height_px: f32, flip_x: bo
     sprite.draw_part(sprite.whole(), dest, flip_x);
 }
 
+/// [`draw_anchored`] with the picture's colours multiplied by `tint`.
+pub fn draw_anchored_tinted(sprite: &Sprite, foot_pos: Vec2, height_px: f32, flip_x: bool, tint: Color) {
+    let dest = anchored_rect(sprite.size(), sprite.anchor, foot_pos, height_px, flip_x);
+    sprite.draw_part_tinted(sprite.whole(), dest, flip_x, tint);
+}
+
 /// [`draw_anchored`] with a rim of `outline` `width` pixels wide around the picture's shape,
 /// so that a small thing stands out from busy ground.
 pub fn draw_anchored_outlined(sprite: &Sprite, foot_pos: Vec2, height_px: f32, outline: Color, width: f32) {
