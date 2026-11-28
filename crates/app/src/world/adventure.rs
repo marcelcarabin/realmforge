@@ -279,10 +279,13 @@ fn click_tile(app: &mut Game, state: &mut AdventureState, tile: Tile) {
     }
 }
 
+/// Width of the window border that scrolls the map, in layout units.
+const EDGE_SCROLL: f32 = 22.0;
+
 /// Scrolls and zooms; returns the tile clicked this frame, if any.
 fn map_input(ui: &Ui, state: &mut AdventureState, view: Rect, px: f32) -> Option<Tile> {
     let held = |a, b| is_key_down(a) || is_key_down(b);
-    let mut direction = edge_scroll(mouse_position().into(), screen_width(), screen_height());
+    let mut direction = edge_scroll(mouse_position().into(), screen_width(), screen_height(), ui.s(EDGE_SCROLL));
     if held(KeyCode::A, KeyCode::Left) {
         direction.x -= 1.0;
     }

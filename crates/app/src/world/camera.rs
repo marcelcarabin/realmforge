@@ -12,8 +12,6 @@ const DEFAULT_ZOOM: f32 = 96.0;
 const ZOOM_STEP: f32 = 16.0;
 /// Pointer travel, in pixels, beyond which a press is a drag rather than a click.
 const DRAG_SLOP: f32 = 6.0;
-/// Width of the window border that scrolls the map.
-const EDGE: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -95,16 +93,17 @@ impl Camera {
     }
 }
 
-/// Scroll direction (-1, 0 or 1 per axis) for a pointer resting on the window border.
-pub fn edge_scroll(mouse: Vec2, width: f32, height: f32) -> Vec2 {
+/// Scroll direction (-1, 0 or 1 per axis) for a pointer resting within `edge` pixels of the
+/// window border.
+pub fn edge_scroll(mouse: Vec2, width: f32, height: f32, edge: f32) -> Vec2 {
     let outside = mouse.x < 0.0 || mouse.y < 0.0 || mouse.x > width || mouse.y > height;
     if outside || mouse == Vec2::ZERO {
         return Vec2::ZERO;
     }
     let axis = |at: f32, size: f32| {
-        if at <= EDGE {
+        if at <= edge {
             -1.0
-        } else if at >= size - EDGE {
+        } else if at >= size - edge {
             1.0
         } else {
             0.0
@@ -270,12 +269,13 @@ mod tests {
 
     #[test]
     fn edge_scroll_only_at_the_border() {
-        assert_eq!(edge_scroll(vec2(500.0, 400.0), 1000.0, 800.0), vec2(0.0, 0.0));
-        assert_eq!(edge_scroll(vec2(2.0, 400.0), 1000.0, 800.0), vec2(-1.0, 0.0));
-        assert_eq!(edge_scroll(vec2(999.0, 798.0), 1000.0, 800.0), vec2(1.0, 1.0));
+        assert_eq!(edge_scroll(vec2(500.0, 400.0), 1000.0, 800.0, 6.0), vec2(0.0, 0.0));
+        assert_eq!(edge_scroll(vec2(2.0, 400.0), 1000.0, 800.0, 6.0), vec2(-1.0, 0.0));
+        assert_eq!(edge_scroll(vec2(999.0, 798.0), 1000.0, 800.0, 6.0), vec2(1.0, 1.0));
         // (0, 0) is what the window reports before the pointer has ever moved.
-        assert_eq!(edge_scroll(vec2(0.0, 0.0), 1000.0, 800.0), vec2(0.0, 0.0));
-        assert_eq!(edge_scroll(vec2(1200.0, 400.0), 1000.0, 800.0), vec2(0.0, 0.0));
+        assert_eq!(edge_scroll(vec2(0.0, 0.0), 1000.0, 800.0, 6.0), vec2(0.0, 0.0));
+        assert_eq!(edge_scroll(vec2(1200.0, 400.0), 1000.0, 800.0, 6.0), vec2(0.0, 0.0));
+        assert_eq!(edge_scroll(vec2(20.0, 400.0), 1000.0, 800.0, 24.0), vec2(-1.0, 0.0));
     }
 
     #[test]
