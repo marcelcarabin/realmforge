@@ -314,6 +314,10 @@ fn zoom_buttons(ui: &Ui, view: Rect) -> [Rect; 2] {
 /// The zoom buttons and the + and - keys. Clicks are taken before the map sees them.
 fn zoom_input(ui: &mut Ui, state: &mut AdventureState, view: Rect) {
     let [zoom_in, zoom_out] = zoom_buttons(ui, view);
+    if ui.take_click(sound_button(ui, view)) {
+        cue(Sfx::Click);
+        crate::audio::request_mute_toggle();
+    }
     let pressed = |keys: [KeyCode; 3]| keys.into_iter().any(is_key_pressed);
     if ui.take_click(zoom_in) {
         cue(Sfx::Click);
@@ -334,6 +338,13 @@ fn draw_zoom_buttons(ui: &mut Ui, view: Rect) {
     let [zoom_in, zoom_out] = zoom_buttons(ui, view);
     ui.button(zoom_in, "+", true);
     ui.button(zoom_out, "-", true);
+    ui.sound_button(sound_button(ui, view));
+}
+
+/// The mute button, under the zoom buttons.
+fn sound_button(ui: &Ui, view: Rect) -> Rect {
+    let [_, zoom_out] = zoom_buttons(ui, view);
+    snap(Rect::new(zoom_out.x, zoom_out.bottom() + ui.s(12.0), zoom_out.w, zoom_out.h))
 }
 
 /// Pressing or dragging on the minimap moves the camera there.

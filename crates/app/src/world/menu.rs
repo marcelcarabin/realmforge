@@ -54,6 +54,8 @@ fn heading(ui: &Ui, text: &str, y: f32, size: f32) {
 
 pub fn main_menu(app: &mut Game, state: &mut State, ui: &mut Ui) {
     backdrop::draw(ui, 0.08);
+    let side = ui.s(34.0);
+    ui.sound_button(Rect::new(screen_width() - side - ui.s(20.0), ui.s(20.0), side, side));
     if state.menu.saves.is_some() {
         heading(ui, "Realmforge", 110.0, LOGO_SMALL);
         load_list(app, state, ui);

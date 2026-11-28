@@ -199,6 +199,33 @@ impl<'a> Ui<'a> {
         self.clicked(pressed)
     }
 
+    /// A small square button with a speaker on it, struck through while sound is muted.
+    /// A click asks for sound to be toggled.
+    pub fn sound_button(&mut self, r: Rect) {
+        self.draw_button(r, "", true, false, self.label_size(r));
+        let muted = crate::audio::muted();
+        let (c, u) = (r.center(), r.w / 28.0);
+        let ink = if muted { TAN } else { CREAM };
+        let body = c + vec2(-5.0 * u, 0.0);
+        draw_rectangle(body.x - 3.0 * u, body.y - 3.0 * u, 4.0 * u, 6.0 * u, ink);
+        draw_triangle(body + vec2(0.0, -3.0 * u), body + vec2(5.0 * u, -7.0 * u), body + vec2(5.0 * u, 7.0 * u), ink);
+        draw_triangle(body + vec2(0.0, -3.0 * u), body + vec2(5.0 * u, 7.0 * u), body + vec2(0.0, 3.0 * u), ink);
+        let right = c + vec2(4.0 * u, 0.0);
+        if muted {
+            let red = Color::new(0.85, 0.25, 0.18, 1.0);
+            draw_line(right.x - 1.0 * u, right.y - 4.0 * u, right.x + 7.0 * u, right.y + 4.0 * u, 1.8 * u, red);
+            draw_line(right.x - 1.0 * u, right.y + 4.0 * u, right.x + 7.0 * u, right.y - 4.0 * u, 1.8 * u, red);
+        } else {
+            for radius in [3.0, 6.5] {
+                draw_arc(right.x - 2.0 * u, right.y, 16, radius * u, -50.0, 1.6 * u, 100.0, ink);
+            }
+        }
+        if self.take_click(r) {
+            crate::audio::request_mute_toggle();
+            self.clicked(true);
+        }
+    }
+
     fn clicked(&self, pressed: bool) -> bool {
         if pressed {
             cue(Sfx::Click);

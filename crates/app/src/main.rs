@@ -32,6 +32,7 @@ fn window_conf() -> Conf {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut app = App::new();
+    app.audio.set_muted(mute_file().exists());
     // Self-check hooks, used by the build checks; normal launches ignore them.
     //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
     //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
@@ -98,12 +99,30 @@ fn keep_bars_hidden() {
     }
 }
 
-/// Follows the screen with the music; M mutes.
+/// Where the choice to mute is kept between launches: the file exists while muted.
+fn mute_file() -> std::path::PathBuf {
+    app::save_dir().join("muted")
+}
+
+fn remember_mute(muted: bool) {
+    let file = mute_file();
+    let _ = if muted {
+        std::fs::create_dir_all(app::save_dir()).and_then(|()| std::fs::write(&file, b""))
+    } else {
+        std::fs::remove_file(&file)
+    };
+}
+
+/// Follows the screen with the music; M or the speaker button mutes.
 fn sound(app: &mut App) {
     use audio::{Sfx, Track};
-    if is_key_pressed(KeyCode::M) {
+    let clicked = audio::take_mute_request();
+    if clicked || is_key_pressed(KeyCode::M) {
         let muted = app.audio.toggle_mute();
-        app.notice = Some(if muted { "Sound off (M)" } else { "Sound on (M)" }.to_owned());
+        remember_mute(muted);
+        if !clicked {
+            app.notice = Some(if muted { "Sound off (M)" } else { "Sound on (M)" }.to_owned());
+        }
     }
     let computer_won = |player| {
         app.session

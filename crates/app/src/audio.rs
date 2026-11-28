@@ -132,6 +132,25 @@ impl Track {
 
 thread_local! {
     static CUES: RefCell<Vec<Sfx>> = const { RefCell::new(Vec::new()) };
+    /// A mute toggle asked for by code without the [`Audio`] at hand.
+    static TOGGLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether sound is muted, as of the last frame, for drawing.
+    static MUTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Asks for sound to be muted or unmuted; see [`take_mute_request`].
+pub fn request_mute_toggle() {
+    TOGGLE.with(|t| t.set(true));
+}
+
+/// Whether a mute toggle was asked for since the last call.
+pub fn take_mute_request() -> bool {
+    TOGGLE.with(|t| t.replace(false))
+}
+
+/// Whether sound was muted at the end of the last frame.
+pub fn muted() -> bool {
+    MUTED.with(std::cell::Cell::get)
 }
 
 /// Asks for `sfx` at the next [`Audio::update`], from code that has no [`Audio`] at hand.
@@ -402,8 +421,13 @@ impl Audio {
     /// Mutes or unmutes everything and returns whether sound is now muted. Music keeps its
     /// place while muted. An effect already playing finishes.
     pub fn toggle_mute(&mut self) -> bool {
-        self.volumes.muted = !self.volumes.muted;
+        self.set_muted(!self.volumes.muted);
         self.volumes.muted
+    }
+
+    pub fn set_muted(&mut self, muted: bool) {
+        self.volumes.muted = muted;
+        MUTED.with(|m| m.set(muted));
     }
 }
 

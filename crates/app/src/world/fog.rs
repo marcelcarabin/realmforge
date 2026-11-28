@@ -92,16 +92,25 @@ impl FogLayer {
         let (width, height) = (world.map.width as i32, world.map.height as i32);
         let wide = u16::try_from((width + 2 * MARGIN) * TEXELS).ok()?;
         let high = u16::try_from((height + 2 * MARGIN) * TEXELS).ok()?;
-        // Beyond the map is cloud too.
+        // Only unknown tiles of the map spread mist over their neighbours. Beyond the map is
+        // cloud too, but it begins at the edge, so explored edge tiles stay clear and the
+        // map plainly ends there.
         let hidden = |x: i32, y: i32| {
             let tile = Tile::new(x, y);
-            !world.map.contains(tile) || !world.visible(viewer, tile)
+            world.map.contains(tile) && !world.visible(viewer, tile)
+        };
+        let beyond = |at: Vec2| {
+            let dx = (-at.x).max(at.x - width as f32).max(0.0);
+            let dy = (-at.y).max(at.y - height as f32).max(0.0);
+            let d = (dx * dx + dy * dy).sqrt();
+            let k = (d / 0.9).clamp(0.0, 1.0);
+            k * k * (3.0 - 2.0 * k)
         };
         let mut bytes = Vec::with_capacity(usize::from(wide) * usize::from(high) * 4);
         for y in 0..i32::from(high) {
             for x in 0..i32::from(wide) {
                 let at = vec2(x as f32 + 0.5, y as f32 + 0.5) / TEXELS as f32 - vec2(MARGIN as f32, MARGIN as f32);
-                let alpha = billowed(cover(hidden, at), at);
+                let alpha = billowed(cover(hidden, at), at).max(beyond(at));
                 let rgb = if alpha > 0.0 { tone(at) } else { [MIST.r, MIST.g, MIST.b] };
                 bytes.extend(rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8));
                 bytes.push((alpha * 255.0) as u8);
