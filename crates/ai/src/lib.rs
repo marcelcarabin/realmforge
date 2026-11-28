@@ -14,9 +14,12 @@ mod strength;
 mod targets;
 #[cfg(test)]
 mod testing;
+mod threats;
 mod towns;
 
+use realm_core::HeroId;
 use realm_game::GameSession;
+use threats::Threats;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AiStatus {
@@ -35,28 +38,44 @@ pub fn play_turn(session: &mut GameSession) -> AiStatus {
         return AiStatus::NeedsHumanBattle;
     }
     let player = session.world.current_player;
-    let mut heroes: Vec<_> = session
-        .world
-        .heroes
-        .iter()
-        .filter(|h| h.owner == player)
-        .map(|h| h.id)
-        .collect();
-    // The army's carrier moves first, so it gets the first pick of the prizes.
-    let main = targets::main_hero(session, player);
-    heroes.sort_by_key(|&h| (Some(h) != main, h));
-    for hero in heroes {
-        if !heroes::play_hero(session, hero) {
+    // Rivals do not move during this turn, so where they can strike next is known up front.
+    let threats = Threats::new(session, player);
+    let mut played: Vec<HeroId> = Vec::new();
+    // A second round lets heroes the towns just hired walk out today with their troops.
+    for _ in 0..2 {
+        if !play_heroes(session, &threats, &mut played) {
             return AiStatus::NeedsHumanBattle;
         }
+        towns::manage_all(session, &threats);
     }
-    towns::manage_all(session);
     heroes::clear_gates(session);
     // Ending a turn is only refused while a battle is pending, and none is here.
     match session.end_turn() {
         Ok(_) => AiStatus::TurnEnded,
         Err(_) => AiStatus::NeedsHumanBattle,
     }
+}
+
+/// Moves every hero of the current player not yet in `played`, the army's carrier first so
+/// it gets the first pick of the prizes. False if a battle needs a human.
+fn play_heroes(session: &mut GameSession, threats: &Threats, played: &mut Vec<HeroId>) -> bool {
+    let player = session.world.current_player;
+    let mut heroes: Vec<_> = session
+        .world
+        .heroes
+        .iter()
+        .filter(|h| h.owner == player && !played.contains(&h.id))
+        .map(|h| h.id)
+        .collect();
+    let main = targets::main_hero(session, player);
+    heroes.sort_by_key(|&h| (Some(h) != main, h));
+    for hero in heroes {
+        played.push(hero);
+        if !heroes::play_hero(session, hero, threats) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Fights out a pending battle between computers. False if one is left for the app.

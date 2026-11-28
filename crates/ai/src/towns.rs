@@ -2,6 +2,7 @@
 
 use crate::strength::{army_strength, stack_strength};
 use crate::targets::main_hero;
+use crate::threats::Threats;
 use realm_content::{BuildingDef, BuildingEffect, Content};
 use realm_core::{Army, BuildingId, HeroId, PlayerId, ResourceKind, Resources, TownId, UnitId};
 use realm_game::GameSession;
@@ -9,13 +10,25 @@ use realm_town::Town;
 
 /// Gold that recruiting never touches.
 const GOLD_RESERVE: i64 = 1000;
-/// A second hero is hired only with more gold than this.
+/// What a tavern charges for a hero (`GameSession::hire_hero`).
+const HERO_COST: i64 = 2500;
+/// In the opening a second hero is hired only with more gold than this.
 const HIRE_ABOVE_GOLD: i64 = 5000;
+/// After this day a second hero is hired as soon as it can be paid for: one army cannot
+/// hold the mines and chase the rivals at once.
+const SECOND_HERO_AFTER_DAY: u32 = 14;
+/// Garrison troops the main hero cannot take, worth this share of its army in percent, are
+/// given a hero of their own.
+const STRANDED_PERCENT: u64 = 30;
+/// Once a town has this many dwellings, income buildings come before the next one.
+const INCOME_AFTER_DWELLINGS: usize = 3;
+/// The most heroes hired to carry such troops.
+const MOST_HEROES: usize = 4;
 /// A third only with this much.
 const HIRE_THIRD_ABOVE_GOLD: i64 = 20_000;
 
 /// Runs every town the current player owns.
-pub(crate) fn manage_all(session: &mut GameSession) {
+pub(crate) fn manage_all(session: &mut GameSession, threats: &Threats) {
     let player = session.world.current_player;
     let owned: Vec<TownId> = session
         .towns
@@ -24,17 +37,96 @@ pub(crate) fn manage_all(session: &mut GameSession) {
         .map(|t| t.id)
         .collect();
     for town in owned {
-        manage(session, town);
+        manage(session, town, threats);
     }
 }
 
 /// Builds (once a day), hires, recruits and sorts out who carries the troops. Repeating it
-/// spends nothing twice.
-pub(crate) fn manage(session: &mut GameSession, town: TownId) {
+/// spends nothing twice. A town a rival could take tomorrow spends every coin on defenders
+/// first.
+pub(crate) fn manage(session: &mut GameSession, town: TownId, threats: &Threats) {
+    if threats.menacing(session, town) > 0 {
+        recruit(session, town, true);
+    }
+    open_tavern(session, town);
     build(session, town);
     hire(session, town);
-    recruit(session, town);
+    recruit(session, town, false);
     gather(session, town);
+}
+
+/// How many heroes the player should have, given its gold. One whenever it can pay, two
+/// once the opening is over, more when rich.
+fn heroes_wanted(session: &GameSession) -> usize {
+    let gold = session.current_player().resources.gold;
+    let late = session.world.date.day > SECOND_HERO_AFTER_DAY;
+    match gold {
+        g if g > HIRE_THIRD_ABOVE_GOLD => 3,
+        g if g > HIRE_ABOVE_GOLD => 2,
+        g if late && g >= HERO_COST + GOLD_RESERVE => 2,
+        _ => 1,
+    }
+}
+
+fn heroes_owned(session: &GameSession) -> usize {
+    let player = session.world.current_player;
+    session
+        .world
+        .heroes
+        .iter()
+        .filter(|h| h.owner == player)
+        .count()
+}
+
+/// Gold kept back for a new hero: a player without any must hire before anything else.
+fn hero_fund(session: &GameSession) -> i64 {
+    if heroes_owned(session) == 0 {
+        HERO_COST
+    } else {
+        0
+    }
+}
+
+/// Puts up a tavern, before anything else today, when the player is short of heroes and
+/// has no other town to hire them in.
+fn open_tavern(session: &mut GameSession, town: TownId) {
+    let owned = heroes_owned(session);
+    if owned >= heroes_wanted(session)
+        || (owned > 0 && session.world.date.day <= SECOND_HERO_AFTER_DAY)
+    {
+        return;
+    }
+    let player = session.world.current_player;
+    let tavern_elsewhere = session
+        .towns
+        .iter()
+        .filter(|t| t.owner == Some(player) && t.id != town)
+        .any(|t| has_tavern(session, t));
+    let Some(t) = session.town(town) else { return };
+    if t.built_today || has_tavern(session, t) || tavern_elsewhere {
+        return;
+    }
+    let tavern = session
+        .content
+        .buildings
+        .iter()
+        .find(|b| {
+            b.effect == BuildingEffect::Tavern && b.requires.iter().all(|r| t.has_building(r))
+        })
+        .map(|b| b.id.clone());
+    if let Some(tavern) = tavern {
+        // Refused only if it cannot be paid for; then it waits for another day.
+        let _ = session.build(town, &tavern);
+    }
+}
+
+fn has_tavern(session: &GameSession, town: &Town) -> bool {
+    town.built.iter().any(|b| {
+        session
+            .content
+            .building(b)
+            .is_some_and(|d| d.effect == BuildingEffect::Tavern)
+    })
 }
 
 /// The current player's hero standing in the town.
@@ -49,12 +141,14 @@ fn visitor(session: &GameSession, town: TownId) -> Option<HeroId> {
 }
 
 /// The main hero takes the best of what the town holds. Any other hero leaves all but its
-/// weakest stack behind for the main hero to collect.
+/// weakest stack behind for the main hero to collect, unless the town holds troops the main
+/// hero cannot carry (see [`stranded`]): then it takes them to the field as a second army.
 fn gather(session: &mut GameSession, town: TownId) {
     let Some(hero) = visitor(session, town) else {
         return;
     };
-    if main_hero(session, session.world.current_player) == Some(hero) {
+    let carrier = session.town(town).is_some_and(|t| stranded(session, t));
+    if carrier || main_hero(session, session.world.current_player) == Some(hero) {
         // Refused only if the hero is not in an owned town, which `visitor` rules out.
         let _ = session.take_garrison(hero);
         while swap_up(session, town, hero) {}
@@ -114,18 +208,28 @@ fn swap_up(session: &mut GameSession, town: TownId, hero: HeroId) -> bool {
 }
 
 /// Strength the main hero, now carrying `army`, would gain by calling at `town`: the
-/// garrison plus what could be recruited right now, within six slots.
+/// garrison plus what could be recruited right now, within six slots. When the army and the
+/// garrison both fill every slot, stacks cannot change hands, so only creatures the army
+/// already has count.
 pub(crate) fn troops_waiting(session: &GameSession, town: &Town, army: &Army) -> u64 {
     let mut stock = session.current_player().resources;
+    let deadlocked = !has_room(army) && !has_room(&town.garrison);
+    let usable = |unit: &UnitId| !deadlocked || army.stacks().any(|s| &s.unit == unit);
     let mut totals: Vec<(UnitId, u32)> = Vec::new();
     let mut add = |unit: &UnitId, count: u32| match totals.iter_mut().find(|(u, _)| u == unit) {
         Some((_, n)) => *n = n.saturating_add(count),
         None => totals.push((unit.clone(), count)),
     };
-    for stack in army.stacks().chain(town.garrison.stacks()) {
+    for stack in army.stacks() {
+        add(&stack.unit, stack.count);
+    }
+    for stack in town.garrison.stacks().filter(|s| usable(&s.unit)) {
         add(&stack.unit, stack.count);
     }
     for (unit, waiting) in pool_by_tier(session, town) {
+        if !usable(&unit) {
+            continue;
+        }
         let Some(cost) = session.content.unit(&unit).map(|u| u.cost) else {
             continue;
         };
@@ -144,11 +248,36 @@ pub(crate) fn troops_waiting(session: &GameSession, town: &Town, army: &Army) ->
     best.saturating_sub(army_strength(&session.content, army))
 }
 
+fn has_room(army: &Army) -> bool {
+    army.slots.iter().any(Option::is_none)
+}
+
+/// Whether the town holds troops the main hero cannot carry off that are worth an army of
+/// their own: a share of the main army's strength, or any troops if there is no main hero.
+fn stranded(session: &GameSession, town: &Town) -> bool {
+    let garrison = army_strength(&session.content, &town.garrison);
+    let main = main_hero(session, session.world.current_player)
+        .and_then(|h| session.world.hero(h))
+        .map(|h| {
+            (
+                troops_waiting(session, town, &h.army),
+                army_strength(&session.content, &h.army),
+            )
+        });
+    match main {
+        None => garrison > 0,
+        Some((usable, strength)) => {
+            garrison.saturating_sub(usable) * 100 >= strength * STRANDED_PERCENT
+        }
+    }
+}
+
 /// The building to put up today, if any. The town works towards its next dwelling,
 /// prerequisites first; while that is out of reach it only builds things that leave the
 /// resources the dwelling needs alone.
 fn next_building(session: &GameSession, town: &Town) -> Option<BuildingId> {
-    let stock = session.current_player().resources;
+    let mut stock = session.current_player().resources;
+    stock.gold -= hero_fund(session);
     let mine = |b: &&BuildingDef| b.faction.as_ref().is_none_or(|f| f == &town.faction);
     let missing: Vec<&BuildingDef> = session
         .content
@@ -161,6 +290,21 @@ fn next_building(session: &GameSession, town: &Town) -> Option<BuildingId> {
         |b: &BuildingDef| b.requires.iter().all(|r| town.has_building(r)) && stock.covers(&b.cost);
 
     let chain = dwelling_chain(session, town);
+    // Income pays for itself within days and for everything after, so once the town has
+    // its first few creatures to defend itself it comes first.
+    let dwellings = town
+        .built
+        .iter()
+        .filter_map(|b| session.content.building(b))
+        .filter(|b| matches!(b.effect, BuildingEffect::Dwelling { .. }))
+        .count();
+    let income = missing
+        .iter()
+        .filter(|b| matches!(b.effect, BuildingEffect::Income(_)) && ready(b))
+        .min_by_key(|b| (b.cost.gold, b.id.clone()));
+    if let Some(income) = income.filter(|_| dwellings >= INCOME_AFTER_DWELLINGS) {
+        return Some(income.id.clone());
+    }
     if let Some(step) = chain.iter().find(|b| ready(b)) {
         return Some(step.id.clone());
     }
@@ -350,20 +494,9 @@ fn barter_for_recruits(session: &mut GameSession, cost: &Resources, reserve: i64
 }
 
 fn hire(session: &mut GameSession, town: TownId) {
-    let player = session.current_player();
-    let heroes = session
-        .world
-        .heroes
-        .iter()
-        .filter(|h| h.owner == player.id)
-        .count();
-    let wanted = match player.resources.gold {
-        g if g > HIRE_THIRD_ABOVE_GOLD => 3,
-        g if g > HIRE_ABOVE_GOLD => 2,
-        // A player left without any hero takes one whenever it can pay.
-        _ => 1,
-    };
-    if heroes < wanted {
+    let owned = heroes_owned(session);
+    let carrier = owned < MOST_HEROES && session.town(town).is_some_and(|t| stranded(session, t));
+    if owned < heroes_wanted(session) || carrier {
         // Refused without a tavern, enough gold, or with someone standing at the gate.
         let _ = session.hire_hero(town);
     }
@@ -428,13 +561,20 @@ fn dwelling_chain<'a>(session: &'a GameSession, town: &Town) -> Vec<&'a Building
         .map_or_else(Vec::new, |(_, goal)| unbuilt_chain(session, town, goal))
 }
 
-fn recruit(session: &mut GameSession, town: TownId) {
+/// Recruits the best creatures the gold pays for. `all_in` spends down to the last coin, for
+/// a town about to be attacked; otherwise gold for the next building and, for a player
+/// without heroes, for a new hero stays put.
+fn recruit(session: &mut GameSession, town: TownId, all_in: bool) {
     let Some(t) = session.town(town) else { return };
     for (unit, waiting) in pool_by_tier(session, t) {
         let Some(cost) = session.content.unit(&unit).map(|u| u.cost) else {
             continue;
         };
-        let reserve = gold_reserve(session, town);
+        let reserve = if all_in {
+            0
+        } else {
+            gold_reserve(session, town).max(hero_fund(session))
+        };
         barter_for_recruits(session, &cost, reserve, waiting);
         let count = affordable(&cost, &session.current_player().resources, reserve, waiting);
         if count > 0 {
@@ -558,7 +698,7 @@ mod tests {
         s.world.players[0].resources.timber = 100;
         s.world.players[0].resources.stone = 100;
         s.world.players[0].resources.gold = cost + 100;
-        recruit(&mut s, town);
+        recruit(&mut s, town, false);
         assert!(s.world.players[0].resources.gold >= cost);
     }
 
@@ -632,6 +772,53 @@ mod tests {
     }
 
     #[test]
+    fn a_player_without_heroes_saves_up_for_one() {
+        let mut s = two_computers();
+        s.world.heroes.retain(|h| h.owner != PlayerId(0));
+        let town = s
+            .towns
+            .iter()
+            .find(|t| t.owner == Some(PlayerId(0)))
+            .expect("town")
+            .id;
+        s.world.players[0].resources = Resources {
+            gold: HERO_COST + 400,
+            timber: 100,
+            stone: 100,
+            ..Resources::default()
+        };
+        build(&mut s, town);
+        recruit(&mut s, town, false);
+        assert!(s.world.players[0].resources.gold >= HERO_COST);
+        // With the hero in hand, the same gold goes on creatures.
+        s.world.players[0].resources.gold = HERO_COST + 400;
+        s.spawn_hero(
+            PlayerId(0),
+            &s.towns[0].faction.clone(),
+            s.towns[0].position,
+            false,
+        )
+        .expect("hero");
+        let before = s.world.players[0].resources.gold;
+        recruit(&mut s, town, false);
+        assert!(s.world.players[0].resources.gold < before);
+    }
+
+    #[test]
+    fn a_town_under_threat_spends_everything_on_defenders() {
+        let mut s = two_computers();
+        let town = s
+            .towns
+            .iter()
+            .find(|t| t.owner == Some(PlayerId(0)))
+            .expect("town")
+            .id;
+        s.world.players[0].resources = Resources::gold(GOLD_RESERVE + 500);
+        recruit(&mut s, town, true);
+        assert!(s.world.players[0].resources.gold < GOLD_RESERVE);
+    }
+
+    #[test]
     fn hires_a_hero_when_rich_and_the_gate_is_free() {
         let mut s = two_computers();
         let town = s
@@ -651,10 +838,10 @@ mod tests {
                 .count()
         };
         // The starter stands beside the town, so the gate is free for one hire.
-        manage(&mut s, town);
+        manage(&mut s, town, &Threats::none());
         assert_eq!(mine(&s), 2);
         // The new hero now blocks the gate.
-        manage(&mut s, town);
+        manage(&mut s, town, &Threats::none());
         assert_eq!(mine(&s), 2);
     }
 }
