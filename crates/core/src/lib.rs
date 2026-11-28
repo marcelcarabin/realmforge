@@ -251,6 +251,32 @@ pub struct HeroDef {
     #[serde(default)]
     pub starting_spells: Vec<SpellId>,
     pub biography: String,
+    /// What this hero is known for: a starting skill and a lasting perk.
+    #[serde(default)]
+    pub specialty: Option<Specialty>,
+}
+
+/// A hero's lasting special talent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Perk {
+    /// Adds to one creature's attack, defense and speed in battle, and to its upgraded form.
+    Creature { unit: UnitId, attack: i32, defense: i32, speed: i32 },
+    /// Extra gold each day.
+    Gold(i64),
+    /// This many percent more movement each day.
+    Movement(i32),
+    /// This many percent more strength (damage, healing or bonus) for one spell.
+    Spell { spell: SpellId, percent: i32 },
+}
+
+/// What a hero starts out knowing and keeps for good.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Specialty {
+    /// A short title for the UI, e.g. "Drillmaster".
+    pub title: String,
+    /// Learned at rank 1 when the hero joins.
+    pub skill: SkillKind,
+    pub perk: Perk,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -438,6 +464,9 @@ pub struct Hero {
     /// Gold in a chest the hero has opened, still to be kept or traded for experience.
     #[serde(default)]
     pub chest: Option<i64>,
+    /// The hero's specialty perk, copied from its definition so no lookups are needed.
+    #[serde(default)]
+    pub perk: Option<Perk>,
 }
 
 impl Hero {
@@ -454,7 +483,18 @@ impl Hero {
         for s in &self.skills {
             total += s.kind.bonus(s.rank);
         }
+        if let Some(Perk::Gold(gold)) = self.perk {
+            total.gold += gold;
+        }
         total
+    }
+
+    /// Extra movement in percent that the hero's specialty grants.
+    pub fn movement_percent(&self) -> i32 {
+        match self.perk {
+            Some(Perk::Movement(percent)) => percent,
+            _ => 0,
+        }
     }
 
     /// Attributes with artifacts and skills counted: what battles use.
@@ -570,6 +610,7 @@ mod tests {
             skills: vec![],
             skill_offers: vec![],
             chest: None,
+            perk: Some(Perk::Gold(100)),
         };
         assert!(h.learn(SkillKind::Swordcraft));
         assert!(h.learn(SkillKind::Swordcraft));
@@ -583,7 +624,7 @@ mod tests {
         }
         assert!(!h.learn(SkillKind::Scouting), "six skills at most");
         assert_eq!(h.bonus().movement, 150);
-        assert_eq!(h.bonus().gold, 250);
+        assert_eq!(h.bonus().gold, 350, "Estates and the gold perk");
     }
 
     #[test]

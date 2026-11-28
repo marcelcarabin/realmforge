@@ -251,7 +251,22 @@ fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
         None => "Hero",
     };
     ui.text_fit(&format!("Level {} {class}", hero.level), text.x, area.y + ui.s(112.0), SMALL, TAN, text.w);
-    ui.text_fit(&format!("{} experience", hero.experience), text.x, area.y + ui.s(133.0), SMALL, TAN, text.w);
+    // The specialty's title; hovering the portrait or the name tells the rest.
+    let specialty = session.specialty_lines(&hero.def);
+    match &specialty {
+        Some([title, ..]) => ui.text_fit(title, text.x, area.y + ui.s(133.0), SMALL, GOLD, text.w),
+        None => ui.text_fit(&format!("{} experience", hero.experience), text.x, area.y + ui.s(133.0), SMALL, TAN, text.w),
+    }
+    // Drawn last, over the army.
+    let header_tip = ui.hovered(at(ui, area, 16.0, 18.0, 312.0, 122.0)).then(|| {
+        let mut lines = vec![name.clone(), format!("{} experience, {} for the next level", hero.experience, realm_game::experience_for_level(hero.level))];
+        if let Some([title, skill, perk]) = specialty {
+            lines.push(format!("Specialty: {title}"));
+            lines.push(skill);
+            lines.push(perk);
+        }
+        lines
+    });
 
     let a = hero.effective_attributes();
     let base = hero.attributes;
@@ -305,5 +320,8 @@ fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
             let name = session.content.unit(&stack.unit).map_or_else(|| stack.unit.to_string(), |u| u.name.clone());
             ui.tooltip(&[format!("{} x {name}", stack.count)], Rect::new(0.0, 0.0, screen_width(), screen_height()));
         }
+    }
+    if let Some(lines) = header_tip {
+        ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
     }
 }

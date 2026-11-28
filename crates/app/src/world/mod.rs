@@ -12,6 +12,7 @@ mod levelup;
 mod format;
 mod map_draw;
 mod market;
+mod meeting;
 mod menu;
 mod realm;
 mod minimap;
@@ -54,6 +55,16 @@ struct Game<'a> {
     notice: &'a mut Option<String>,
     quit: &'a mut bool,
     quick_battle: &'a mut bool,
+}
+
+/// Opens a meeting of two heroes on the adventure map (for the self-check demos).
+pub fn open_meeting(a: realm_core::HeroId, b: realm_core::HeroId) {
+    STATE.with_borrow_mut(|state| state.adventure.meeting = Some(meeting::Meeting::new(a, b)));
+}
+
+/// Opens the town's recruiting tab (for the self-check demos).
+pub fn open_recruiting(town: realm_core::TownId) {
+    STATE.with_borrow_mut(|state| state.town = town::TownState::recruiting(town));
 }
 
 /// Draws and handles input for every screen except `Screen::Battle`, one frame.

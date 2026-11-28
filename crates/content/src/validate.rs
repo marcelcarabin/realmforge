@@ -3,7 +3,7 @@
 use crate::content::Content;
 use crate::defs::{BuildingDef, BuildingEffect};
 use crate::error::ContentError;
-use realm_core::{Ability, SpellDef, UnitStats};
+use realm_core::{Ability, Perk, ResourceKind, SpellDef, UnitStats};
 use std::collections::{HashMap, HashSet};
 
 /// Highest creature tier and dwelling tier.
@@ -15,7 +15,7 @@ impl Content {
     /// Checks that ids are unique, every reference resolves and the structural rules hold.
     pub fn validate(&self) -> Result<(), ContentError> {
         check_unique("faction", self.factions.iter().map(|f| f.id.as_str()))?;
-        check_unique("unit", self.units.iter().map(|u| u.id.as_str()))?;
+        check_unique("unit", self.units.iter().chain(self.upgrades.iter().map(|u| &u.unit)).map(|u| u.id.as_str()))?;
         check_unique("building", self.buildings.iter().map(|b| b.id.as_str()))?;
         check_unique("spell", self.spells.iter().map(|s| s.id.as_str()))?;
         check_unique("hero", self.heroes.iter().map(|h| h.id.as_str()))?;
@@ -48,6 +48,7 @@ impl Content {
         for unit in &self.units {
             self.check_unit(unit)?;
         }
+        self.check_upgrades()?;
         for building in &self.buildings {
             self.check_building_refs(building)?;
         }
@@ -63,6 +64,59 @@ impl Content {
             for spell in &hero.starting_spells {
                 if self.spell(spell).is_none() {
                     return Err(unknown("spell", spell, &owner));
+                }
+            }
+            match hero.specialty.as_ref().map(|s| &s.perk) {
+                Some(Perk::Creature { unit, .. }) => {
+                    let stats = self.units.iter().find(|u| &u.id == unit).ok_or_else(|| unknown("unit", unit, &owner))?;
+                    if stats.faction != hero.faction {
+                        return Err(invalid(format!("{owner} specialises in `{unit}` of another faction")));
+                    }
+                }
+                Some(Perk::Spell { spell, .. }) if self.spell(spell).is_none() => {
+                    return Err(unknown("spell", spell, &owner));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Each upgrade improves one base creature, keeps its faction and tier, costs at least as
+    /// much of everything, and its dwelling has an upgrade building to unlock it.
+    fn check_upgrades(&self) -> Result<(), ContentError> {
+        let mut seen = HashSet::new();
+        for up in &self.upgrades {
+            let owner = format!("upgrade `{}`", up.unit.id);
+            let base = self.units.iter().find(|u| u.id == up.from).ok_or_else(|| unknown("unit", &up.from, &owner))?;
+            if !seen.insert(up.from.as_str()) {
+                return Err(invalid(format!("`{}` has more than one upgrade", up.from)));
+            }
+            if base.faction != up.unit.faction || base.tier != up.unit.tier {
+                return Err(invalid(format!("{owner} must keep the faction and tier of `{}`", up.from)));
+            }
+            if ResourceKind::ALL.iter().any(|&k| up.unit.cost.get(k) < base.cost.get(k)) {
+                return Err(invalid(format!("{owner} must cost at least as much as `{}`", up.from)));
+            }
+            self.check_unit(&up.unit)?;
+            let unlocked = self.buildings.iter().any(|b| {
+                b.faction.as_ref() == Some(&base.faction)
+                    && matches!(b.effect, BuildingEffect::DwellingUpgrade { tier, .. } if tier == base.tier)
+            });
+            if !unlocked {
+                return Err(invalid(format!("{owner} has no dwelling upgrade building to unlock it")));
+            }
+        }
+        for b in &self.buildings {
+            if let BuildingEffect::DwellingUpgrade { tier, .. } = b.effect {
+                if b.faction.is_none() {
+                    return Err(invalid(format!("building `{}` upgrades a dwelling but has no faction", b.id)));
+                }
+                let needs_dwelling = b.requires.iter().filter_map(|r| self.building(r)).any(|r| {
+                    r.faction == b.faction && r.effect == BuildingEffect::Dwelling { tier }
+                });
+                if !needs_dwelling {
+                    return Err(invalid(format!("building `{}` must require the tier {tier} dwelling", b.id)));
                 }
             }
         }

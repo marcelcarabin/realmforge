@@ -1,4 +1,5 @@
-// Heroes: two to three per faction, both classes represented.
+// Heroes: two to three per faction, both classes represented. Each has a specialty: a skill
+// learned at rank 1 on joining, and a lasting perk.
 [
     (
         id: "kestra_vael",
@@ -8,6 +9,7 @@
         attributes: (might: 3, ward: 2, arcana: 1, lore: 1),
         starting_spells: [],
         biography: "A foundry captain who learned to march in step with the furnaces. She trusts a well-drilled line over any single blade.",
+        specialty: Some((title: "Foundry Drillmaster", skill: Swordcraft, perk: Creature(unit: "emberkin.cinderling", attack: 2, defense: 1, speed: 1))),
     ),
     (
         id: "ignis_morrow",
@@ -17,6 +19,7 @@
         attributes: (might: 1, ward: 1, arcana: 3, lore: 2),
         starting_spells: ["ember_spark", "cinder_surge"],
         biography: "A glassblower's apprentice whose experiments went so well that the workshop still smells of scorched sugar.",
+        specialty: Some((title: "Sparkwright", skill: Sorcery, perk: Spell(spell: "ember_spark", percent: 30))),
     ),
     (
         id: "dorran_slagwell",
@@ -26,6 +29,7 @@
         attributes: (might: 2, ward: 3, arcana: 0, lore: 1),
         starting_spells: [],
         biography: "A slag-hauler who rose from the pits by carrying the heaviest loads without complaint. Miners still tell his stories.",
+        specialty: Some((title: "Pit Foreman", skill: Bulwark, perk: Creature(unit: "emberkin.slag_hauler", attack: 1, defense: 2, speed: 1))),
     ),
     (
         id: "maren_tidewell",
@@ -35,6 +39,7 @@
         attributes: (might: 2, ward: 3, arcana: 1, lore: 1),
         starting_spells: [],
         biography: "Keeper of the seawall gates. She counts the tides by hand and has never once let the water in unannounced.",
+        specialty: Some((title: "Toll Keeper", skill: Estates, perk: Gold(350))),
     ),
     (
         id: "orla_quillmere",
@@ -44,6 +49,7 @@
         attributes: (might: 1, ward: 2, arcana: 3, lore: 2),
         starting_spells: ["tidal_salve", "swift_current"],
         biography: "A lighthouse scribe who reads the currents like handwriting and can tell which wave is coming next.",
+        specialty: Some((title: "Salve Scribe", skill: Mysticism, perk: Spell(spell: "tidal_salve", percent: 40))),
     ),
     (
         id: "brinn_wickhollow",
@@ -53,6 +59,7 @@
         attributes: (might: 3, ward: 2, arcana: 0, lore: 1),
         starting_spells: [],
         biography: "A ranger who was born under an oak and walks the forest paths the way others walk their own house.",
+        specialty: Some((title: "Trailfinder", skill: Pathfinding, perk: Movement(10))),
     ),
     (
         id: "sylvine_ashgrove",
@@ -62,6 +69,7 @@
         attributes: (might: 0, ward: 1, arcana: 4, lore: 3),
         starting_spells: ["bark_sheath", "thorn_snare"],
         biography: "A hedge-speaker who listens to the roots at night and repeats what they say, usually without being asked.",
+        specialty: Some((title: "Barkweaver", skill: Sorcery, perk: Spell(spell: "bark_sheath", percent: 50))),
     ),
     (
         id: "peregrin_moss",
@@ -71,5 +79,6 @@
         attributes: (might: 2, ward: 2, arcana: 1, lore: 2),
         starting_spells: [],
         biography: "A wanderer who keeps a map of every clearing he has slept in and rarely needs to look at it.",
+        specialty: Some((title: "Hawk Friend", skill: Scouting, perk: Creature(unit: "thornfolk.canopy_hawk", attack: 1, defense: 1, speed: 2))),
     ),
 ]

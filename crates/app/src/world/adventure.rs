@@ -61,6 +61,8 @@ pub struct AdventureState {
     surveying: bool,
     /// The briefing for the pending battle: its forecast, worked out once.
     briefing: Option<realm_game::Forecast>,
+    /// Two heroes trading troops and treasures.
+    pub meeting: Option<super::meeting::Meeting>,
 }
 
 impl AdventureState {
@@ -76,7 +78,10 @@ impl AdventureState {
     fn sync(&mut self, session: &GameSession) {
         let me = session.world.current_player;
         if self.viewer != Some(me) {
-            *self = AdventureState { viewer: Some(me), camera: Camera { zoom: self.camera.zoom, ..self.camera }, ..Default::default() };
+            // A meeting of this player's heroes stays open (one set up before the first frame).
+            let mine = |id| session.world.hero(id).is_some_and(|h| h.owner == me);
+            let meeting = self.meeting.filter(|m| m.heroes.iter().all(|&h| mine(h)));
+            *self = AdventureState { viewer: Some(me), camera: Camera { zoom: self.camera.zoom, ..self.camera }, meeting, ..Default::default() };
             if let Some(hero) = session.world.heroes.iter().find(|h| h.owner == me) {
                 self.select(session, hero.id);
             } else if let Some(town) = session.towns.iter().find(|t| t.owner == Some(me)) {
@@ -172,7 +177,8 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
             AdventureEvent::ShrineVisited { .. } | AdventureEvent::Teleported { .. } => cue(Sfx::Spell),
             _ => {}
         }
-        if matches!(event, AdventureEvent::Blocked { .. } | AdventureEvent::ShrineAlreadyVisited { .. })
+        let met = matches!(event, AdventureEvent::Blocked { tile, .. } if meets(session, hero, *tile));
+        if !met && matches!(event, AdventureEvent::Blocked { .. } | AdventureEvent::ShrineAlreadyVisited { .. })
             || (!moved && matches!(event, AdventureEvent::OutOfMovement { .. }))
         {
             cue(Sfx::Error);
@@ -180,6 +186,10 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
         match event {
             AdventureEvent::OutOfMovement { .. } if !moved => {
                 *app.notice = Some("Not enough movement left for that step today.".into());
+            }
+            // Walking up to one of the player's own heroes: the two meet.
+            AdventureEvent::Blocked { tile, .. } if meets(session, hero, *tile) => {
+                state.meeting = session.world.hero_at(*tile).map(|h| super::meeting::Meeting::new(hero, h.id));
             }
             AdventureEvent::Blocked { .. } => *app.notice = Some("The way is blocked.".into()),
             AdventureEvent::ShrineAlreadyVisited { .. } => {
@@ -210,6 +220,11 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
     if let Some(screen) = next {
         go(app, screen);
     }
+}
+
+/// True when `hero` can meet the player's own hero on `tile`.
+fn meets(session: &GameSession, hero: HeroId, tile: Tile) -> bool {
+    session.world.hero_at(tile).is_some_and(|other| session.meet(hero, other.id).is_ok())
 }
 
 /// Recentres only when the hero has walked near the edge of what is shown.
@@ -316,6 +331,13 @@ fn click_tile(app: &mut Game, state: &mut AdventureState, tile: Tile) {
         return;
     }
     if let Some(own) = session.world.hero_at(tile).filter(|h| h.owner == me) {
+        // A hero beside the chosen one: they meet to trade. Any other is chosen instead.
+        if let Some(hero) = state.selected.filter(|&h| meets(session, h, tile)) {
+            state.meeting = Some(super::meeting::Meeting::new(hero, own.id));
+            state.plan = None;
+            cue(Sfx::Page);
+            return;
+        }
         state.selected = Some(own.id);
         state.plan = None;
         return;
@@ -823,6 +845,15 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     let chest = session.world.heroes.iter().find(|h| h.owner == me && h.chest.is_some()).map(|h| h.id);
     if let Some(hero) = chest.filter(|_| session.is_human_turn()) {
         open_chest(ui, session, state, hero);
+        return;
+    }
+    if let Some(mut meeting) = state.meeting.filter(|_| session.is_human_turn()) {
+        still_map(ui, session, state);
+        let (close, notice) = super::meeting::draw(ui, session, &mut meeting);
+        state.meeting = (!close).then_some(meeting);
+        if notice.is_some() {
+            *app.notice = notice;
+        }
         return;
     }
     let waiting = session.world.heroes.iter().find(|h| h.owner == me && !h.skill_offers.is_empty()).map(|h| h.id);

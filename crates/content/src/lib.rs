@@ -10,6 +10,6 @@ mod error;
 mod validate;
 
 pub use content::{Content, RonSources};
-pub use defs::{BuildingDef, BuildingEffect, FactionDef};
+pub use defs::{BuildingDef, BuildingEffect, FactionDef, UpgradeDef};
 pub use error::ContentError;
 pub use validate::{MAX_SPELL_LEVEL, MAX_TIER};

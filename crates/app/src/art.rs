@@ -343,9 +343,10 @@ impl Art {
         }
     }
 
-    /// A creature, facing right; anchored at its feet.
+    /// A creature, facing right; anchored at its feet. An upgraded creature without art of its
+    /// own borrows its base creature's picture (drawn with a badge, see [`upgraded_from`]).
     pub fn unit(&self, id: &UnitId) -> Option<&Sprite> {
-        self.get(&unit_id(id))
+        self.get(&unit_id(id)).or_else(|| upgraded_from(id).and_then(|base| self.get(&unit_id(base))))
     }
 
     /// A hero's square portrait.
@@ -373,6 +374,19 @@ impl Art {
     pub fn backdrop(&self, key: &str) -> Option<&Sprite> {
         self.get(&format!("backdrop/{key}"))
     }
+}
+
+/// The base creature an upgraded creature improves on, from the embedded content; `None` for
+/// base creatures.
+pub fn upgraded_from(id: &UnitId) -> Option<&'static UnitId> {
+    static UPGRADES: std::sync::OnceLock<HashMap<UnitId, UnitId>> = std::sync::OnceLock::new();
+    UPGRADES
+        .get_or_init(|| {
+            realm_content::Content::load_embedded()
+                .map(|c| c.upgrades.into_iter().map(|u| (u.unit.id, u.from)).collect())
+                .unwrap_or_default()
+        })
+        .get(id)
 }
 
 #[cfg(test)]
@@ -561,3 +575,4 @@ mod tests {
         assert_eq!(terrain_key(Terrain::Swamp), "swamp");
     }
 }
+

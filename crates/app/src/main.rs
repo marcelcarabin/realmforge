@@ -32,7 +32,8 @@ fn window_conf() -> Conf {
 async fn main() {
     let mut app = App::new();
     // Self-check hooks, used by the build checks; normal launches ignore them.
-    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup  start a seeded game on that screen
+    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|meet|upgrades|recruits
+    //                                          start a seeded game on that screen
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -180,6 +181,45 @@ mod demo {
                     if which == "levelup" {
                         h.skill_offers.push(vec![SkillKind::Pathfinding, SkillKind::Mysticism]);
                     }
+                }
+            }
+            "meet" => {
+                // A second hero beside the first, both with troops and treasures to trade.
+                let first = s.world.heroes.iter().find(|h| h.owner == me).map(|h| (h.id, h.position)).ok_or(GameError::UnknownHero)?;
+                let spot = first
+                    .1
+                    .neighbors()
+                    .into_iter()
+                    .find(|t| s.world.map.passable(*t) && s.world.hero_at(*t).is_none() && !s.world.objects.contains_key(t))
+                    .ok_or(GameError::NoPath)?;
+                let faction = s.current_player().faction.clone();
+                let second = s.spawn_hero(me, &faction, spot, false)?;
+                let picks: Vec<_> = s.content.artifacts.iter().step_by(5).map(|a| realm_core::Artifact { id: a.id.clone(), bonus: a.bonus }).collect();
+                let first_unit = s.content.units_of(&faction).next().map(|u| u.id.clone());
+                let upgraded = first_unit.and_then(|u| s.content.upgrade_of(&u)).map(|u| u.id.clone());
+                if let Some(h) = s.world.hero_mut(second) {
+                    h.artifacts = picks;
+                    if let Some(up) = upgraded {
+                        h.army.add(&up, 9);
+                    }
+                }
+                crate::world::open_meeting(first.0, second);
+            }
+            "upgrades" | "recruits" => {
+                let town = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| t.id).ok_or(GameError::UnknownTown)?;
+                let faction = s.current_player().faction.clone();
+                let first_unit = s.content.units_of(&faction).next().map(|u| u.id.clone());
+                let t = &mut s.towns[town.0 as usize];
+                for b in ["dwelling_3", "upgrade_1", "upgrade_2"] {
+                    t.built.push(realm_core::BuildingId::new(format!("{faction}.{b}")));
+                }
+                if let Some(unit) = first_unit {
+                    t.garrison.add(&unit, 12);
+                }
+                s.world.players[0].resources.gold += 20_000;
+                app.screen = Screen::Town(town);
+                if which == "recruits" {
+                    crate::world::open_recruiting(town);
                 }
             }
             _ => {}

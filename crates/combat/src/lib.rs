@@ -24,7 +24,7 @@ use realm_core::{UnitId, UnitStats};
 pub use actions::{Action, ActionError, CastTarget};
 pub use ai::choose_action;
 pub use event::{AttackKind, BattleEvent};
-pub use setup::{HeroSetup, SetupError, SideSetup};
+pub use setup::{CreatureBonus, HeroSetup, SetupError, SideSetup};
 pub use state::{
     Battle, BattleOutcome, BattleStack, Buff, BuffKind, Ending, Side, StackId, REGENERATION_ROUNDS,
     ROUND_LIMIT,

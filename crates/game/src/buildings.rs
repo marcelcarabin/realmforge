@@ -18,9 +18,10 @@ impl GameSession {
         .unwrap_or(0)
     }
 
-    /// The spells this town's guild offers at `level` (1 to 4), whether or not it has been
-    /// built that high. They follow from the town and where it lies, so they stay the same
-    /// for a whole game and differ from map to map.
+    /// The spells this town's guild offers at `level` (1 to 4) this week, whether or not it
+    /// has been built that high. Each town ranks a level's spells its own way, so the offer
+    /// differs from map to map; each week the guild moves on to the next spells in its
+    /// ranking, and every other week it offers one more, until it offers them all.
     pub fn guild_spells(&self, town: TownId, level: u8) -> Vec<SpellId> {
         let Some(town) = self.town(town) else {
             return Vec::new();
@@ -37,9 +38,16 @@ impl GameSession {
             .filter(|s| s.level == level)
             .map(|s| &s.id)
             .collect();
-        // Each town ranks the spells of a level its own way and takes the first few.
+        // Each town ranks the spells of a level its own way.
         offered.sort_by_cached_key(|id| (rank(town, id), (*id).clone()));
-        offered.into_iter().take(wanted).cloned().collect()
+        let n = offered.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let week = self.world.date.week().max(1) as usize - 1;
+        let wanted = (wanted + week / 2).min(n);
+        let start = week * wanted.max(1) % n;
+        (0..wanted).map(|i| offered[(start + i) % n].clone()).collect()
     }
 
     /// Every spell the town teaches today, lowest level first.

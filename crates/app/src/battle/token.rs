@@ -213,4 +213,20 @@ pub fn draw_plaque(
     );
     let fill = Color::new(0.95 - 0.55 * health, 0.24 + 0.60 * health, 0.20, a);
     draw_rectangle(bar.x, bar.y, bar.w * health, bar.h, fill);
+
+    // An upgraded creature: a gold chevron on the plaque's far end.
+    if crate::art::upgraded_from(&stack.stats.id).is_some() {
+        let tip = vec2(plate.right() + 1.0 * u, plate.y + 1.0 * u);
+        let tip = match stack.side {
+            Side::Attacker => tip,
+            Side::Defender => vec2(plate.x - 1.0 * u, tip.y),
+        };
+        draw_circle(tip.x, tip.y, 7.0 * u, faded(Color::new(0.08, 0.04, 0.03, 1.0), a));
+        draw_circle(tip.x, tip.y, 5.8 * u, faded(Color::new(0.34, 0.11, 0.06, 1.0), a));
+        for dy in [-1.6 * u, 1.8 * u] {
+            let y = tip.y + dy;
+            draw_line(tip.x - 3.2 * u, y + 1.6 * u, tip.x, y - 1.0 * u, 1.4 * u, faded(skin::GOLD, a));
+            draw_line(tip.x, y - 1.0 * u, tip.x + 3.2 * u, y + 1.6 * u, 1.4 * u, faded(skin::GOLD, a));
+        }
+    }
 }

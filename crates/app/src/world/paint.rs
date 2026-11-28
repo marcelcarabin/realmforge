@@ -58,9 +58,27 @@ pub fn unit_standing(ui: &Ui, id: &UnitId, foot: Vec2, max: Vec2, flip: bool) {
     standing(ui, ui.art.unit(id), id.as_str(), foot, max, flip);
 }
 
-/// A creature fitted into `r`.
+/// A creature fitted into `r`; an upgraded one wears a gold chevron in the top left corner.
 pub fn unit(ui: &Ui, id: &UnitId, r: Rect) {
     fit(ui, ui.art.unit(id), id.as_str(), r);
+    if crate::art::upgraded_from(id).is_some() {
+        upgrade_badge(ui, vec2(r.x + r.w * 0.14, r.y + r.h * 0.16), (r.w.min(r.h) * 0.13).max(ui.s(6.0)));
+    }
+}
+
+/// A gold double chevron centred on `at`, `size` wide on each side: the mark of an upgraded
+/// creature.
+pub fn upgrade_badge(ui: &Ui, at: Vec2, size: f32) {
+    let disc = size * 1.25;
+    draw_circle(at.x, at.y, disc + ui.line(1.5), style::OUTLINE);
+    draw_circle(at.x, at.y, disc, Color::new(0.30, 0.10, 0.06, 0.95));
+    for (dy, colour) in [(-size * 0.28, style::GOLD), (size * 0.32, style::faded(style::GOLD, 0.8))] {
+        let y = at.y + dy;
+        let w = size * 0.62;
+        let pen = (size * 0.24).max(1.5);
+        draw_line(at.x - w, y + w * 0.55, at.x, y - w * 0.15, pen, colour);
+        draw_line(at.x, y - w * 0.15, at.x + w, y + w * 0.55, pen, colour);
+    }
 }
 
 /// The key of a resource's painted pile, mine and icon.

@@ -10,12 +10,14 @@
 //! session, so the same game always plays out the same way. It sees through the fog of war.
 
 mod heroes;
+mod meetings;
 mod strength;
 mod targets;
 #[cfg(test)]
 mod testing;
 mod threats;
 mod towns;
+mod upgrades;
 
 use realm_core::HeroId;
 use realm_game::GameSession;
@@ -46,6 +48,7 @@ pub fn play_turn(session: &mut GameSession) -> AiStatus {
         if !play_heroes(session, &threats, &mut played) {
             return AiStatus::NeedsHumanBattle;
         }
+        meetings::pool_with_main(session);
         towns::manage_all(session, &threats);
     }
     heroes::clear_gates(session);

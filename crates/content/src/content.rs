@@ -1,6 +1,6 @@
 //! The loaded game content and its lookups.
 
-use crate::defs::{BuildingDef, FactionDef};
+use crate::defs::{BuildingDef, FactionDef, UpgradeDef};
 use crate::error::ContentError;
 use realm_core::{ArtifactDef, ArtifactId, BuildingId, FactionId, HeroDef, HeroDefId, SpellDef, SpellId, UnitId, UnitStats};
 use serde::de::DeserializeOwned;
@@ -14,6 +14,8 @@ pub struct RonSources<'a> {
     pub spells: &'a str,
     pub heroes: &'a str,
     pub artifacts: &'a str,
+    /// Upgraded creatures; empty text means none.
+    pub upgrades: &'a str,
 }
 
 /// All game content, parsed and checked. Build it with [`Content::load_embedded`].
@@ -25,6 +27,9 @@ pub struct Content {
     pub spells: Vec<SpellDef>,
     pub heroes: Vec<HeroDef>,
     pub artifacts: Vec<ArtifactDef>,
+    /// Upgraded creatures. Not in `units`, which holds each faction's seven base creatures;
+    /// [`Content::unit`] finds both.
+    pub upgrades: Vec<UpgradeDef>,
 }
 
 impl Content {
@@ -37,6 +42,7 @@ impl Content {
             spells: include_str!("../data/spells.ron"),
             heroes: include_str!("../data/heroes.ron"),
             artifacts: include_str!("../data/artifacts.ron"),
+            upgrades: include_str!("../data/upgrades.ron"),
         })
     }
 
@@ -49,6 +55,7 @@ impl Content {
             spells: parse("spells.ron", src.spells)?,
             heroes: parse("heroes.ron", src.heroes)?,
             artifacts: parse("artifacts.ron", src.artifacts)?,
+            upgrades: if src.upgrades.trim().is_empty() { Vec::new() } else { parse("upgrades.ron", src.upgrades)? },
         };
         content.validate()?;
         Ok(content)
@@ -59,9 +66,27 @@ impl Content {
         self.factions.iter().find(|f| &f.id == id)
     }
 
-    /// The creature type with this id.
+    /// The creature type with this id, base or upgraded.
     pub fn unit(&self, id: &UnitId) -> Option<&UnitStats> {
-        self.units.iter().find(|u| &u.id == id)
+        self.units
+            .iter()
+            .find(|u| &u.id == id)
+            .or_else(|| self.upgrades.iter().map(|u| &u.unit).find(|u| &u.id == id))
+    }
+
+    /// The upgraded form of the base creature `base`, if it has one.
+    pub fn upgrade_of(&self, base: &UnitId) -> Option<&UnitStats> {
+        self.upgrades.iter().find(|u| &u.from == base).map(|u| &u.unit)
+    }
+
+    /// The base creature an upgraded creature improves on; `None` for base creatures.
+    pub fn base_of(&self, upgraded: &UnitId) -> Option<&UnitId> {
+        self.upgrades.iter().find(|u| &u.unit.id == upgraded).map(|u| &u.from)
+    }
+
+    /// The base creature of `unit`: itself unless it is an upgrade.
+    pub fn base_unit<'a>(&'a self, unit: &'a UnitId) -> &'a UnitId {
+        self.base_of(unit).unwrap_or(unit)
     }
 
     /// The building with this id.

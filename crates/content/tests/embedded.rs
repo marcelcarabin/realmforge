@@ -21,7 +21,41 @@ fn embedded_content_loads_with_expected_sizes() {
     assert_eq!(c.units.len(), 21);
     assert_eq!(c.spells.len(), 12);
     assert_eq!(c.heroes.len(), 8);
-    assert_eq!(c.buildings.len(), 31);
+    assert_eq!(c.buildings.len(), 52);
+    assert_eq!(c.upgrades.len(), 21);
+}
+
+#[test]
+fn every_creature_has_a_stronger_upgrade_unlocked_by_its_own_building() {
+    let c = content();
+    for base in &c.units {
+        let up = c.upgrade_of(&base.id).unwrap_or_else(|| panic!("{} has an upgrade", base.id));
+        assert_eq!((up.faction.clone(), up.tier), (base.faction.clone(), base.tier));
+        assert!(up.attack > base.attack && up.hit_points > base.hit_points, "{} is stronger", up.id);
+        assert!(up.cost.gold > base.cost.gold);
+        assert_eq!(c.base_of(&up.id), Some(&base.id));
+        assert_eq!(c.unit(&up.id), Some(up), "lookups find upgrades too");
+        assert!(c.units_of(&base.faction).all(|u| u.id != up.id), "upgrades are not base units");
+        let building = c
+            .buildings
+            .iter()
+            .find(|b| b.faction.as_ref() == Some(&base.faction) && matches!(b.effect, BuildingEffect::DwellingUpgrade { tier, .. } if tier == base.tier))
+            .expect("upgrade building");
+        assert!(building.requires.iter().any(|r| r.as_str().ends_with(&format!("dwelling_{}", base.tier))));
+    }
+}
+
+#[test]
+fn every_hero_has_a_specialty_and_bad_ones_are_refused() {
+    let c = content();
+    assert!(c.heroes.iter().all(|h| h.specialty.is_some()));
+    let mut parts = sources();
+    let before = parts.4.clone();
+    parts.4 = parts.4.replacen("emberkin.cinderling", "tidewardens.shoreling", 1);
+    assert_ne!(parts.4, before);
+    assert!(matches!(load(&parts), Err(ContentError::Invalid(_))), "a creature of another faction");
+    parts.4 = before.replacen("\"ember_spark\", percent", "\"no_spell\", percent", 1);
+    assert!(matches!(load(&parts), Err(ContentError::UnknownReference { .. })));
 }
 
 #[test]
@@ -233,6 +267,7 @@ fn load(parts: &(String, String, String, String, String)) -> Result<Content, Con
         spells: &parts.3,
         heroes: &parts.4,
         artifacts: include_str!("../data/artifacts.ron"),
+        upgrades: include_str!("../data/upgrades.ron"),
     })
 }
 

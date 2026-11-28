@@ -1,6 +1,6 @@
 //! Definitions for factions and town buildings. Units, spells and heroes use `realm_core` types.
 
-use realm_core::{BuildingId, FactionId, Resources, ResourceKind, UnitId};
+use realm_core::{BuildingId, FactionId, Resources, ResourceKind, UnitId, UnitStats};
 use serde::{Deserialize, Serialize};
 
 /// A faction: a name, a rare resource that its top tier needs, and its creatures tier 1 to 7.
@@ -35,7 +35,8 @@ pub struct BuildingDef {
 pub enum BuildingEffect {
     /// Recruits creatures of this tier (1..=7) each week.
     Dwelling { tier: u8 },
-    /// Adds `growth_bonus` creatures per week to the dwelling of this tier.
+    /// Adds `growth_bonus` creatures per week to the dwelling of this tier, and lets the town
+    /// recruit (and upgrade troops to) the upgraded form of its creature.
     DwellingUpgrade { tier: u8, growth_bonus: i32 },
     /// Adds this much to the owner's income every week.
     Income(Resources),
@@ -47,4 +48,14 @@ pub enum BuildingEffect {
     Market,
     /// Lets the owner hire heroes.
     Tavern,
+}
+
+/// The better form of a creature, recruited once its dwelling's upgrade
+/// ([`BuildingEffect::DwellingUpgrade`]) stands. It keeps the base creature's faction and
+/// tier and is not listed among the faction's seven units.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UpgradeDef {
+    /// The creature this one improves on.
+    pub from: UnitId,
+    pub unit: UnitStats,
 }

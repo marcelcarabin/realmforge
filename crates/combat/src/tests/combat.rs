@@ -50,6 +50,21 @@ fn rolled_damage_stays_in_bounds_and_varies() {
 }
 
 #[test]
+fn a_specialty_bonus_lifts_only_its_creature() {
+    let (a, b) = (unit("a"), unit("b"));
+    let boosted = Some(HeroSetup {
+        creature_bonus: vec![crate::CreatureBonus { unit: a.id.clone(), attack: 2, defense: 3, speed: 1 }],
+        ..Default::default()
+    });
+    let battle = with_heroes(&[(&a, 10), (&b, 10)], boosted, &[(&a, 10)], None);
+    let mine: Vec<_> = battle.stacks.iter().filter(|s| s.side == Side::Attacker).collect();
+    assert_eq!((mine[0].stats.attack, mine[0].stats.defense, mine[0].stats.speed), (a.attack + 2, a.defense + 3, a.speed + 1));
+    assert_eq!(mine[1].stats, b, "another creature is untouched");
+    let theirs = battle.stacks.iter().find(|s| s.side == Side::Defender).unwrap();
+    assert_eq!(theirs.stats, a, "the foe's creatures are untouched");
+}
+
+#[test]
 fn hero_might_and_ward_shift_damage() {
     let a = unit("a");
     let hero = |might, ward| {
