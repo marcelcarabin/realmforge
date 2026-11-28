@@ -539,6 +539,16 @@
   ],
   "source": "4:True:isnet-general-use:a4f3276750153987663eb1426caf51fe9933d11d"
  },
+ "object/charm_font": {
+  "file": "object/charm_font.png",
+  "width": 496,
+  "height": 512,
+  "anchor": [
+   250.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:8f52504994c051b62436d6fb7c0f5cf4c1b30c98"
+ },
  "object/chest": {
   "file": "object/chest.png",
   "width": 512,
@@ -548,6 +558,26 @@
    456.0
   ],
   "source": "4:True:isnet-general-use:8c74583762624b1697958dae89526a8f1cf7b7df"
+ },
+ "object/creature_cave": {
+  "file": "object/creature_cave.png",
+  "width": 512,
+  "height": 438,
+  "anchor": [
+   152.5,
+   428.0
+  ],
+  "source": "4:True:isnet-general-use:c5aaf929d96892db7acd271121ae3a7b2464587e"
+ },
+ "object/hermit": {
+  "file": "object/hermit.png",
+  "width": 512,
+  "height": 484,
+  "anchor": [
+   262.0,
+   473.0
+  ],
+  "source": "4:True:isnet-general-use:87e11656ff39c8df906df3c751e647e73ca7dcba"
  },
  "object/hero.emberkin": {
   "file": "object/hero.emberkin.png",
@@ -789,6 +819,16 @@
   ],
   "source": "4:True:isnet-general-use:50a68bc3b8c21261f685f0939f40646718438561"
  },
+ "object/signpost": {
+  "file": "object/signpost.png",
+  "width": 372,
+  "height": 512,
+  "anchor": [
+   185.0,
+   502.0
+  ],
+  "source": "4:True:isnet-general-use:bb2a88f6f5ddf1d321d009697ff047834c072753"
+ },
  "object/town.emberkin": {
   "file": "object/town.emberkin.png",
   "width": 512,
@@ -879,6 +919,16 @@
   ],
   "source": "4:True:isnet-general-use:1febcf9a4517d6e54eda6de25ef932c91488c97d"
  },
+ "object/watermill": {
+  "file": "object/watermill.png",
+  "width": 512,
+  "height": 437,
+  "anchor": [
+   288.5,
+   427.0
+  ],
+  "source": "4:True:isnet-general-use:3ce43cfd496be657d9d3f19716557bbf0da230b2"
+ },
  "object/wellspring": {
   "file": "object/wellspring.png",
   "width": 512,
@@ -888,6 +938,16 @@
    352.0
   ],
   "source": "4:True:isnet-general-use:8b18050ce17b95c6c5c84baa47d8041791f6621a"
+ },
+ "object/windmill": {
+  "file": "object/windmill.png",
+  "width": 410,
+  "height": 512,
+  "anchor": [
+   195.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:f93beddbc9c0fd383c2763223bc1818090eeec7c"
  },
  "portrait/brinn_wickhollow": {
   "file": "portrait/brinn_wickhollow.png",
