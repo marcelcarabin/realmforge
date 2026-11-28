@@ -47,13 +47,20 @@ thread_local! {
 /// Seconds between zoom steps, so that one trackpad swipe does not run through them all.
 const ZOOM_REPEAT: f64 = 0.18;
 
-/// The in-game menu: back to the map, save, the settings, or leave.
+/// The in-game menu: back to the map, save, the settings, restart, or leave.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GameMenu {
     /// The settings are open in its place.
     pub settings: bool,
-    /// Main Menu was pressed once; a second press leaves.
-    pub leaving: bool,
+    /// A button that throws progress away was pressed once; a second press goes ahead.
+    pub asking: Option<Asking>,
+}
+
+/// What the in-game menu waits to be told twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asking {
+    Restart,
+    Leave,
 }
 
 #[derive(Default)]
@@ -766,7 +773,14 @@ fn describe(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> Vec<S
             vec![format!("Shrine of {attribute:?}"), format!("+{amount} {attribute:?}, once per hero")]
         }
         MapObject::Portal { .. } => vec!["Portal".to_string()],
-        other => sites::describe(session, other, selected),
+        other => {
+            let mut lines = sites::describe(session, other, selected);
+            // A scenario's guardian looks like any guard: say which it is.
+            if let Some(name) = session.guardian_at(tile) {
+                lines.insert(0, format!("{name}, the guardian you seek"));
+            }
+            lines
+        }
     }
 }
 
@@ -1289,8 +1303,25 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     }
 }
 
-/// The in-game menu over the map at rest: back to the map, save, the settings, or leave for
-/// the title screen (pressed twice, as unsaved progress is lost).
+/// Begins the running game again from its first day: the same players and map or scenario,
+/// at the same difficulty and for the same goal.
+fn restart(app: &mut Game, state: &mut AdventureState) {
+    let Some(origin) = app.session.as_ref().and_then(|s| s.origin()).cloned() else { return };
+    let Some(content) = super::load_content(app) else { return };
+    match GameSession::from_origin(content, &origin) {
+        Ok(session) => {
+            *state = AdventureState::default();
+            let screen = flow::entry_screen(&session);
+            *app.session = Some(session);
+            *app.notice = None;
+            go(app, screen);
+        }
+        Err(e) => *app.notice = Some(format!("Could not restart: {e}")),
+    }
+}
+
+/// The in-game menu over the map at rest: back to the map, save, the settings, restart, or
+/// leave for the title screen. The last two are pressed twice, as unsaved progress is lost.
 fn game_menu(app: &mut Game, state: &mut AdventureState, ui: &mut Ui, mut menu: GameMenu) {
     let Some(session) = &*app.session else { return };
     still_map(ui, session, state);
@@ -1304,34 +1335,55 @@ fn game_menu(app: &mut Game, state: &mut AdventureState, ui: &mut Ui, mut menu: 
         return;
     }
     let day = session.world.date;
-    ui.panel(ui.frame_rect(560.0, 250.0, 320.0, if menu.leaving { 360.0 } else { 326.0 }));
-    ui.display("Menu", ui.frame_rect(560.0, 266.0, 320.0, 48.0), HEADING + 6.0, style::GOLD);
+    // Games saved before their beginning was kept cannot be restarted.
+    let restartable = session.origin().is_some();
+    let rows = 4.0 + f32::from(u8::from(restartable));
+    let note = if menu.asking.is_some() { 34.0 } else { 0.0 };
+    ui.panel(ui.frame_rect(560.0, 230.0, 320.0, 110.0 + rows * 54.0 + note));
+    ui.display("Menu", ui.frame_rect(560.0, 246.0, 320.0, 48.0), HEADING + 6.0, style::GOLD);
     let when = format!("Week {}, Day {}", day.week(), day.day_of_week());
-    ui.text_centered(&when, ui.frame_rect(560.0, 314.0, 320.0, 24.0), TINY + 1.0, TAN);
-    let button = |ui: &Ui, row: f32| ui.frame_rect(600.0, 352.0 + row * 54.0, 240.0, 42.0);
+    ui.text_centered(&when, ui.frame_rect(560.0, 294.0, 320.0, 24.0), TINY + 1.0, TAN);
+    let button = |ui: &Ui, row: f32| ui.frame_rect(600.0, 332.0 + row * 54.0, 240.0, 42.0);
     let back = ui.button(button(ui, 0.0), "Return to the Map", true);
     if ui.button(button(ui, 1.0), "Save Game", true) {
-        menu.leaving = false;
+        menu.asking = None;
         save_game(app);
     }
     if ui.button(button(ui, 2.0), "Settings", true) {
-        menu.leaving = false;
+        menu.asking = None;
         menu.settings = true;
     }
-    let leave = button(ui, 3.0);
-    if ui.button(leave, if menu.leaving { "Leave without saving?" } else { "Main Menu" }, true) {
-        if menu.leaving {
+    if restartable {
+        let r = button(ui, 3.0);
+        let asked = menu.asking == Some(Asking::Restart);
+        if ui.button(r, if asked { "Restart from day 1?" } else { "Restart" }, true) {
+            if asked {
+                restart(app, state);
+                return;
+            }
+            menu.asking = Some(Asking::Restart);
+        }
+        if menu.asking == Some(Asking::Restart) {
+            style::gold_edge(r, ui.line(1.6));
+        }
+    }
+    let leave = button(ui, rows - 1.0);
+    let asked = menu.asking == Some(Asking::Leave);
+    if ui.button(leave, if asked { "Leave without saving?" } else { "Main Menu" }, true) {
+        if asked {
             *app.session = None;
             *app.notice = None;
             state.game_menu = None;
             go(app, Screen::MainMenu);
             return;
         }
-        menu.leaving = true;
+        menu.asking = Some(Asking::Leave);
     }
-    if menu.leaving {
+    if menu.asking == Some(Asking::Leave) {
         style::gold_edge(leave, ui.line(1.6));
-        let r = ui.frame_rect(560.0, 564.0, 320.0, 24.0);
+    }
+    if menu.asking.is_some() {
+        let r = ui.frame_rect(560.0, 328.0 + rows * 54.0, 320.0, 24.0);
         ui.text_centered("Progress since the last save will be lost.", r, TINY, style::BAD);
     }
     state.game_menu = if back || is_key_pressed(KeyCode::Escape) { None } else { Some(menu) };

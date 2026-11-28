@@ -29,7 +29,7 @@ impl GameSession {
 
     /// Lairs fill up and wellsprings refill. Run at the start of every week, and once when
     /// the game begins so that lairs are stocked from the first day.
-    pub(super) fn refresh_sites(&mut self) {
+    pub(crate) fn refresh_sites(&mut self) {
         let growth: Vec<(UnitId, u32)> =
             self.content.units.iter().map(|u| (u.id.clone(), self.lair_growth(&u.id))).collect();
         self.world.refresh_sites(|unit| growth.iter().find(|(u, _)| u == unit).map_or(1, |(_, g)| *g));

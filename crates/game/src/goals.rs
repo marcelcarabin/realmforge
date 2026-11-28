@@ -25,6 +25,9 @@ pub enum Goal {
     TreasureHunt,
     /// Have the best score when day [`SURVIVAL_DAY`] dawns.
     Survival,
+    /// A hand-made scenario's own victory and defeat (see [`crate::story`]). Not offered for
+    /// random maps, so it is not in [`Goal::ALL`].
+    Story,
 }
 
 impl Goal {
@@ -36,6 +39,7 @@ impl Goal {
             Goal::HoldCapital => "Capital",
             Goal::TreasureHunt => "Treasure",
             Goal::Survival => "Survival",
+            Goal::Story => "Scenario",
         }
     }
 
@@ -49,6 +53,7 @@ impl Goal {
                 "Survival: lead the realm when week {} ends. Towns count 3, heroes 1.",
                 (SURVIVAL_DAY - 1) / 7
             ),
+            Goal::Story => "Scenario: meet the story's own goal.".into(),
         }
     }
 }
@@ -67,6 +72,9 @@ pub struct GoalState {
     /// Set once the goal has been met; it does not change after.
     #[serde(default)]
     pub won: Option<PlayerId>,
+    /// The scenario's rules, for [`Goal::Story`].
+    #[serde(default)]
+    pub story: Option<crate::story::Story>,
 }
 
 /// One ruler's standing towards the goal, for the overview.
@@ -89,6 +97,14 @@ pub(crate) fn central_town(session: &GameSession) -> Option<TownId> {
 impl GameSession {
     pub fn goal(&self) -> Goal {
         self.scenario.goal.goal
+    }
+
+    /// What it takes to win this game, in a sentence or two.
+    pub fn goal_about(&self) -> String {
+        match self.goal() {
+            Goal::Story => self.story_about(),
+            goal => goal.about(),
+        }
     }
 
     /// The capital of a Hold the Capital game.
@@ -156,6 +172,9 @@ impl GameSession {
     pub(crate) fn goal_winner(&self) -> Option<PlayerId> {
         if let Some(won) = self.scenario.goal.won {
             return Some(won);
+        }
+        if self.goal() == Goal::Story {
+            return self.story_winner();
         }
         if self.goal() == Goal::TreasureHunt {
             return self
@@ -225,6 +244,14 @@ impl GameSession {
                 .map(|p| Standing { player: p.id, value: self.treasures_of(p.id) as u32, target: TREASURES as u32 })
                 .collect(),
             Goal::Survival => alive.map(|p| Standing { player: p.id, value: self.score_of(p.id), target: 0 }).collect(),
+            // Only the human works towards a scenario's aim, and only gold can be counted.
+            Goal::Story => match self.story().map(|s| &s.aim) {
+                Some(&crate::story::Aim::Gold(gold)) => alive
+                    .filter(|p| p.controller == realm_core::Controller::Human)
+                    .map(|p| Standing { player: p.id, value: u32::try_from(p.resources.gold).unwrap_or(0), target: u32::try_from(gold).unwrap_or(u32::MAX) })
+                    .collect(),
+                _ => Vec::new(),
+            },
         }
     }
 
@@ -257,15 +284,19 @@ impl GameSession {
                 let left = SURVIVAL_DAY.saturating_sub(self.world.date.day);
                 format!("Goal: lead in {left} days - score {value}, best rival {best_rival}")
             }
+            Goal::Story => self.story_line(),
         }
     }
 
     /// Why the game was won, for the victory screen.
     pub fn victory_reason(&self) -> Option<String> {
+        if self.goal() == Goal::Story {
+            return self.story_reason();
+        }
         let won = self.scenario.goal.won.or_else(|| self.goal_winner())?;
         let name = self.world.player(won).map_or(String::new(), |p| p.name.clone());
         Some(match self.goal() {
-            Goal::Conquest => return None,
+            Goal::Conquest | Goal::Story => return None,
             Goal::HoldCapital => format!("{name} held the capital for {HOLD_DAYS} days."),
             Goal::TreasureHunt => format!("{name} gathered {TREASURES} treasures."),
             Goal::Survival => format!("{name} led the realm when time ran out."),
