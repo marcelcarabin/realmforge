@@ -5,8 +5,8 @@ use realm_core::Tile;
 use std::ops::Range;
 
 /// Zoom is the side of a tile in design units.
-pub const MIN_ZOOM: f32 = 40.0;
-pub const MAX_ZOOM: f32 = 160.0;
+pub const MIN_ZOOM: f32 = 24.0;
+pub const MAX_ZOOM: f32 = 120.0;
 /// Games open zoomed all the way out.
 const DEFAULT_ZOOM: f32 = MIN_ZOOM;
 /// How much one notch of the wheel changes the zoom.
