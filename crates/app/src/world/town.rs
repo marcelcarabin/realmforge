@@ -717,7 +717,11 @@ fn recruit_list(
     } else {
         let cost = upgradable.iter().fold(Resources::default(), |sum, (_, _, c)| sum + *c);
         let bar = Rect::new(area.x, area.bottom() - 40.0, area.w, 36.0);
-        let label = format!("Upgrade troops ({}): {}", upgradable.len(), cost_text(&cost));
+        let label = if session.current_player().resources.covers(&cost) {
+            format!("Upgrade troops ({}): {}", upgradable.len(), cost_text(&cost))
+        } else {
+            format!("Upgrade troops: as many as you can pay for (all: {})", cost_text(&cost))
+        };
         if ui.button(ui.rect(bar.x, bar.y, bar.w, bar.h), &label, true) {
             command = Some(Command::UpgradeAll);
         }

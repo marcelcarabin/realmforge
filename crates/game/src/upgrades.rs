@@ -91,9 +91,11 @@ impl GameSession {
         Ok(())
     }
 
-    /// Upgrades the whole stack in `slot` of the garrison or of a hero in the town, paying the
-    /// difference in price. It merges with a stack of the upgraded creature already there.
-    pub fn upgrade_stack(&mut self, town: TownId, holder: Holder, slot: usize) -> Result<(), GameError> {
+    /// Upgrades the stack in `slot` of the garrison or of a hero in the town, paying the
+    /// difference in price: all of it, or as many creatures as the treasury covers. The
+    /// upgraded creatures join a stack of their kind already there; a part upgraded alone
+    /// needs a free slot. Returns how many creatures were upgraded.
+    pub fn upgrade_stack(&mut self, town: TownId, holder: Holder, slot: usize) -> Result<u32, GameError> {
         if self.battle.is_some() {
             return Err(GameError::BattleInProgress);
         }
@@ -119,25 +121,44 @@ impl GameSession {
         if !self.has_upgrade_for(town, &stack.unit) {
             return Err(GameError::Transfer("build the dwelling's upgrade first"));
         }
-        let cost = self.upgrade_cost(&stack.unit, stack.count).unwrap_or_default();
+        let each = self.upgrade_cost(&stack.unit, 1).unwrap_or_default();
         let stock = self.world.player(owner).map(|p| p.resources).unwrap_or_default();
-        if !stock.covers(&cost) {
+        let affordable = ResourceKind::ALL
+            .into_iter()
+            .filter(|&k| each.get(k) > 0)
+            .map(|k| u32::try_from(stock.get(k).max(0) / each.get(k)).unwrap_or(u32::MAX))
+            .min()
+            .unwrap_or(u32::MAX);
+        let n = affordable.min(stack.count);
+        if n == 0 {
             return Err(GameError::Recruit(RecruitError::CannotAfford));
         }
+        let joins = army.slots.iter().flatten().any(|s| s.unit == up);
+        if n < stack.count && !joins && army.slots.iter().all(Option::is_some) {
+            return Err(GameError::Transfer("no free slot for the upgraded creatures"));
+        }
+        let cost = each.scaled(i64::from(n));
         let army = match holder {
             Holder::Garrison => &mut self.towns[town.0 as usize].garrison,
             Holder::Hero(id) => &mut self.world.hero_mut(id).ok_or(GameError::UnknownHero)?.army,
         };
-        army.slots[slot] = None;
-        let merged = army.slots.iter_mut().flatten().find(|s| s.unit == up);
-        match merged {
-            Some(s) => s.count += stack.count,
-            None => army.slots[slot] = Some(realm_core::Stack { unit: up, count: stack.count }),
+        if n == stack.count {
+            army.slots[slot] = None;
+        } else if let Some(s) = army.slots[slot].as_mut() {
+            s.count -= n;
+        }
+        let upgraded = realm_core::Stack { unit: up.clone(), count: n };
+        if let Some(s) = army.slots.iter_mut().flatten().find(|s| s.unit == up) {
+            s.count += n;
+        } else if army.slots[slot].is_none() {
+            army.slots[slot] = Some(upgraded);
+        } else if let Some(free) = army.slots.iter_mut().find(|s| s.is_none()) {
+            *free = Some(upgraded);
         }
         if let Some(p) = self.world.player_mut(owner) {
             p.resources -= cost;
         }
-        Ok(())
+        Ok(n)
     }
 
     /// Every stack in the town (garrison and visiting hero) that could be upgraded here, with
@@ -160,8 +181,8 @@ impl GameSession {
         found
     }
 
-    /// Upgrades every stack in the town that the treasury can pay for, cheapest first.
-    /// Returns how many stacks were upgraded.
+    /// Upgrades every stack in the town that the treasury can pay for, cheapest first; the
+    /// last may be upgraded in part. Returns how many stacks were upgraded, wholly or in part.
     pub fn upgrade_all(&mut self, town: TownId) -> u32 {
         let mut done = 0;
         let mut todo = self.upgradable_stacks(town);
@@ -256,5 +277,22 @@ mod tests {
         rich(&mut s);
         assert_eq!(s.upgrade_all(town), 1);
         assert_eq!(s.world.hero(hero).unwrap().army.slots[slot].as_ref().unwrap().unit.as_str(), UP);
+    }
+
+    #[test]
+    fn a_stack_too_dear_to_upgrade_whole_is_upgraded_in_part() {
+        let (mut s, town) = game();
+        rich(&mut s);
+        s.build(town, &BuildingId::new("emberkin.upgrade_1")).unwrap();
+        s.towns[town.0 as usize].garrison = realm_core::Army::default();
+        s.towns[town.0 as usize].garrison.add(&realm_core::UnitId::new(BASE), 10);
+        let each = s.upgrade_cost(&realm_core::UnitId::new(BASE), 1).unwrap();
+        s.world.players[0].resources = each.scaled(4);
+        assert_eq!(s.upgrade_stack(town, Holder::Garrison, 0), Ok(4));
+        let g = &s.towns[town.0 as usize].garrison;
+        let count = |id: &str| g.slots.iter().flatten().find(|x| x.unit.as_str() == id).map_or(0, |x| x.count);
+        assert_eq!((count(BASE), count(UP)), (6, 4));
+        assert_eq!(s.world.players[0].resources, Resources::default());
+        assert_eq!(s.upgrade_stack(town, Holder::Garrison, 0), Err(GameError::Recruit(RecruitError::CannotAfford)));
     }
 }
