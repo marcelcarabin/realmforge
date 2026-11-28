@@ -37,6 +37,7 @@ async fn main() {
     //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
     //   REALMFORGE_DEMO=meet|upgrades|recruits  hero meetings and town upgrades
+    //   REALMFORGE_DEMO=open  the whole map revealed
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -263,6 +264,11 @@ mod demo {
                 }
             }
             "newgame" => app.screen = Screen::NewGame,
+            "open" => {
+                // The whole map in view, to judge how it reads.
+                let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
+                s.world.reveal(me, Tile::new(w / 2, h / 2), w.max(h));
+            }
             "week" => {
                 // Play on into week two: its event is announced.
                 while s.world.date.day < 8 || s.world.current_player != me {

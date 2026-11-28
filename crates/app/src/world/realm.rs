@@ -152,7 +152,7 @@ pub fn overview(ui: &mut Ui, session: &GameSession) -> Option<RealmAction> {
         let swatch = ui.rect(left + 28.0, y + 8.0, 22.0, 22.0);
         style::round_rect(swatch, ui.s(4.0), colour, style::mix(colour, style::OUTLINE, 0.4));
         style::round_ring(swatch, ui.s(4.0), ui.line(1.5), GOLD, style::BRASS_DARK);
-        let name = if block.owner == Some(me) { format!("{} (you)", block.title) } else { block.title.clone() };
+        let name = if block.owner == Some(me) && block.title != "You" { format!("{} (you)", block.title) } else { block.title.clone() };
         let at = ui.rect(left + 62.0, y + 28.0, 0.0, 0.0);
         ui.heading(&name, at.x, at.y, BODY, ui.s(300.0));
         let (summary, tint) = if block.defeated { ("Defeated".to_string(), BAD) } else { (block.summary.clone(), TAN) };

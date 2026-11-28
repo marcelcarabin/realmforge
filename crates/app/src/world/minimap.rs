@@ -44,7 +44,7 @@ impl Minimap {
 
 /// Pixels of the chart's picture along one side of a tile: enough that kinds of land meet
 /// crisply, with filtering to soften the steps.
-const DETAIL: u32 = 4;
+const DETAIL: u32 = 8;
 
 /// The colour of a tile on the chart. Unexplored land is only sketched, faintly and
 /// without its roads.
@@ -54,6 +54,91 @@ pub fn chart_colour(kind: Terrain, road: bool, explored: bool) -> Color {
         (true, false) => terrain::color(kind),
         (false, _) => Color::new(0.13, 0.11, 0.10, 1.0),
     }
+}
+
+/// The chart as a picture: neighbouring kinds of land blend into each other, a faint grain
+/// keeps large areas from looking flat, and roads run as thin lines from tile to tile.
+fn paint_chart(world: &World, viewer: PlayerId) -> Option<Image> {
+    let (width, height) = (world.map.width as i32, world.map.height as i32);
+    let mut image = Image::gen_image_color(
+        u16::try_from(width as u32 * DETAIL).ok()?,
+        u16::try_from(height as u32 * DETAIL).ok()?,
+        fog::MIST,
+    );
+    let ground = |x: i32, y: i32| {
+        let t = Tile::new(x.clamp(0, width - 1), y.clamp(0, height - 1));
+        world.map.terrain(t).map_or(fog::MIST, |kind| chart_colour(kind, false, world.visible(viewer, t)))
+    };
+    let road = |x: i32, y: i32| {
+        let t = Tile::new(x, y);
+        world.map.contains(t) && world.map.has_road(t) && world.visible(viewer, t)
+    };
+    let detail = DETAIL as f32;
+    for py in 0..height * DETAIL as i32 {
+        for px in 0..width * DETAIL as i32 {
+            // Tile space, sampled between tile centres so colours meet halfway.
+            // Wobbled by smooth noise, so borders between kinds of land meander like coasts.
+            let (sx, sy) = (px as f32 / detail * 1.7, py as f32 / detail * 1.7);
+            let (wx, wy) = (value_noise(sx, sy) - 0.5, value_noise(sx + 31.7, sy + 12.3) - 0.5);
+            let (u, v) = ((px as f32 + 0.5) / detail - 0.5 + wx * 0.9, (py as f32 + 0.5) / detail - 0.5 + wy * 0.9);
+            let (x0, y0) = (u.floor() as i32, v.floor() as i32);
+            let (fx, fy) = (smooth(u - u.floor()), smooth(v - v.floor()));
+            let mix = |a: Color, b: Color, k: f32| {
+                Color::new(a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, 1.0)
+            };
+            let top = mix(ground(x0, y0), ground(x0 + 1, y0), fx);
+            let bottom = mix(ground(x0, y0 + 1), ground(x0 + 1, y0 + 1), fx);
+            let mut paint = mix(top, bottom, fy);
+            let grain = 1.0 + (grain(px, py) - 0.5) * 0.10;
+            paint = Color::new(paint.r * grain, paint.g * grain, paint.b * grain, 1.0);
+            let (tx, ty) = (px / DETAIL as i32, py / DETAIL as i32);
+            if road(tx, ty) && on_road(px % DETAIL as i32, py % DETAIL as i32, |dx, dy| road(tx + dx, ty + dy)) {
+                paint = style::BRASS;
+            }
+            image.set_pixel(px as u32, py as u32, paint);
+        }
+    }
+    Some(image)
+}
+
+fn smooth(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Smooth noise in 0..1, one random value per whole coordinate, eased in between.
+fn value_noise(x: f32, y: f32) -> f32 {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (smooth(x - x0), smooth(y - y0));
+    let at = |dx: i32, dy: i32| grain(x0 as i32 + dx, y0 as i32 + dy);
+    let top = at(0, 0) + (at(1, 0) - at(0, 0)) * fx;
+    let bottom = at(0, 1) + (at(1, 1) - at(0, 1)) * fx;
+    top + (bottom - top) * fy
+}
+
+/// A steady pseudo-random value in 0..1 for a pixel.
+fn grain(x: i32, y: i32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263);
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    (h >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// Whether pixel (`x`, `y`) of a road tile lies on the road: a small knot in the middle and
+/// arms towards each neighbouring road tile, diagonals included.
+fn on_road(x: i32, y: i32, road_at: impl Fn(i32, i32) -> bool) -> bool {
+    let c = DETAIL as f32 / 2.0 - 0.5;
+    let (dx, dy) = (x as f32 - c, y as f32 - c);
+    if dx.abs() <= 1.0 && dy.abs() <= 1.0 {
+        return true;
+    }
+    [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().any(|(nx, ny)| {
+        if !road_at(nx, ny) {
+            return false;
+        }
+        let dir = vec2(nx as f32, ny as f32).normalize();
+        let along = dx * dir.x + dy * dir.y;
+        let across = (dx * dir.y - dy * dir.x).abs();
+        along >= 0.0 && across <= 0.8
+    })
 }
 
 /// The painted ground of the whole map, rebuilt only when more has been explored.
@@ -77,20 +162,7 @@ impl Overview {
         let explored = tiles().filter(|&t| world.visible(viewer, t)).count();
         let key = Key { viewer, explored, width, height };
         if self.cache.as_ref().is_none_or(|(old, _)| *old != key) {
-            let mut image = Image::gen_image_color(
-                u16::try_from(width * DETAIL).ok()?,
-                u16::try_from(height * DETAIL).ok()?,
-                fog::MIST,
-            );
-            for t in tiles() {
-                let Some(kind) = world.map.terrain(t) else { continue };
-                let paint = chart_colour(kind, world.map.has_road(t), world.visible(viewer, t));
-                for dy in 0..DETAIL {
-                    for dx in 0..DETAIL {
-                        image.set_pixel(t.x as u32 * DETAIL + dx, t.y as u32 * DETAIL + dy, paint);
-                    }
-                }
-            }
+            let image = paint_chart(world, viewer)?;
             let texture = Texture2D::from_image(&image);
             texture.set_filter(FilterMode::Linear);
             self.cache = Some((key, texture));
