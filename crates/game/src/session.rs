@@ -934,17 +934,23 @@ impl GameSession {
         let carried: Vec<ArtifactId> = h.artifacts.iter().map(|a| a.id.clone()).collect();
         let full = h.artifacts.len() >= MAX_ARTIFACTS;
         let owner = h.owner;
-        let pool: Vec<_> = self
-            .content
-            .artifacts
-            .iter()
-            .filter(|a| a.rarity == rarity && !carried.contains(&a.id))
-            .map(|a| (a.id.clone(), a.name.clone(), a.bonus))
-            .collect();
+        // Prefer the rolled rarity; failing that, anything the hero does not carry yet.
+        let unseen = |a: &&realm_core::ArtifactDef| !carried.contains(&a.id);
+        let mut pool: Vec<_> = self.content.artifacts.iter().filter(unseen).filter(|a| a.rarity == rarity).collect();
         if pool.is_empty() {
+            pool = self.content.artifacts.iter().filter(unseen).collect();
+        }
+        let pool: Vec<_> = pool.into_iter().map(|a| (a.id.clone(), a.name.clone(), a.bonus, a.rarity)).collect();
+        if pool.is_empty() {
+            let gold = 750 * i64::from(rarity);
+            if let Some(p) = self.world.player_mut(owner) {
+                p.resources.gold += gold;
+            }
+            let hero_name = self.hero_name(hero);
+            self.log(format!("{hero_name} finds a treasure already owned: sold for {gold} gold."));
             return;
         }
-        let (id, name, bonus) = pool[self.roll(pool.len() as u64) as usize].clone();
+        let (id, name, bonus, rarity) = pool[self.roll(pool.len() as u64) as usize].clone();
         let hero_name = self.hero_name(hero);
         if full {
             let gold = 750 * i64::from(rarity);
@@ -963,14 +969,27 @@ impl GameSession {
     /// The victor takes what the beaten hero carried, as far as there is room.
     fn seize_artifacts(&mut self, loser: HeroId, victor: HeroId) {
         let Some(spoils) = self.world.hero_mut(loser).map(|h| std::mem::take(&mut h.artifacts)) else { return };
-        let mut taken = 0;
+        let rarity_of = |a: &Artifact| self.content.artifact(&a.id).map_or(1, |d| i64::from(d.rarity));
+        let prices: Vec<i64> = spoils.iter().map(rarity_of).collect();
+        let (mut taken, mut sold) = (0, 0i64);
+        let mut owner = None;
         if let Some(v) = self.world.hero_mut(victor) {
-            for a in spoils {
+            owner = Some(v.owner);
+            for (a, rarity) in spoils.into_iter().zip(prices) {
                 if v.artifacts.len() < MAX_ARTIFACTS && !v.artifacts.iter().any(|c| c.id == a.id) {
                     v.artifacts.push(a);
                     taken += 1;
+                } else {
+                    sold += 750 * rarity;
                 }
             }
+        }
+        if let (Some(owner), true) = (owner, sold > 0) {
+            if let Some(p) = self.world.player_mut(owner) {
+                p.resources.gold += sold;
+            }
+            let name = self.hero_name(victor);
+            self.log(format!("{name} sells spoils with no room for them: {sold} gold."));
         }
         if taken > 0 {
             let name = self.hero_name(victor);
@@ -1018,6 +1037,10 @@ impl GameSession {
             return;
         }
         let rank = h.skill_rank(kind);
+        let (owner, at, sight) = (h.owner, h.position, realm_adventure::hero_sight(h));
+        if kind == SkillKind::Scouting {
+            self.world.reveal(owner, at, sight);
+        }
         let name = self.hero_name(hero);
         self.log(format!("{name} {} {}.", if rank == 1 { "learns" } else { "improves" }, kind.name()));
     }
@@ -1031,10 +1054,19 @@ impl GameSession {
         if !h.skill_offers.first().is_some_and(|o| o.contains(&kind)) {
             return Err(GameError::NoSkillChoice);
         }
-        if let Some(h) = self.world.hero_mut(hero) {
-            h.skill_offers.remove(0);
-        }
+        let later = match self.world.hero_mut(hero) {
+            Some(h) => {
+                h.skill_offers.remove(0);
+                std::mem::take(&mut h.skill_offers).len()
+            }
+            None => 0,
+        };
         self.apply_skill(hero, kind);
+        // Later choices were rolled before this one; roll them again against what the hero
+        // knows now, so none offers a skill it can no longer take.
+        for _ in 0..later {
+            self.offer_skills(hero);
+        }
         Ok(())
     }
 
@@ -1232,6 +1264,26 @@ mod tests {
         s.seize_artifacts(red, blue);
         assert!(s.world.hero(red).unwrap().artifacts.is_empty());
         assert_eq!(s.world.hero(blue).unwrap().artifacts.len(), 2);
+    }
+
+    #[test]
+    fn later_offers_follow_earlier_choices() {
+        let mut s = two_player([Controller::Human, Controller::Human]);
+        let red = s.world.heroes[0].id;
+        {
+            let h = s.world.hero_mut(red).unwrap();
+            for k in [SkillKind::Swordcraft, SkillKind::Bulwark, SkillKind::Sorcery, SkillKind::Estates] {
+                h.learn(k);
+            }
+            h.learn(SkillKind::Swordcraft);
+            h.skill_offers = vec![vec![SkillKind::Swordcraft, SkillKind::Learning], vec![SkillKind::Swordcraft, SkillKind::Scouting]];
+        }
+        s.choose_skill(red, SkillKind::Swordcraft).unwrap();
+        let h = s.world.hero(red).unwrap();
+        assert_eq!(h.skill_rank(SkillKind::Swordcraft), 3);
+        assert_eq!(h.skill_offers.len(), 1, "the second choice is still owed");
+        assert!(!h.skill_offers[0].contains(&SkillKind::Swordcraft), "re-rolled without the capped skill");
+        assert!(h.skill_offers[0].iter().all(|k| h.learnable().contains(k)));
     }
 
     #[test]

@@ -22,10 +22,14 @@ pub fn choice(ui: &mut Ui, hero: &Hero, name: &str) -> Option<SkillKind> {
     paint::portrait(ui, &hero.def, face);
     style::brass_frame(face, ui.line(2.0));
     let at = ui.rect(left + 132.0, top + 62.0, 0.0, 0.0);
-    let reached = hero.level + 1 - hero.skill_offers.len() as u32;
-    ui.heading(&format!("{name} reaches level {reached}"), at.x, at.y, HEADING, ui.s(W - 160.0));
+    ui.heading(&format!("{name} grows stronger"), at.x, at.y, HEADING, ui.s(W - 160.0));
     let at = ui.rect(left + 132.0, top + 94.0, 0.0, 0.0);
-    ui.text("Choose a skill to learn or improve.", at.x, at.y, SMALL, TAN);
+    let more = hero.skill_offers.len() - 1;
+    let line = match more {
+        0 => format!("Level {}. Choose a skill to learn or improve.", hero.level),
+        n => format!("Level {}. Choose a skill ({n} more to come).", hero.level),
+    };
+    ui.text(&line, at.x, at.y, SMALL, TAN);
 
     let mut picked = None;
     let card_w = (W - 28.0 * 2.0 - 20.0) / 2.0;

@@ -108,7 +108,7 @@ impl World {
             .is_some_and(|v| v.is_visible(at))
     }
 
-    pub(crate) fn reveal(&mut self, player: PlayerId, at: Tile, radius: i32) {
+    pub fn reveal(&mut self, player: PlayerId, at: Tile, radius: i32) {
         if let Some(fog) = self
             .player_index(player)
             .and_then(|i| self.visibility.get_mut(i))
