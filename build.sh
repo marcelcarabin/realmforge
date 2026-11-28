@@ -15,8 +15,12 @@ cp -R crates/app/assets/audio "$APP/Contents/Resources/audio"
 # The embedded fonts' licence travels with the app (SIL OFL 1.1).
 cp crates/app/assets/font-alegreya/OFL.txt "$APP/Contents/Resources/Fonts-OFL.txt"
 # App icon (made from the painted Ashmere town by tools/icon.sh).
-[ -f crates/app/assets/Realmforge.icns ] && cp crates/app/assets/Realmforge.icns "$APP/Contents/Resources/Realmforge.icns"
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+# The icon's file name carries a hash of the picture: macOS caches icons by name, so a new
+# picture under the old name would keep showing the old icon in the Dock and Finder.
+ICON="Realmforge-$(shasum crates/app/assets/Realmforge.icns | cut -c1-8)"
+rm -f "$APP"/Contents/Resources/Realmforge*.icns
+cp crates/app/assets/Realmforge.icns "$APP/Contents/Resources/$ICON.icns"
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -26,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>com.marcel.realmforge</string>
     <key>CFBundleExecutable</key><string>Realmforge</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleIconFile</key><string>Realmforge</string>
+    <key>CFBundleIconFile</key><string>$ICON</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
