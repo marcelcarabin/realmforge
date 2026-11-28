@@ -9,7 +9,7 @@ use crate::style::{self, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 use realm_content::Content;
 use realm_core::{Controller, HeroDefId, PlayerId, ResourceKind};
-use realm_game::{GameSession, MapSize};
+use realm_game::{Difficulty, GameSession, MapSize};
 use std::path::{Path, PathBuf};
 
 const SAVES_SHOWN: usize = 10;
@@ -206,6 +206,15 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
         }
     }
 
+    let at = ui.frame_rect(830.0, 606.0, 0.0, 0.0);
+    ui.heading("Difficulty", at.x, at.y, HEADING, ui.s(130.0));
+    for (j, level) in Difficulty::ALL.into_iter().enumerate() {
+        let r = ui.frame_rect(970.0 + j as f32 * 96.0, 576.0, 88.0, 40.0);
+        if ui.choice(r, level.name(), menu.form.difficulty == level) {
+            menu.form.difficulty = level;
+        }
+    }
+
     label(ui, "Seed", 646.0);
     let field = ui.frame_rect(370.0, 646.0, 376.0, 40.0);
     if ui.click {
@@ -231,6 +240,13 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
     }
     let hint = ui.frame_rect(370.0, 718.0, 880.0, 0.0);
     ui.text("Click the field to type a seed. Leave it empty for a random map.", hint.x, hint.y, SMALL, TAN);
+    let about = match menu.form.difficulty {
+        Difficulty::Easy => "Easy: double starting treasury, more income and troops, smaller guards, weaker rivals.",
+        Difficulty::Normal => "Normal: the realm as balanced.",
+        Difficulty::Hard => "Hard: richer, tougher rivals and larger guards.",
+    };
+    let line = ui.frame_rect(370.0, 752.0, 880.0, 0.0);
+    ui.text(about, line.x, line.y, SMALL, TAN);
 
     let back = ui.button(ui.frame_rect(440.0, 820.0, 240.0, 54.0), "Back", true);
     let start = ui.button(ui.frame_rect(760.0, 820.0, 240.0, 54.0), "Start", !factions.is_empty());

@@ -101,6 +101,7 @@ mod demo {
             ],
             size: MapSize::Small,
             seed: 2026,
+            difficulty: Default::default(),
         };
         let mut s = GameSession::new_game(content, &setup)?;
         let me = PlayerId(0);

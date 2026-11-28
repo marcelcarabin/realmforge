@@ -241,7 +241,7 @@ mod tests {
         let players = [("A", 0, Controller::Human), ("B", 1, Controller::Computer)]
             .map(|(name, i, controller)| PlayerSetup { name: name.into(), faction: f[i].clone(), controller })
             .to_vec();
-        let mut s = GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7 }).unwrap();
+        let mut s = GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7, difficulty: Default::default() }).unwrap();
         let me = s.world.current_player;
         let market = s.content.buildings.iter().find(|b| b.effect == BuildingEffect::Market).unwrap().id.clone();
         s.towns.iter_mut().find(|t| t.owner == Some(me)).unwrap().built.push(market);
