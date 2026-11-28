@@ -5,6 +5,7 @@ mod combat;
 mod fort;
 mod machines;
 mod morale;
+mod preview;
 mod setup;
 mod siege;
 mod spells;

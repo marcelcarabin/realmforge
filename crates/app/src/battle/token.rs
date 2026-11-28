@@ -215,6 +215,15 @@ pub fn draw_plaque(
     let fill = Color::new(0.95 - 0.55 * health, 0.24 + 0.60 * health, 0.20, a);
     draw_rectangle(bar.x, bar.y, bar.w * health, bar.h, fill);
 
+    // Ready to strike back this round: a small shield on the plaque's far bottom corner.
+    if stack.can_retaliate() {
+        let at = match stack.side {
+            Side::Attacker => vec2(plate.right() + 1.0 * u, plate.bottom() - 2.0 * u),
+            Side::Defender => vec2(plate.x - 1.0 * u, plate.bottom() - 2.0 * u),
+        };
+        guard_shield(at, 6.5 * u, a);
+    }
+
     // An upgraded creature: a gold chevron on the plaque's far end.
     if crate::art::upgraded_from(&stack.stats.id).is_some() {
         let tip = vec2(plate.right() + 1.0 * u, plate.y + 1.0 * u);
@@ -230,4 +239,30 @@ pub fn draw_plaque(
             draw_line(tip.x, y - 1.0 * u, tip.x + 3.2 * u, y + 1.6 * u, 1.4 * u, faded(skin::GOLD, a));
         }
     }
+}
+
+/// A heater shield centred on `at`, `half` wide each way: "can still strike back".
+fn guard_shield(at: Vec2, half: f32, alpha: f32) {
+    let outline = Color::new(0.08, 0.04, 0.03, alpha);
+    for (grow, top, bottom) in [
+        (1.4, outline, outline),
+        (0.0, rgb(150, 186, 222), rgb(54, 86, 132)),
+    ] {
+        let (w, h) = (half * 0.8 + grow, half + grow);
+        let top_y = at.y - h * 0.85;
+        rounded(
+            Rect::new(at.x - w, top_y, w * 2.0, h * 0.95),
+            w * 0.25,
+            faded(top, alpha),
+            faded(mix(top, bottom, 0.5), alpha),
+        );
+        draw_triangle(
+            vec2(at.x - w, top_y + h * 0.9),
+            vec2(at.x + w, top_y + h * 0.9),
+            vec2(at.x, at.y + h * 0.95),
+            faded(bottom, alpha),
+        );
+    }
+    // A pale boss in the middle.
+    draw_circle(at.x, at.y - half * 0.15, half * 0.22, faded(skin::GOLD_PALE, alpha));
 }

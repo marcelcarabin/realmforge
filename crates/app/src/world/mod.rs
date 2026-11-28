@@ -154,6 +154,11 @@ pub fn demo_inspect(app: &App, which: &str) {
     inspect::pin(pinned);
 }
 
+/// For self-checks: the pointer rests at `at` (window pixels), no button held.
+pub fn pretend_hover_at(at: Vec2) {
+    inspect::pretend_hover_at(at);
+}
+
 /// For self-checks: the right button is held at `at` (window pixels).
 pub fn pretend_inspect_at(at: Vec2) {
     inspect::pretend_held_at(at);

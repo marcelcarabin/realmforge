@@ -1,6 +1,8 @@
 //! The battle screen's words: log lines, damage estimates and casualty lists.
 
-use realm_combat::{Action, AttackKind, Battle, BattleEvent, BuffKind, Side, StackId};
+use realm_combat::{
+    Action, Answer, AttackKind, Battle, BattleEvent, BuffKind, NoAnswer, Side, StackId, Weakened,
+};
 use realm_core::{MachineKind, SpellId};
 
 /// What each side is called, indexed by [`Side::index`].
@@ -138,40 +140,64 @@ pub fn buff_word(kind: BuffKind) -> &'static str {
     }
 }
 
-/// Creatures that would die if a stack took `damage`.
-pub fn kills(total_hp: i64, unit_hp: i64, damage: u64) -> i64 {
-    let count = |hp: i64| (hp + unit_hp - 1) / unit_hp.max(1);
-    let damage = i64::try_from(damage).unwrap_or(i64::MAX);
-    count(total_hp) - count(total_hp.saturating_sub(damage).max(0))
-}
-
-fn span(low: i64, high: i64) -> String {
+fn span<T: PartialEq + std::fmt::Display>((low, high): (T, T)) -> String {
     if low == high {
         low.to_string()
     } else {
-        format!("{low}-{high}")
+        format!("{low}\u{2013}{high}")
     }
 }
 
-/// What an attack or shot by the active stack is expected to do.
-pub fn estimate(battle: &Battle, action: &Action) -> Option<String> {
-    let (target, shot) = match action {
-        Action::Attack { target, .. } => (*target, false),
-        Action::Shoot { target } => (*target, true),
+/// One line of the attack preview; `warning` marks bad news for the attacker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TipLine {
+    pub text: String,
+    pub warning: bool,
+}
+
+fn good(text: impl Into<String>) -> TipLine {
+    TipLine { text: text.into(), warning: false }
+}
+
+fn bad(text: impl Into<String>) -> TipLine {
+    TipLine { text: text.into(), warning: true }
+}
+
+/// What an attack or shot by the active stack is expected to do, one line per fact: damage
+/// and kills, whether the target strikes back, why a shot is halved, who else is cut.
+pub fn estimate(battle: &Battle, action: &Action) -> Option<Vec<TipLine>> {
+    let (target, from) = match action {
+        Action::Attack { target, from } => (*target, Some(*from)),
+        Action::Shoot { target } => (*target, None),
         _ => return None,
     };
-    let me = battle.stack(battle.active()?)?;
-    let them = battle.stack(target)?;
-    let (low, high) = battle.damage_range(me, them, shot);
-    let dead = |d| kills(them.total_hp(), i64::from(them.stats.hit_points), d);
-    let damage = span(
-        i64::try_from(low).unwrap_or(i64::MAX),
-        i64::try_from(high).unwrap_or(i64::MAX),
-    );
-    Some(format!(
-        "{damage} damage, {} slain",
-        span(dead(low), dead(high))
-    ))
+    let p = battle.preview_attack(battle.active()?, target, from)?;
+    let kills = if p.kills == (0, 0) {
+        "kills none".to_owned()
+    } else {
+        format!("kills {}", span(p.kills))
+    };
+    let mut lines = vec![good(format!("Deals {}, {kills}", span(p.damage)))];
+    lines.push(match p.answer {
+        Answer::Certain { damage } => bad(format!("Will strike back for {}", span(damage))),
+        Answer::IfItSurvives { damage } => {
+            bad(format!("Strikes back for {} if any survive", span(damage)))
+        }
+        Answer::Never(NoAnswer::Destroyed) => good("Cannot strike back: none will survive"),
+        Answer::Never(NoAnswer::Spent) => good("Cannot strike back: already did this round"),
+        Answer::Never(_) => good("Cannot strike back"),
+    });
+    if let Some(why) = p.weakened {
+        lines.push(bad(match why {
+            Weakened::Distance => "Half damage: beyond long range",
+            Weakened::Pressed => "Half damage: an enemy is beside the shooter",
+            Weakened::Wall => "Half damage: the wall is in the way",
+        }));
+    }
+    if let Some(other) = p.cleaves.and_then(|id| battle.stack(id)) {
+        lines.push(good(format!("Also cuts into the {} behind", other.stats.name)));
+    }
+    Some(lines)
 }
 
 /// One stack's losses.
@@ -267,16 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn kills_count_the_wounded_creature_first() {
-        // Three creatures of 10 hit points, the top one down to 4.
-        assert_eq!(kills(24, 10, 3), 0);
-        assert_eq!(kills(24, 10, 4), 1);
-        assert_eq!(kills(24, 10, 14), 2);
-        assert_eq!(kills(24, 10, 999), 3);
-    }
-
-    #[test]
-    fn the_estimate_matches_the_rules_damage_range() {
+    fn the_estimate_follows_the_rules_preview() {
         let mut b = battle(
             &[(unit("Imp", 20, &[realm_core::Ability::Flying]), 10)],
             &[(unit("Toad", 3, &[]), 4)],
@@ -287,16 +304,26 @@ mod tests {
             .into_iter()
             .find(|a| matches!(a, Action::Attack { .. }))
             .expect("attack");
-        let (low, high) = {
-            let me = b.stack(StackId(0)).expect("me");
-            let them = b.stack(StackId(1)).expect("them");
-            b.damage_range(me, them, false)
+        let Action::Attack { target, from } = attack else {
+            unreachable!()
         };
-        let text = estimate(&b, &attack).expect("estimate");
-        assert!(text.starts_with(&format!("{low}-{high} damage")), "{text}");
-        assert!(text.contains("slain"), "{text}");
+        let p = b.preview_attack(StackId(0), target, Some(from)).expect("preview");
+        let lines = estimate(&b, &attack).expect("estimate");
+        let first = &lines[0].text;
+        assert!(first.starts_with(&format!("Deals {}\u{2013}{}", p.damage.0, p.damage.1)), "{first}");
+        assert!(first.contains("kills"), "{first}");
+        let Answer::IfItSurvives { damage } = p.answer else {
+            panic!("{:?}", p.answer)
+        };
+        assert_eq!(lines[1], bad(format!("Strikes back for {} if any survive", span(damage))));
         assert_eq!(estimate(&b, &Action::Defend), None);
         b.apply(attack).expect("attack");
+    }
+
+    #[test]
+    fn spans_collapse_when_both_ends_agree() {
+        assert_eq!(span((3, 3)), "3");
+        assert_eq!(span((2u64, 5)), "2\u{2013}5");
     }
 
     #[test]

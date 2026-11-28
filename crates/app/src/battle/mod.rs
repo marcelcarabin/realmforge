@@ -149,7 +149,8 @@ struct View<'a> {
     hovered: Option<Hex>,
     /// What a click would do now.
     intent: Option<&'a Action>,
-    tooltip: Option<&'a str>,
+    /// What the planned attack is expected to do, one fact per line.
+    tooltip: Option<&'a [text::TipLine]>,
     /// A person is to act.
     human: bool,
     /// Playback has caught up with the rules.

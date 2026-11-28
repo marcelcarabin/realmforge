@@ -99,6 +99,7 @@ thread_local! {
     /// Self-check hooks: cards drawn every frame, and a pretended pointer.
     static PINNED: RefCell<Vec<Card>> = const { RefCell::new(Vec::new()) };
     static PRETEND: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
+    static HOVER: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
 }
 
 /// Whether the right button is held: the only time a card is shown.
@@ -108,7 +109,12 @@ pub fn held() -> bool {
 
 /// The pointer, or the place a self-check pretends it is.
 pub fn pointer() -> Vec2 {
-    PRETEND.get().unwrap_or_else(|| mouse_position().into())
+    PRETEND.get().or(HOVER.get()).unwrap_or_else(|| mouse_position().into())
+}
+
+/// For self-checks: the pointer rests at `at` (window pixels), no button held.
+pub fn pretend_hover_at(at: Vec2) {
+    HOVER.set(Some(at));
 }
 
 /// For self-checks: the right button is held at `at` (window pixels) from now on.
