@@ -148,7 +148,7 @@ mod placement {
 
     #[test]
     fn machines_never_stand_on_the_catapult_or_a_tower() {
-        let siege = Siege::new(3);
+        let siege = Siege::new(3, 1_000);
         let fixed: Vec<Hex> = siege.towers().iter().map(|t| t.hex).chain([siege.catapult()]).collect();
         for kind in MachineKind::ALL {
             for side in [Side::Attacker, Side::Defender] {

@@ -96,6 +96,8 @@ struct SideArt {
     champion: Option<UnitId>,
     /// What to call a side without a hero.
     title: &'static str,
+    /// For the defender of a siege: the town's fortifications, for its banner.
+    works: Option<(String, String)>,
 }
 
 /// What the screen remembers while a battle is fought.
@@ -317,8 +319,34 @@ fn sides_of(session: &GameSession, pending: &PendingBattle) -> [SideArt; 2] {
                 Opponent::Town(_) => "Town Garrison",
                 _ => "Wild Creatures",
             },
+            works: match side {
+                Side::Defender => works_of(session, pending),
+                Side::Attacker => None,
+            },
         }
     })
+}
+
+/// The banner line for a besieged town: its fortification's name and what it holds.
+fn works_of(session: &GameSession, pending: &PendingBattle) -> Option<(String, String)> {
+    let siege = pending.battle.siege()?;
+    let town = match pending.opponent {
+        Opponent::Town(id) => session.town(id),
+        Opponent::Hero(id) => session.world.hero(id).and_then(|h| session.town_at(h.position)),
+        Opponent::Guard(_) => None,
+    };
+    let name = town.and_then(|t| {
+        t.built
+            .iter()
+            .filter_map(|b| session.content.building(b))
+            .filter_map(|b| match b.effect {
+                realm_content::BuildingEffect::Fortification { level } => Some((level, b.name.as_str())),
+                _ => None,
+            })
+            .max()
+            .map(|(_, name)| name)
+    });
+    Some(walls::works_tag(name, siege.towers().len(), !siege.moat().is_empty()))
 }
 
 /// The hero leading a side, if it has one.

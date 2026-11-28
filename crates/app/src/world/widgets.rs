@@ -252,6 +252,13 @@ impl<'a> Ui<'a> {
         self.clicked(pressed)
     }
 
+    /// A [`choice`](Self::choice) with its label at `size`.
+    pub fn choice_sized(&mut self, r: Rect, label: &str, selected: bool, size: f32) -> bool {
+        self.draw_button(r, label, true, selected, size);
+        let pressed = self.take_click(r);
+        self.clicked(pressed)
+    }
+
     /// A list entry: a button carrying a picture and a left-aligned name. `picture` draws into
     /// the square it is given.
     pub fn entry(&mut self, r: Rect, label: &str, selected: bool, picture: impl FnOnce(&Ui, Rect)) -> bool {

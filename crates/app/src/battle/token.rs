@@ -166,6 +166,23 @@ pub fn draw_plaque(
 ) {
     let u = (pose.radius / 31.0).max(0.55);
     let a = pose.opacity;
+    if stack.is_machine() {
+        // A machine is always one: no count, only a slim health bar once it is damaged.
+        let health = health.clamp(0.0, 1.0);
+        if health < 1.0 {
+            let w = (pose.radius * 1.2).round();
+            let bar = Rect::new(
+                (pose.middle().x - w * 0.5).round(),
+                (pose.front.y + pose.radius * 0.55).round(),
+                w,
+                (4.0 * u).round(),
+            );
+            draw_rectangle(bar.x - u, bar.y - u, bar.w + 2.0 * u, bar.h + 2.0 * u, faded(Color::new(0.0, 0.0, 0.0, 0.75), a));
+            let fill = Color::new(0.95 - 0.55 * health, 0.24 + 0.60 * health, 0.20, a);
+            draw_rectangle(bar.x, bar.y, bar.w * health, bar.h, fill);
+        }
+        return;
+    }
     let pen = Pen::new(pictures.fonts, Face::Title, 18.0 * u);
     let text = count.to_string();
     let width = (pen.width(&text) + 18.0 * u).max(34.0 * u).round();

@@ -55,7 +55,7 @@ pub struct Figure<'a> {
     pub large: bool,
     /// Width of a hex, which sets the creature's size.
     pub hex_width: f32,
-    /// Set for a war machine, which is drawn rather than painted.
+    /// Set for a war machine, drawn from shapes when it has no picture.
     pub machine: Option<MachineKind>,
 }
 
@@ -65,7 +65,7 @@ impl Figure<'_> {
         if let Some(kind) = self.machine {
             let height = self.hex_width * 0.95;
             let mirrored = painted_flip(self.side);
-            fx::with(effect, || crate::machine_art::draw(kind, foot, height, mirrored));
+            fx::with(effect, || crate::machine_art::draw_with(pictures.art, kind, foot, height, mirrored));
             return;
         }
         match pictures.art.unit(self.id) {
@@ -89,7 +89,7 @@ pub fn creature_bust(pictures: Pictures, id: &UnitId, side: Side, centre: Vec2, 
     if let Some(kind) = machine_of(id) {
         let foot = centre + vec2(0.0, radius * 0.62);
         fx::with(clip, || {
-            crate::machine_art::draw(kind, foot, radius * 1.5, painted_flip(side));
+            crate::machine_art::draw_with(pictures.art, kind, foot, radius * 1.5, painted_flip(side));
         });
         return;
     }

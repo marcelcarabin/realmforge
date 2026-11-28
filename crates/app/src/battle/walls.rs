@@ -19,6 +19,21 @@ pub fn fort_tag(bonus: i32) -> Option<String> {
     (bonus > 0).then(|| format!("Fort +{bonus} defense"))
 }
 
+/// What the defender's banner says in a siege: the fortification's name over what it
+/// holds, e.g. "Bellows Keep" over "walls, 1 tower".
+pub fn works_tag(name: Option<&str>, towers: usize, moat: bool) -> (String, String) {
+    let mut parts = vec!["walls".to_owned()];
+    match towers {
+        0 => {}
+        1 => parts.push("1 tower".to_owned()),
+        n => parts.push(format!("{n} towers")),
+    }
+    if moat {
+        parts.push("moat".to_owned());
+    }
+    (name.unwrap_or("Fortified town").to_owned(), parts.join(", "))
+}
+
 /// The stone of each battleground: lit face and shaded mortar.
 pub(super) fn stone(theme: Theme) -> (Color, Color) {
     match theme {
@@ -184,5 +199,16 @@ mod tests {
     fn only_a_fortified_defender_is_told_of_a_fort() {
         assert_eq!(fort_tag(2).as_deref(), Some("Fort +2 defense"));
         assert_eq!(fort_tag(0), None);
+    }
+
+    #[test]
+    fn a_besieged_town_names_its_fortifications() {
+        let tag = |name, towers, moat| {
+            let (name, works) = works_tag(name, towers, moat);
+            format!("{name}: {works}")
+        };
+        assert_eq!(tag(Some("Bellows Keep"), 1, false), "Bellows Keep: walls, 1 tower");
+        assert_eq!(tag(Some("Cinderstone Walls"), 0, false), "Cinderstone Walls: walls");
+        assert_eq!(tag(None, 3, true), "Fortified town: walls, 3 towers, moat");
     }
 }

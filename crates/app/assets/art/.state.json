@@ -1119,6 +1119,46 @@
   ],
   "source": "4:True:isnet-general-use:ba74cd34700912d7763391777e4c829523333bdd"
  },
+ "unit/machine.catapult": {
+  "file": "unit/machine.catapult.png",
+  "width": 438,
+  "height": 512,
+  "anchor": [
+   221.0,
+   511.0
+  ],
+  "source": "4:True:isnet-general-use:770550d6f914516e12cac914d97292d63171e049"
+ },
+ "unit/machine.menders_tent": {
+  "file": "unit/machine.menders_tent.png",
+  "width": 512,
+  "height": 294,
+  "anchor": [
+   276.5,
+   294.0
+  ],
+  "source": "4:True:isnet-general-use:922fb5318348f212ff736fe1ac943b7eeb37ffe8"
+ },
+ "unit/machine.quiver_wagon": {
+  "file": "unit/machine.quiver_wagon.png",
+  "width": 512,
+  "height": 454,
+  "anchor": [
+   283.0,
+   452.0
+  ],
+  "source": "4:True:isnet-general-use:fbe9d77469778bafd084db78fddcf2d1aa4ff605"
+ },
+ "unit/machine.thornbow": {
+  "file": "unit/machine.thornbow.png",
+  "width": 512,
+  "height": 505,
+  "anchor": [
+   245.0,
+   505.0
+  ],
+  "source": "4:True:isnet-general-use:2897a2d22346d8a52c65b4e9fe98ecf6a9b75f1c"
+ },
  "unit/thornfolk.bramble_ram": {
   "file": "unit/thornfolk.bramble_ram.png",
   "width": 477,
