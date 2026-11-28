@@ -5,13 +5,17 @@ use realm_core::Tile;
 use std::ops::Range;
 
 /// Zoom is the side of a tile in design units.
-pub const MIN_ZOOM: f32 = 64.0;
+pub const MIN_ZOOM: f32 = 40.0;
 pub const MAX_ZOOM: f32 = 160.0;
-const DEFAULT_ZOOM: f32 = 96.0;
+/// Games open zoomed all the way out.
+const DEFAULT_ZOOM: f32 = MIN_ZOOM;
 /// How much one notch of the wheel changes the zoom.
 const ZOOM_STEP: f32 = 16.0;
 /// Pointer travel, in pixels, beyond which a press is a drag rather than a click.
 const DRAG_SLOP: f32 = 6.0;
+/// Tiles the map may be scrolled down past its top edge, so that heroes and other tall
+/// sprites on the first row are not cut off.
+const TOP_HEADROOM: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -64,18 +68,18 @@ impl Camera {
 
     /// Keeps the viewport on the map; an axis smaller than the viewport is centred.
     /// `covered` pixels along the bottom of the view are hidden, so the map may be
-    /// scrolled that much further up.
+    /// scrolled that much further up. The top edge has `TOP_HEADROOM` tiles of slack.
     pub fn clamp_over(&mut self, view: Rect, px: f32, width: u32, height: u32, covered: f32) {
-        let axis = |value: f32, shown: f32, size: f32, beyond: f32| {
-            let (low, high) = (shown / 2.0, size - shown / 2.0 + beyond);
+        let axis = |value: f32, shown: f32, size: f32, before: f32, beyond: f32| {
+            let (low, high) = (shown / 2.0 - before, size - shown / 2.0 + beyond);
             if high <= low {
                 size / 2.0
             } else {
                 value.clamp(low, high)
             }
         };
-        self.x = axis(self.x, view.w / px, width as f32, 0.0);
-        self.y = axis(self.y, view.h / px, height as f32, covered / px);
+        self.x = axis(self.x, view.w / px, width as f32, 0.0, 0.0);
+        self.y = axis(self.y, view.h / px, height as f32, TOP_HEADROOM, covered / px);
     }
 
     /// Columns and rows at least partly inside the viewport.
@@ -226,10 +230,10 @@ mod tests {
         let mut c = at(10.0, 100.0);
         c.clamp_over(VIEW, 40.0, 36, 36, 80.0);
         assert_eq!(c.y, 33.5 + 2.0);
-        // Elsewhere it behaves as before.
+        // Elsewhere it behaves as before, with a tile of headroom above the first row.
         let mut c = at(-100.0, -100.0);
         c.clamp_over(VIEW, 40.0, 36, 36, 80.0);
-        assert_eq!((c.x, c.y), (5.0, 2.5));
+        assert_eq!((c.x, c.y), (5.0, 2.5 - TOP_HEADROOM));
     }
 
     #[test]
@@ -254,8 +258,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_tile_is_ninety_six_design_units() {
-        assert_eq!(Camera::default().tile_px(1.0), 96.0);
+    fn the_view_starts_zoomed_all_the_way_out() {
+        assert_eq!(Camera::default().zoom, MIN_ZOOM);
     }
 
     #[test]

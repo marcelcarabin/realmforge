@@ -238,6 +238,39 @@ fn covered(scale: f32) -> f32 {
     (MINIMAP_SIDE - LOG_H) * scale
 }
 
+/// The zoom buttons in the map's top-right corner: zoom in, then zoom out.
+fn zoom_buttons(ui: &Ui, view: Rect) -> [Rect; 2] {
+    let (side, gap) = (ui.s(38.0), ui.s(6.0));
+    let x = view.right() - ui.s(24.0) - side;
+    let y = view.y + ui.s(24.0);
+    [snap(Rect::new(x, y, side, side)), snap(Rect::new(x, y + side + gap, side, side))]
+}
+
+/// The zoom buttons and the + and - keys. Clicks are taken before the map sees them.
+fn zoom_input(ui: &mut Ui, state: &mut AdventureState, view: Rect) {
+    let [zoom_in, zoom_out] = zoom_buttons(ui, view);
+    let pressed = |keys: [KeyCode; 3]| keys.into_iter().any(is_key_pressed);
+    if ui.take_click(zoom_in) {
+        cue(Sfx::Click);
+        state.camera.zoom_by(1);
+    } else if pressed([KeyCode::Equal, KeyCode::KpAdd, KeyCode::PageUp]) {
+        state.camera.zoom_by(1);
+    }
+    if ui.take_click(zoom_out) {
+        cue(Sfx::Click);
+        state.camera.zoom_by(-1);
+    } else if pressed([KeyCode::Minus, KeyCode::KpSubtract, KeyCode::PageDown]) {
+        state.camera.zoom_by(-1);
+    }
+}
+
+/// Drawn after the map, over it; their clicks were already handled by `zoom_input`.
+fn draw_zoom_buttons(ui: &mut Ui, view: Rect) {
+    let [zoom_in, zoom_out] = zoom_buttons(ui, view);
+    ui.button(zoom_in, "+", true);
+    ui.button(zoom_out, "-", true);
+}
+
 /// Pressing or dragging on the minimap moves the camera there.
 fn minimap_input(ui: &mut Ui, state: &mut AdventureState, map: Minimap) {
     if ui.take_click(map.rect) {
@@ -537,7 +570,7 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     const HINTS: [&str; 4] = [
         "Click a tile to plan, again to march",
         "Drag, arrow keys or edges to scroll",
-        "Wheel to zoom, minimap to jump",
+        "Wheel or +/- to zoom, minimap jumps",
         "E ends the turn, S saves, R realm",
     ];
     let hints_w = HINTS.iter().map(|h| ui.width_of(h, TINY)).fold(0.0, f32::max);
@@ -638,6 +671,7 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     }
     let view = map_view(ui.scale);
     minimap_input(ui, state, minimap_of(session));
+    zoom_input(ui, state, view);
     let clicked = map_input(ui, state, view, state.camera.tile_px(ui.scale));
     let px = state.camera.tile_px(ui.scale);
     let (width, height) = (session.world.map.width, session.world.map.height);
@@ -646,6 +680,7 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     draw_veil(session, state, view, px);
     draw_surround(ui, session, state, view, px);
     map_tooltip(ui, session, state, view, px);
+    draw_zoom_buttons(ui, view);
     let action = adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y));
 
     let (save_held, save_tapped) = state.save_key.update(is_key_down(KeyCode::S), get_frame_time());
