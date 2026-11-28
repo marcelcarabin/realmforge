@@ -259,7 +259,15 @@ pub fn commander(
     );
     let pen = Pen::new(pictures.fonts, Face::Body, 16.0 * u);
     pen.centered(&detail, middle, plate.y + 41.0 * u, skin::GOLD);
-    if let Some(text) = walls::fort_tag(fort) {
+    if let Some((name, works)) = &art.works {
+        // A siege: the fortification's name over what it holds.
+        let tag = Rect::new(plate.x, plate.bottom() + 5.0 * u, plate.w, 44.0 * u);
+        skin::lacquer(tag, 7.0 * u, u, art.color);
+        let pen = Pen::new(pictures.fonts, Face::Title, 16.0 * u);
+        pen.centered_shadowed(&pen.fitted(name, tag.w - 10.0 * u), middle, tag.y + 18.0 * u, skin::GOLD_PALE);
+        let pen = Pen::new(pictures.fonts, Face::Body, 15.0 * u);
+        pen.centered(&pen.fitted(works, tag.w - 10.0 * u), middle, tag.y + 36.0 * u, skin::IVORY);
+    } else if let Some(text) = walls::fort_tag(fort) {
         let tag = Rect::new(plate.x, plate.bottom() + 5.0 * u, plate.w, 26.0 * u);
         skin::lacquer(tag, 7.0 * u, u, art.color);
         let pen = Pen::new(pictures.fonts, Face::Title, 16.0 * u);

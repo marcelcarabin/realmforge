@@ -127,21 +127,26 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let (x, w) = (side.x + 14.0, side.w - 28.0);
     let half = (w - GAP) / 2.0;
     let waiting: u32 = town.available.iter().map(|(_, n)| *n).sum();
-    // With the Forge tab there is no room for the count.
     let forge = session.has_forge_yard(id);
-    let recruit_label = if waiting > 0 && !forge { format!("Recruit ({waiting})") } else { "Recruit".to_string() };
+    let recruit_label = if waiting > 0 { format!("Recruit ({waiting})") } else { "Recruit".to_string() };
     let mut tabs = vec![(Tab::Build, "Build"), (Tab::Recruit, recruit_label.as_str()), (Tab::Spells, "Spells")];
     if forge {
         tabs.push((Tab::Forge, "Forge"));
     } else if state.town.tab == Tab::Forge {
         state.town.tab = Tab::Build;
     }
-    let tab_w = (w - (tabs.len() - 1) as f32 * GAP) / tabs.len() as f32;
-    for (i, (tab, label)) in tabs.into_iter().enumerate() {
-        let r = ui.rect(x + i as f32 * (tab_w + GAP), side.y + 14.0, tab_w, 42.0);
-        if ui.choice(r, label, state.town.tab == tab) {
+    // Four tabs share the row in a smaller hand, each as wide as its label needs plus an
+    // even share of what is left.
+    let (size, gap) = if tabs.len() > 3 { (SMALL, 5.0) } else { (BODY, GAP) };
+    let labels: Vec<&str> = tabs.iter().map(|(_, label)| *label).collect();
+    let widths = tab_widths(&labels, w, gap, |label| ui.width_of(label, size) / ui.s(1.0));
+    let mut tab_x = x;
+    for ((tab, label), tab_w) in tabs.into_iter().zip(widths) {
+        let r = ui.rect(tab_x, side.y + 14.0, tab_w, 42.0);
+        if ui.choice_sized(r, label, state.town.tab == tab, size) {
             state.town.tab = tab;
         }
+        tab_x += tab_w + gap;
     }
     let list = Rect::new(x, side.y + 66.0, w, side.h - 66.0 - 68.0);
     let command = match state.town.tab {
@@ -508,6 +513,21 @@ fn padlock(ui: &Ui, centre: Vec2) {
     draw_circle(centre.x, centre.y + ui.s(3.0), ui.s(2.2), dark);
 }
 
+/// Widths of tabs filling `total` with `gap` between them: each gets its label's width
+/// (`measure`) plus room for the button's edges, and the rest is shared evenly. When even
+/// that does not fit, all are scaled down alike.
+fn tab_widths(labels: &[&str], total: f32, gap: f32, measure: impl Fn(&str) -> f32) -> Vec<f32> {
+    const EDGES: f32 = 22.0;
+    let room = total - gap * labels.len().saturating_sub(1) as f32;
+    let needs: Vec<f32> = labels.iter().map(|l| measure(l) + EDGES).collect();
+    let need: f32 = needs.iter().sum();
+    if need >= room {
+        return needs.iter().map(|n| n * room / need).collect();
+    }
+    let extra = (room - need) / labels.len().max(1) as f32;
+    needs.iter().map(|n| n + extra).collect()
+}
+
 /// What a fort does, in full.
 fn fort_words(bonus: i32) -> String {
     format!("+{bonus} defense and a wall for the garrison or a hero defending the town")
@@ -727,7 +747,7 @@ fn forge_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Op
         ui.row(r);
         let thumb = snap(Rect::new(r.x + ui.s(5.0), r.y + ui.s(5.0), ui.s(80.0), r.h - ui.s(10.0)));
         style::round_rect(thumb, ui.s(6.0), Color::new(0.42, 0.30, 0.13, 0.9), Color::new(0.22, 0.14, 0.07, 0.9));
-        crate::machine_art::draw(kind, vec2(thumb.center().x, thumb.bottom() - ui.s(8.0)), thumb.h * 0.72, false);
+        crate::machine_art::draw_with(ui.art, kind, vec2(thumb.center().x, thumb.bottom() - ui.s(8.0)), thumb.h * 0.72, false);
         let x = thumb.right() + ui.s(10.0);
         let width = r.right() - x - ui.s(8.0);
         ui.text_fit(kind.name(), x, r.y + ui.s(22.0), BODY, GOLD, width);
@@ -937,6 +957,17 @@ fn recruit_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_fill_the_row_and_give_long_labels_more_room() {
+        let measure = |l: &str| l.len() as f32 * 9.0;
+        let widths = tab_widths(&["Build", "Recruit (12)", "Spells", "Forge"], 400.0, 5.0, measure);
+        let sum: f32 = widths.iter().sum();
+        assert!((sum + 15.0 - 400.0).abs() < 0.01, "{widths:?}");
+        assert!(widths[1] > widths[0] && widths[1] >= measure("Recruit (12)") + 22.0);
+        let tight = tab_widths(&["Build", "Recruit (12)"], 50.0, 5.0, measure);
+        assert!((tight.iter().sum::<f32>() - 45.0).abs() < 0.01, "{tight:?}");
+    }
 
     #[test]
     fn the_layout_fills_every_window_shape_without_overlap() {

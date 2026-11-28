@@ -30,7 +30,9 @@ pub use event::{AttackKind, BattleEvent};
 pub use luck::{clamp_luck, clamp_morale, CHANCE_IN};
 pub use machines::{machine_stats, MENDING, THORNBOW_ROW};
 pub use setup::{CreatureBonus, HeroSetup, SetupError, SideSetup};
-pub use siege::{Segment, SegmentKind, Siege, Tower, GATE_ROW, MAX_LEVEL, MOAT_DEFENSE_PENALTY, WALL_COLUMN};
+pub use siege::{
+    Segment, SegmentKind, Siege, Tower, CORNER_SHOT, GATE_ROW, KEEP_SHOT, MAX_LEVEL, MOAT_DEFENSE_PENALTY, WALL_COLUMN,
+};
 pub use state::{
     Battle, BattleOutcome, BattleStack, Buff, BuffKind, Ending, Side, StackId, REGENERATION_ROUNDS,
     ROUND_LIMIT,

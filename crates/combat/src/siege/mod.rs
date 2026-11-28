@@ -14,8 +14,11 @@
 //!
 //! The attacker brings a catapult, fixed at the back of the field. At the end of every round
 //! the catapult hurls a stone at a wall segment (the gate only once every wall is down) and
-//! every tower shoots the most dangerous attacking stack. Towers and the catapult cannot be
-//! hurt. Attacking creatures may also batter a segment or the gate from an adjacent hex.
+//! every tower shoots the most dangerous attacking stack. The garrison mans the towers: a
+//! shot's damage is a share of the defending creatures' hit points when the siege begins
+//! ([`KEEP_SHOT`], [`CORNER_SHOT`]), so the towers matter as much to a small town as to a
+//! great one. Towers and the catapult cannot be hurt. Attacking creatures may also batter a
+//! segment or the gate from an adjacent hex.
 //! An attacker's shot that crosses a standing segment or a tower does half damage.
 //! All rolls use the battle's seeded generator.
 
@@ -38,6 +41,12 @@ pub const GATE_ROW: i32 = 5;
 pub const MOAT_DEFENSE_PENALTY: i32 = 3;
 /// Highest fortification level; higher levels are treated as this one.
 pub const MAX_LEVEL: u8 = 3;
+/// Damage of a keep's shot, in thousandths of the garrison's hit points: (least, most).
+/// Tuned so that an attacker 1.5, 2 and 2.5 times as strong mostly takes a town of level 1,
+/// 2 and 3 (see `crates/game/tests/siege_balance.rs`).
+pub const KEEP_SHOT: (u64, u64) = (25, 50);
+/// Damage of a corner tower's shot, in thousandths of the garrison's hit points.
+pub const CORNER_SHOT: (u64, u64) = (12, 25);
 /// Percent chance that the catapult misses.
 const CATAPULT_MISS: u32 = 20;
 /// Percent chance that a catapult hit does double damage.
@@ -88,19 +97,24 @@ pub struct Siege {
 }
 
 impl Siege {
-    /// The fortifications of a town of `level` (1..=[`MAX_LEVEL`]).
-    pub fn new(level: u8) -> Siege {
+    /// The fortifications of a town of `level` (1..=[`MAX_LEVEL`]) held by a garrison of
+    /// `garrison_hp` hit points in all, which sets the towers' damage.
+    pub fn new(level: u8, garrison_hp: u64) -> Siege {
+        let shot = |(least, most): (u64, u64)| {
+            let at = |share: u64| u32::try_from((garrison_hp * share / 1000).max(1)).unwrap_or(u32::MAX);
+            (at(least), at(most).max(at(least)))
+        };
         let level = level.clamp(1, MAX_LEVEL);
         let corner_towers = level >= 3;
         let mut segments = Vec::new();
         let mut towers = Vec::new();
         if level >= 2 {
-            towers.push(Tower { hex: from_offset(WALL_COLUMN + 3, GATE_ROW), damage: (10, 20), keep: true });
+            towers.push(Tower { hex: from_offset(WALL_COLUMN + 3, GATE_ROW), damage: shot(KEEP_SHOT), keep: true });
         }
         for row in 0..HEIGHT {
             let hex = from_offset(WALL_COLUMN, row);
             if corner_towers && (row == 0 || row == HEIGHT - 1) {
-                towers.push(Tower { hex, damage: (5, 10), keep: false });
+                towers.push(Tower { hex, damage: shot(CORNER_SHOT), keep: false });
                 continue;
             }
             let (kind, hp) = if row == GATE_ROW {
@@ -222,7 +236,8 @@ pub(crate) fn batter_damage(stack: &BattleStack) -> u32 {
 
 impl Battle {
     /// Turns the battle into a siege of a town with fortification `level` (1..=3; 0 changes
-    /// nothing). Replaces a fort's plain wall, keeping its defense bonus. Call before the
+    /// nothing). The towers' damage follows the defending creatures' hit points as they are
+    /// now. Replaces a fort's plain wall, keeping its defense bonus. Call before the
     /// first action.
     pub fn with_siege(mut self, level: u8) -> Battle {
         if level == 0 {
@@ -231,7 +246,11 @@ impl Battle {
         let walls = std::mem::take(&mut self.walls);
         self.obstacles
             .retain(|h| !walls.contains(h) && to_offset(*h).0 < CLEARED_FOR_WALLS);
-        self.siege = Some(Siege::new(level));
+        let garrison_hp = self
+            .creatures(Side::Defender)
+            .map(|s| u64::try_from(s.total_hp()).unwrap_or(0))
+            .sum();
+        self.siege = Some(Siege::new(level, garrison_hp));
         self
     }
 

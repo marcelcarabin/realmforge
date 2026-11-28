@@ -176,7 +176,8 @@ fn towers_shoot_the_most_dangerous_attacker() {
     let small = unit("small");
     let mut big = unit("big");
     big.tier = 5;
-    let mut b = siege(3, &[(&small, 50), (&big, 5)], &[(&small, 5)]);
+    big.hit_points = 200;
+    let mut b = siege(3, &[(&small, 50), (&big, 5)], &[(&small, 200)]);
     let before = b.stacks()[1].total_hp();
     let events = end_round(&mut b);
     let shots: Vec<_> = events
@@ -189,18 +190,30 @@ fn towers_shoot_the_most_dangerous_attacker() {
     assert_eq!(shots.len(), 3);
     assert!(shots.iter().all(|&(_, t)| t == StackId(1)));
     let lost = before - b.stacks()[1].total_hp();
-    // A keep (10-20) and two corner towers (5-10 each).
-    assert!((20..=40).contains(&lost), "lost {lost}");
+    // A keep and two corner towers, each a share of the garrison's 2000 hit points.
+    let share = |t: u64| 2000 * t / 1000;
+    let least = share(KEEP_SHOT.0) + 2 * share(CORNER_SHOT.0);
+    let most = share(KEEP_SHOT.1) + 2 * share(CORNER_SHOT.1);
+    assert!((least..=most).contains(&(lost as u64)), "lost {lost}");
     assert_eq!(b.stacks()[0].total_hp(), 500, "the others are spared");
 }
 
 #[test]
 fn towers_can_win_the_battle() {
     let a = unit("a");
-    let mut b = siege(3, &[(&a, 1)], &[(&a, 5)]);
+    let mut b = siege(3, &[(&a, 1)], &[(&a, 40)]);
     end_round(&mut b);
     let outcome = b.outcome().expect("over");
     assert_eq!(outcome.winner, Side::Defender);
+}
+
+#[test]
+fn towers_hit_harder_for_a_bigger_garrison() {
+    let a = unit("a");
+    let keep = |count| siege(2, &[(&a, 5)], &[(&a, count)]).siege().unwrap().towers()[0].damage;
+    let (small, large) = (keep(10), keep(100));
+    assert!(large.0 > small.0 && large.1 > small.1, "{small:?} {large:?}");
+    assert!(keep(1).0 >= 1, "a shot always does some damage");
 }
 
 #[test]
