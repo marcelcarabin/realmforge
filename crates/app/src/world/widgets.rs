@@ -321,6 +321,37 @@ impl<'a> Ui<'a> {
         self.text(&text, x, y, size, color);
     }
 
+    /// Body text broken into lines of at most `max_width` pixels, `lines` at most (the last
+    /// one shortened if it still does not fit). Returns how many lines were drawn.
+    pub fn text_wrapped(&self, text: &str, at: Vec2, size: f32, color: Color, max_width: f32, lines: usize) -> usize {
+        let (x, y) = (at.x, at.y);
+        let mut rows: Vec<String> = Vec::new();
+        let mut words = text.split_whitespace().peekable();
+        while words.peek().is_some() {
+            let mut row = String::new();
+            while let Some(word) = words.peek() {
+                let wider = if row.is_empty() { (*word).to_string() } else { format!("{row} {word}") };
+                if !row.is_empty() && self.width_of(&wider, size) > max_width {
+                    break;
+                }
+                row = wider;
+                words.next();
+            }
+            if rows.len() + 1 == lines {
+                let rest: Vec<&str> = words.by_ref().collect();
+                if !rest.is_empty() {
+                    row = format!("{row} {}", rest.join(" "));
+                }
+            }
+            rows.push(row);
+        }
+        let step = self.s(size) * 1.15;
+        for (i, row) in rows.iter().enumerate() {
+            self.text_fit(row, x, y + step * i as f32, size, color, max_width);
+        }
+        rows.len()
+    }
+
     /// Body text ending at `right`.
     pub fn text_right(&self, text: &str, right: f32, y: f32, size: f32, color: Color) {
         self.text(text, right - self.width_of(text, size), y, size, color);

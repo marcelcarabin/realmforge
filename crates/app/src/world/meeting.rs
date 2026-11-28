@@ -109,7 +109,7 @@ pub fn draw(ui: &mut Ui, session: &mut GameSession, meeting: &mut Meeting) -> (b
         let sub = specialty.as_ref().map_or_else(|| format!("Level {}", hero.level), |[t, ..]| format!("Level {}  -  {t}", hero.level));
         ui.text_fit(&sub, text.x, text.y + ui.s(26.0), SMALL, GOLD, ui.s(column_w - 100.0));
         if let Some([_, skill, perk]) = &specialty {
-            ui.text_fit(&format!("{perk}. {skill}."), text.x, text.y + ui.s(48.0), TINY, TAN, ui.s(column_w - 100.0));
+            ui.text_wrapped(&format!("{perk}. {skill}."), vec2(text.x, text.y + ui.s(48.0)), TINY, TAN, ui.s(column_w - 100.0), 2);
         }
 
         // The army: six slots in two rows of three.
