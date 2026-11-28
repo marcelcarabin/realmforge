@@ -55,11 +55,19 @@ pub enum Sfx {
     Gold,
     /// Something cannot be done.
     Error,
+    /// A creature rakes with claws.
+    Claw,
+    /// A creature cuts with a blade.
+    Blade,
+    /// A heavy blow: a great beast, a ram or a wall giving way.
+    Impact,
+    /// An arcane bolt.
+    Magic,
 }
 
 impl Sfx {
     /// Every effect, in declaration order.
-    pub const ALL: [Sfx; 14] = [
+    pub const ALL: [Sfx; 18] = [
         Sfx::Click,
         Sfx::Page,
         Sfx::Build,
@@ -74,6 +82,10 @@ impl Sfx {
         Sfx::Defeat,
         Sfx::Gold,
         Sfx::Error,
+        Sfx::Claw,
+        Sfx::Blade,
+        Sfx::Impact,
+        Sfx::Magic,
     ];
 
     fn file(self) -> &'static str {
@@ -92,6 +104,10 @@ impl Sfx {
             Sfx::Defeat => "sfx/defeat.wav",
             Sfx::Gold => "sfx/gold.wav",
             Sfx::Error => "sfx/error.wav",
+            Sfx::Claw => "sfx/claw.wav",
+            Sfx::Blade => "sfx/blade.wav",
+            Sfx::Impact => "sfx/impact.wav",
+            Sfx::Magic => "sfx/magic.wav",
         }
     }
 }

@@ -12,10 +12,13 @@ mod hud;
 mod ink;
 mod input;
 mod layout;
+mod missile;
 mod paint;
 mod panels;
+mod particles;
 mod siege;
 mod skin;
+mod sound;
 #[cfg(test)]
 mod testkit;
 mod text;
@@ -34,7 +37,7 @@ use input::{click_action, command_step, key_command, Command, Mode, Step};
 use layout::ScreenLayout;
 use macroquad::prelude::*;
 use panels::{action_buttons, command_at, continue_dialog, dialog, Button, Dialog};
-use realm_combat::{Action, AttackKind, Battle, BattleEvent, BattleStack, Ending, Side};
+use realm_combat::{Action, Battle, BattleEvent, BattleStack, Ending, Side};
 use realm_core::{HeroDefId, HeroId, Hex, UnitId};
 use realm_game::{GameSession, Opponent, PendingBattle};
 use std::cell::RefCell;
@@ -361,21 +364,6 @@ fn hero_of(pending: &PendingBattle, side: Side) -> Option<HeroId> {
     }
 }
 
-/// What a played-back battle event sounds like.
-fn event_sound(event: &BattleEvent) -> Option<Sfx> {
-    match event {
-        BattleEvent::Moved { .. } => Some(Sfx::Step),
-        BattleEvent::Attacked {
-            kind: AttackKind::Shot,
-            ..
-        } => Some(Sfx::Shot),
-        BattleEvent::Attacked { .. } => Some(Sfx::Melee),
-        BattleEvent::SpellCast { .. } => Some(Sfx::Spell),
-        BattleEvent::Died { .. } => Some(Sfx::Death),
-        _ => None,
-    }
-}
-
 /// True when a person owns `side`.
 fn human_owns(session: &GameSession, pending: &PendingBattle, side: Side) -> bool {
     let owner = match (side, hero_of(pending, side), pending.opponent) {
@@ -488,7 +476,7 @@ impl Fight {
 
         let pending = session.battle.as_ref()?;
         for event in self.animator.update(playback, &pending.battle) {
-            if let Some(sfx) = event_sound(&event) {
+            if let Some(sfx) = sound::event_sound(&event, &pending.battle) {
                 cue(sfx);
             }
             self.note(&event, &pending.battle);

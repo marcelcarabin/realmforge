@@ -216,6 +216,47 @@ def error(rng):
     return inst.lowpass(c.out, 1400)
 
 
+def claw(rng):
+    """Three quick raking swipes down through the air, and a low thump as the body takes them."""
+    c = Canvas(0.5)
+    for i, at in enumerate((0.0, 0.065, 0.13)):
+        rake = sweep(rng, 0.07, 3400, 1300, 0.45) * np.sin(np.linspace(0, np.pi, count(0.07))) ** 1.2
+        c.add(at, rake, 0.55 - 0.05 * i)
+    c.add(0.14, inst.frame_drum(rng, 120, 0.22, 0.9, 0.8), 0.8)
+    c.add(0.14, burst(rng, 0.12, 900, 5000, 0.02), 0.45)
+    return room(rng, c.out, 0.3, 0.08)
+
+
+def blade(rng):
+    """A long swish of a sword, then the short ring of struck steel."""
+    c = Canvas(0.6)
+    swish = sweep(rng, 0.16, 2400, 800, 0.4) * np.linspace(0, 1, count(0.16)) ** 1.3
+    c.add(0.0, swish, 0.5)
+    c.add(0.14, metal(rng, 1750, 0.35, 0.07), 0.7)
+    c.add(0.14, burst(rng, 0.1, 1200, 7000, 0.015), 0.5)
+    return room(rng, c.out, 0.4, 0.12)
+
+
+def impact(rng):
+    """A heavy blunt blow: a deep drum, a crack and a rumble of stone or timber giving way."""
+    c = Canvas(0.9)
+    c.add(0.0, inst.frame_drum(rng, 64, 0.55, 0.9, 0.8), 1.0)
+    c.add(0.0, burst(rng, 0.2, 90, 2400, 0.03), 0.8)
+    rumble = burst(rng, 0.6, 40, 420, 0.22)
+    c.add(0.03, rumble, 0.5)
+    return room(rng, c.out, 0.8, 0.22)
+
+
+def magic(rng):
+    """An arcane zap: a thin rising whine that ends in a clear bell and a fizz."""
+    c = Canvas(0.75)
+    whine = sweep(rng, 0.3, 900, 5200, 0.2) * np.linspace(0, 1, count(0.3)) ** 2
+    c.add(0.0, inst.fade_edges(whine, 0.005, 0.05), 0.45)
+    c.add(0.26, inst.bell(rng, 84, 0.55, 0.7), 0.4)
+    c.add(0.3, burst(rng, 0.3, 3000, 9000, 0.06), 0.25)
+    return room(rng, c.out, 0.6, 0.2)
+
+
 # name -> (maker, peak in dBFS). Frequent interface sounds sit lower.
 EFFECTS = {
     "click": (click, -11.0),
@@ -232,6 +273,10 @@ EFFECTS = {
     "defeat": (defeat, -4.0),
     "gold": (gold, -7.0),
     "error": (error, -10.0),
+    "claw": (claw, -6.0),
+    "blade": (blade, -4.5),
+    "impact": (impact, -4.0),
+    "magic": (magic, -5.0),
 }
 
 
