@@ -1,5 +1,6 @@
 //! The realm at a glance: every ruler's heroes and towns, and the towns nobody holds yet.
 
+use super::inspect;
 use super::paint;
 use super::theme::player_color;
 use super::widgets::{Ui, BODY, SMALL, TINY};
@@ -168,6 +169,10 @@ pub fn overview(ui: &mut Ui, session: &GameSession) -> Option<RealmAction> {
             if ui.hovered(r) {
                 style::gold_edge(r, ui.line(1.6));
             }
+            inspect::offer(ui, r, || match chip.kind {
+                ChipKind::Town(_) => session.town_at(chip.tile).map(|t| super::cards::town(session, t, me)),
+                ChipKind::Hero(_) => session.world.hero_at(chip.tile).map(|h| super::cards::hero(session, h, me)),
+            });
             let pic = Rect::new(r.x + ui.s(6.0), r.y + ui.s(6.0), r.h - ui.s(12.0), r.h - ui.s(12.0));
             match &chip.kind {
                 ChipKind::Hero(def) => {

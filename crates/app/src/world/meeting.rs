@@ -2,6 +2,8 @@
 //! The rules live in [`GameSession`]; this is what a click asks of them.
 
 use super::adventure_panel::{bonus_text, paint_artifact};
+use super::cards::{self, Count};
+use super::inspect;
 use super::paint;
 use super::theme::player_color;
 use super::widgets::{snap, Ui, BODY, HEADING, SMALL, TINY};
@@ -101,6 +103,8 @@ pub fn draw(ui: &mut Ui, session: &mut GameSession, meeting: &mut Meeting) -> (b
         let face = ui.rect(x, top + 96.0, 84.0, 84.0);
         paint::portrait(ui, &hero.def, face);
         style::brass_frame(face, ui.line(2.0));
+        let me = session.world.current_player;
+        inspect::offer(ui, ui.rect(x, top + 96.0, column_w, 100.0), || Some(cards::hero(session, hero, me)));
         let gem = vec2(face.center().x, face.y);
         draw_poly(gem.x, gem.y, 4, ui.s(7.0), 0.0, player_color(Some(hero.owner)));
         let text = ui.rect(x + 100.0, top + 126.0, 0.0, 0.0);
@@ -130,6 +134,7 @@ pub fn draw(ui: &mut Ui, session: &mut GameSession, meeting: &mut Meeting) -> (b
                 let picture = Rect::new(cell.x + ui.s(4.0), cell.y + ui.s(3.0), cell.w - ui.s(8.0), cell.h - ui.s(8.0));
                 paint::unit(ui, &stack.unit, picture);
                 count_tag(ui, cell, stack.count);
+                inspect::offer(ui, cell, || session.content.unit(&stack.unit).map(|u| cards::unit(&session.content, u, Count::Exact(stack.count))));
             }
             let hovered = ui.hovered(cell);
             if hovered && (stack.is_some() || meeting.picked.is_some()) {
@@ -160,6 +165,7 @@ pub fn draw(ui: &mut Ui, session: &mut GameSession, meeting: &mut Meeting) -> (b
             let Some(item) = hero.artifacts.get(i) else { continue };
             let def = session.content.artifact(&item.id);
             paint_artifact(ui, item.bonus, def.map_or(1, |d| d.rarity), r);
+            inspect::offer(ui, r, || Some(cards::artifact(&session.content, &item.id, item.bonus)));
             if ui.hovered(r) {
                 style::gold_edge(r, ui.line(1.6));
                 let name = def.map_or_else(|| item.id.to_string(), |d| d.name.clone());

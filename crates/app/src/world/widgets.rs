@@ -87,7 +87,7 @@ impl<'a> Ui<'a> {
         Self {
             art,
             fonts: style::fonts(),
-            mouse: mouse_position().into(),
+            mouse: super::inspect::pointer(),
             click: is_mouse_button_pressed(MouseButton::Left),
             down: is_mouse_button_down(MouseButton::Left),
             scale: layout_scale(),
@@ -327,6 +327,21 @@ impl<'a> Ui<'a> {
 
     /// Body text broken into lines of at most `max_width` pixels, `lines` at most (the last
     /// one shortened if it still does not fit). Returns how many lines were drawn.
+    /// `text` broken into lines of at most `max_width` pixels where words allow.
+    pub fn wrap(&self, text: &str, size: f32, max_width: f32) -> Vec<String> {
+        let mut rows: Vec<String> = Vec::new();
+        for word in text.split_whitespace() {
+            match rows.last_mut() {
+                Some(row) if self.width_of(&format!("{row} {word}"), size) <= max_width => {
+                    row.push(' ');
+                    row.push_str(word);
+                }
+                _ => rows.push(word.to_string()),
+            }
+        }
+        rows
+    }
+
     pub fn text_wrapped(&self, text: &str, at: Vec2, size: f32, color: Color, max_width: f32, lines: usize) -> usize {
         let (x, y) = (at.x, at.y);
         let mut rows: Vec<String> = Vec::new();
@@ -445,6 +460,10 @@ impl<'a> Ui<'a> {
 
     /// A small label beside the pointer, kept inside `bounds`.
     pub fn tooltip(&self, lines: &[String], bounds: Rect) {
+        // An inspection card takes the tooltip's place while the right button is held.
+        if super::inspect::held() {
+            return;
+        }
         let Some(widest) = lines.iter().map(|l| self.width_of(l, SMALL)).reduce(f32::max) else {
             return;
         };

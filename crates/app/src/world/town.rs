@@ -1,6 +1,8 @@
 //! The town screen: the view of the town and its armies, with construction, recruiting and
 //! hiring beside it. The layout follows the window's shape.
 
+use super::cards::{self, Count};
+use super::inspect;
 use super::format::{building_name, cost_text, error_text, max_recruit, resource_name};
 use super::theme::{cost_row, resource_strip};
 use super::widgets::{snap, two_lines, Ui, BODY, SMALL, TINY};
@@ -286,6 +288,7 @@ fn army_row(ui: &mut Ui, content: &Content, army: Option<&Army>, action: Option<
         let picture = Rect::new(cell.x + ui.s(3.0), cell.y + ui.s(3.0), cell.w - ui.s(6.0), cell.h - ui.s(6.0));
         paint::unit(ui, &stack.unit, picture);
         count_tag(ui, cell, stack.count);
+        inspect::offer(ui, cell, || content.unit(&stack.unit).map(|u| cards::unit(content, u, Count::Exact(stack.count))));
         if hovered {
             if action.is_some() {
                 style::gold_edge(cell, ui.line(1.6));
@@ -334,6 +337,10 @@ fn armies(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Option
     let garrison_hint = if visitor.is_none() { "Recruits join here" } else { "" };
     if header(ui, left, "Garrison", garrison_hint, take) {
         command = visitor.map(|h| Command::TakeAll(h.id));
+    }
+    if let Some(hero) = visitor {
+        let me = session.world.current_player;
+        inspect::offer(ui, ui.rect(right, top, half - BUTTON - 8.0, 28.0), || Some(cards::hero(session, hero, me)));
     }
     let title = visitor.map_or_else(|| "No visiting hero".to_string(), |h| session.hero_name(h.id));
     let spare = visitor.map(|h| ("Leave all but one", h.army.stacks().count() > 1));
@@ -608,6 +615,15 @@ fn build_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Op
         if building_card(ui, content, town, building, &state, &stock, r) {
             command = Some(Command::Build(building.id.clone()));
         }
+        inspect::offer(ui, r, || {
+            let mut card = cards::building(session, town, building, effect_lines(session, town.id, building));
+            if state != Standing::Built && town.built_today {
+                card.note = "This town has already built today: tomorrow.".to_string();
+            } else if state == Standing::Ready {
+                card.note = "Everything it needs is in place.".to_string();
+            }
+            Some(card)
+        });
         if ui.hovered(r) {
             let mut lines = vec![building.name.clone(), format!("Cost: {}", cost_text(&building.cost))];
             lines.extend(effect_lines(session, town.id, building));
@@ -678,8 +694,13 @@ fn unbuilt_dwellings<'a>(content: &'a Content, town: &Town) -> Vec<(&'a UnitStat
 }
 
 /// A dimmed row for a creature that cannot be had here yet (`r` in design units).
-fn locked_row(ui: &Ui, unit: &UnitStats, dwelling: &str, r: Rect) {
+fn locked_row(ui: &Ui, content: &Content, unit: &UnitStats, dwelling: &str, r: Rect) {
     let outer = ui.rect(r.x, r.y, r.w, r.h);
+    inspect::offer(ui, outer, || {
+        let mut card = cards::unit(content, unit, Count::Kind);
+        card.note = format!("Build the {dwelling} to recruit them here");
+        Some(card)
+    });
     ui.row(outer);
     let portrait = ui.rect(r.x + 4.0, r.y + 4.0, r.h - 8.0, r.h - 8.0);
     paint::unit(ui, &unit.id, portrait);
@@ -740,7 +761,7 @@ fn recruit_list(
     let missing = unbuilt_dwellings(&session.content, town);
     for (i, (unit, dwelling)) in missing.iter().enumerate().take(rows - pool.len().min(rows)) {
         let row = pool.len() + i;
-        locked_row(ui, unit, dwelling, Rect::new(area.x, area.y + row as f32 * pitch, area.w, pitch - 5.0));
+        locked_row(ui, &session.content, unit, dwelling, Rect::new(area.x, area.y + row as f32 * pitch, area.w, pitch - 5.0));
     }
     let stock = session.current_player().resources;
     let mut hovered = None;
@@ -752,6 +773,12 @@ fn recruit_list(
             style::gold_edge(r, ui.line(2.0));
         }
 
+        inspect::offer(ui, r, || {
+            let mut card = cards::unit(&session.content, unit, Count::Kind);
+            card.badge = Some(waiting.to_string());
+            card.note = format!("{waiting} waiting to be recruited in {}", town.name.split(" (").next().unwrap_or(&town.name));
+            Some(card)
+        });
         let portrait = ui.rect(x + 4.0, y + 4.0, h - 8.0, h - 8.0);
         style::round_rect(portrait, ui.s(7.0), Color::new(0.45, 0.33, 0.22, 0.95), Color::new(0.14, 0.09, 0.07, 0.95));
         style::ground_shadow(vec2(portrait.center().x, portrait.bottom() - ui.s(8.0)), portrait.w * 0.34);

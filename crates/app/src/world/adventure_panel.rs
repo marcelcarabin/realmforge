@@ -2,6 +2,8 @@
 //! commands.
 
 use super::adventure::AdventureState;
+use super::cards::{self, Count};
+use super::inspect;
 use super::paint;
 use super::theme::player_color;
 use super::widgets::{snap, Ui, BODY, HEADING, SMALL, TINY};
@@ -95,6 +97,7 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
         if ui.entry(r, short, state.selected == Some(hero.id), face) {
             picked = Some(hero.id);
         }
+        inspect::offer(ui, r, || Some(cards::hero(session, hero, me)));
         if session.is_asleep(hero.id) {
             super::hero_orders::sleeping_badge(ui, r);
         }
@@ -107,6 +110,7 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
         // "Name (Faction)": the picture already shows the faction.
         let short = town.name.split(" (").next().unwrap_or(&town.name);
         let picture = |ui: &Ui, square: Rect| paint::town_icon(ui, &town.faction, square);
+        inspect::offer(ui, row(ui, right, i), || Some(cards::town(session, town, me)));
         if ui.entry(row(ui, right, i), short, false, picture) {
             state.camera.center_on(town.position);
             action = Some(PanelAction::OpenTown(town.id));
@@ -148,6 +152,7 @@ fn holdings(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
         let def = session.content.artifact(&artifact.id);
         let rarity = def.map_or(1, |d| d.rarity);
         paint_artifact(ui, artifact.bonus, rarity, r);
+        inspect::offer(ui, r, || Some(cards::artifact(&session.content, &artifact.id, artifact.bonus)));
         if ui.hovered(r) {
             let mut lines = vec![def.map_or_else(|| artifact.id.to_string(), |d| d.name.clone()), bonus_text(artifact.bonus)];
             if let Some(d) = def {
@@ -168,6 +173,7 @@ fn holdings(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
         ui.row(r);
         let label = format!("{} {}", skill.kind.name(), super::spells::numeral(skill.rank));
         ui.text_centered(&label, r, TINY, CREAM);
+        inspect::offer(ui, r, || Some(cards::skill(skill.kind, skill.rank)));
         if ui.hovered(r) {
             ui.tooltip(
                 &[label.clone(), format!("{} per rank", skill.kind.effect()), format!("Rank {} of 3", skill.rank)],
@@ -313,6 +319,8 @@ fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
     let focus = format!("Focus {} / {}", hero.focus, hero.max_focus());
     bar(ui, at(ui, area, 16.0, 233.0, 312.0, 22.0), hero.focus as f32 / focus_full as f32, Color::from_rgba(64, 88, 170, 255), &focus);
 
+    // The portrait, the figures and the bars: the hero's card.
+    inspect::offer(ui, at(ui, area, 16.0, 18.0, 312.0, 237.0), || Some(cards::hero(session, hero, session.world.current_player)));
     let title = at(ui, area, 16.0, 284.0, 312.0, 0.0);
     ui.heading("Army", title.x, title.y, HEADING, title.w);
     // Six places in two rows of three.
@@ -329,6 +337,7 @@ fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
         style::round_rect(plate, ui.s(6.0), Color::new(0.06, 0.035, 0.025, 0.90), Color::new(0.06, 0.035, 0.025, 0.90));
         style::round_ring(plate, ui.s(6.0), ui.line(1.2), style::BRASS, style::BRASS_DARK);
         ui.text_centered(&count, plate, SMALL, CREAM);
+        inspect::offer(ui, r, || session.content.unit(&stack.unit).map(|u| cards::unit(&session.content, u, Count::Exact(stack.count))));
         if ui.hovered(r) {
             let name = session.content.unit(&stack.unit).map_or_else(|| stack.unit.to_string(), |u| u.name.clone());
             ui.tooltip(&[format!("{} x {name}", stack.count)], Rect::new(0.0, 0.0, screen_width(), screen_height()));

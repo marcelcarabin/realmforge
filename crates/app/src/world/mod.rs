@@ -4,12 +4,15 @@ mod adventure;
 mod adventure_panel;
 mod backdrop;
 mod camera;
+mod cards;
 mod flow;
 mod fog;
 mod choice;
 mod dawn;
 mod form;
+mod guard_size;
 mod hero_orders;
+mod inspect;
 mod levelup;
 mod format;
 mod map_draw;
@@ -79,6 +82,79 @@ pub fn open_recruiting(town: realm_core::TownId) {
     STATE.with_borrow_mut(|state| state.town = town::TownState::recruiting(town));
 }
 
+/// The battle's inspection card: `stack`'s, while the right button is held over it.
+pub fn inspect_stack(content: &Content, stack: &realm_combat::BattleStack, spell_name: impl Fn(&realm_core::SpellId) -> String) {
+    if inspect::held() {
+        inspect::offer_card(cards::battle_stack(content, stack, spell_name));
+    }
+}
+
+/// Draws the inspection card offered during a battle frame, over the battle.
+pub fn show_inspection(art: &crate::art::Art) {
+    let material = |key| art.texture(key).map(|sprite| (**sprite).clone());
+    style::set_materials(material("wood"), material("parchment"));
+    let mut ui = Ui::gather(art);
+    inspect::show(&mut ui);
+}
+
+/// Self-check screenshots of the inspection cards: `inspect` pins a creature's and a hero's
+/// card side by side, `inspect_map` a guard's and a rival town's, `inspect_build` a
+/// building's and a skill's, `inspect_battle` a stack's on the battlefield.
+pub fn demo_inspect(app: &App, which: &str) {
+    let Some(s) = &app.session else { return };
+    let me = s.world.current_player;
+    let Some(hero) = s.world.heroes.iter().find(|h| h.owner == me) else { return };
+    let mut pinned = Vec::new();
+    match which {
+        "inspect" => {
+            let stack = hero.army.stacks().max_by_key(|st| s.content.unit(&st.unit).map(|u| u.tier));
+            if let Some((stack, unit)) = stack.and_then(|st| Some((st, s.content.unit(&st.unit)?))) {
+                pinned.push(cards::unit(&s.content, unit, cards::Count::Exact(stack.count)));
+            }
+            pinned.push(cards::hero(s, hero, me));
+        }
+        "inspect_map" => {
+            let guard = s.world.objects.iter().find_map(|(_, o)| match o {
+                realm_adventure::MapObject::Guard { unit, count } => Some((unit.clone(), *count)),
+                _ => None,
+            });
+            if let Some((unit, count)) = guard {
+                pinned.extend(cards::guard(s, &unit, count, Some(hero)));
+            }
+            if let Some(town) = s.towns.iter().find(|t| t.owner != Some(me)) {
+                pinned.push(cards::town(s, town, me));
+            }
+        }
+        "inspect_build" => {
+            let town = s.towns.iter().find(|t| t.owner == Some(me));
+            let building = town.and_then(|t| {
+                s.content.buildings.iter().find(|b| b.faction.as_ref() == Some(&t.faction) && !b.requires.is_empty() && !t.has_building(&b.id))
+            });
+            if let (Some(town), Some(building)) = (town, building) {
+                pinned.push(cards::building(s, town, building, Vec::new()));
+            }
+            pinned.push(cards::skill(realm_core::SkillKind::Scouting, 2));
+        }
+        "inspect_battle" => {
+            if let Some(stack) = s.battle.as_ref().and_then(|b| b.battle.stacks().iter().rev().find(|st| st.alive())) {
+                pinned.push(cards::battle_stack(&s.content, stack, |id| id.to_string()));
+            }
+        }
+        _ => {}
+    }
+    inspect::pin(pinned);
+}
+
+/// For self-checks: the right button is held at `at` (window pixels).
+pub fn pretend_inspect_at(at: Vec2) {
+    inspect::pretend_held_at(at);
+}
+
+/// The window position the pointer is at, or where a self-check pretends it is.
+pub fn pointer() -> Vec2 {
+    inspect::pointer()
+}
+
 /// Draws and handles input for every screen except `Screen::Battle`, one frame.
 pub fn frame(app: &mut App) {
     STATE.with_borrow_mut(|state| draw_frame(app, state));
@@ -122,6 +198,8 @@ fn draw_frame(app: &mut App, state: &mut State) {
             ui.text("x", r.x + r.w - ui.s(30.0), r.y + ui.s(28.0), SMALL, GOLD);
         }
     }
+    // Over everything: the card of what the right button is held on.
+    inspect::show(&mut ui);
 }
 
 fn notice_rect(ui: &Ui, text: &str) -> Rect {

@@ -568,9 +568,11 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
             }
         }
     }
+    // Neutral guards show a size word, unless one of our heroes scouts well enough to count.
+    let exact = super::guard_size::viewer_counts(&world.heroes, me);
     for &(tile, r) in &explored {
         if let Some(MapObject::Guard { count, .. }) = world.objects.get(&tile) {
-            map_draw::guard_count(ui, r, *count);
+            map_draw::guard_count(ui, r, &super::guard_size::plaque(*count, exact));
         }
     }
 }
@@ -620,6 +622,22 @@ fn describe(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> Vec<S
         MapObject::Portal { .. } => vec!["Portal".to_string()],
         other => sites::describe(session, other, selected),
     }
+}
+
+/// Offers the inspection card of whatever stands on the explored tile under the pointer.
+fn map_inspect(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rect, px: f32) {
+    if !super::inspect::held() || minimap_box().contains(ui.mouse) {
+        return;
+    }
+    super::inspect::offer(ui, view, || {
+        let tile = state.camera.tile_at(ui.mouse, view, px);
+        let world = &session.world;
+        if !world.map.contains(tile) || !world.visible(world.current_player, tile) {
+            return None;
+        }
+        let selected = state.selected.and_then(|id| world.hero(id));
+        super::cards::map_tile(session, tile, selected)
+    });
 }
 
 fn map_tooltip(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rect, px: f32) {
@@ -971,6 +989,7 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     draw_veil(ui, session, state, view, px);
     draw_surround(ui, session, state, view, px);
     map_tooltip(ui, session, state, view, px);
+    map_inspect(ui, session, state, view, px);
     draw_zoom_buttons(ui, view);
     let action = compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
 
