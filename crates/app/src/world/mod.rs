@@ -7,6 +7,7 @@ mod camera;
 mod flow;
 mod fog;
 mod form;
+mod levelup;
 mod format;
 mod map_draw;
 mod market;

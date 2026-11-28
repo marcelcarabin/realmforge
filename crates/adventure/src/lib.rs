@@ -14,7 +14,7 @@ mod path;
 mod turn;
 mod world;
 
-pub use fog::{Visibility, HERO_SIGHT, TOWN_SIGHT};
+pub use fog::{hero_sight, Visibility, HERO_SIGHT, TOWN_SIGHT};
 pub use generate::{generate, GenerateError, GeneratedMap, MapParams};
 pub use map::{Map, Terrain, ROAD_COST};
 pub use movement::{AdventureEvent, Foe};

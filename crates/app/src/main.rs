@@ -32,7 +32,7 @@ fn window_conf() -> Conf {
 async fn main() {
     let mut app = App::new();
     // Self-check hooks, used by the build checks; normal launches ignore them.
-    //   REALMFORGE_DEMO=adventure|town|battle  start a seeded game on that screen
+    //   REALMFORGE_DEMO=adventure|town|battle|hero|levelup  start a seeded game on that screen
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -125,7 +125,7 @@ mod demo {
     use crate::app::{App, Screen};
     use realm_adventure::MapObject;
     use realm_content::Content;
-    use realm_core::{Controller, PlayerId, Tile};
+    use realm_core::{Controller, PlayerId, SkillKind, Tile};
     use realm_game::{GameError, GameSession, MapSize, NewGame, PlayerSetup};
 
     pub fn start(app: &mut App, which: &str) -> Result<(), GameError> {
@@ -161,6 +161,19 @@ mod demo {
                         break;
                     }
                     while { s.end_turn()?; s.world.current_player != me } {}
+                }
+            }
+            "hero" | "levelup" => {
+                let picks: Vec<_> = s.content.artifacts.iter().step_by(4).map(|a| realm_core::Artifact { id: a.id.clone(), bonus: a.bonus }).collect();
+                if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner == me) {
+                    h.artifacts = picks;
+                    h.level = 5;
+                    for k in [SkillKind::Swordcraft, SkillKind::Swordcraft, SkillKind::Pathfinding, SkillKind::Estates] {
+                        h.learn(k);
+                    }
+                    if which == "levelup" {
+                        h.skill_offers.push(vec![SkillKind::Pathfinding, SkillKind::Mysticism]);
+                    }
                 }
             }
             _ => {}

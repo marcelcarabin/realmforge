@@ -232,6 +232,7 @@ fn load(parts: &(String, String, String, String, String)) -> Result<Content, Con
         buildings: &parts.2,
         spells: &parts.3,
         heroes: &parts.4,
+        artifacts: include_str!("../data/artifacts.ron"),
     })
 }
 
@@ -294,4 +295,14 @@ fn requirement_cycle_is_reported() {
     let exch = BuildingId::new("common.grand_exchequer");
     c.buildings.iter_mut().find(|b| b.id == hall).expect("hall").requires.push(exch);
     assert!(matches!(c.validate(), Err(ContentError::Invalid(_))));
+}
+
+#[test]
+fn artifacts_load_with_sane_bonuses() {
+    let c = Content::load_embedded().unwrap();
+    assert!(c.artifacts.len() >= 12);
+    for rarity in 1..=3 {
+        assert!(c.artifacts.iter().any(|a| a.rarity == rarity), "rarity {rarity} present");
+    }
+    assert!(c.artifacts.iter().all(|a| a.bonus != realm_core::Bonus::default()), "every artifact does something");
 }

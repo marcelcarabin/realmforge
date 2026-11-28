@@ -13,7 +13,7 @@ const MAX_LEVEL_BONUS_STEPS: u32 = 10;
 /// A hero's full day of movement: the base plus 20 per level above 1, at most +200.
 pub fn daily_movement(hero: &Hero) -> i32 {
     let steps = hero.level.saturating_sub(1).min(MAX_LEVEL_BONUS_STEPS);
-    BASE_MOVEMENT + steps as i32 * MOVEMENT_PER_LEVEL
+    BASE_MOVEMENT + steps as i32 * MOVEMENT_PER_LEVEL + hero.bonus().movement
 }
 
 impl World {

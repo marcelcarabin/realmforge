@@ -72,7 +72,7 @@ pub fn spellbook(ui: &mut Ui, content: &Content, hero: &Hero, name: &str) -> boo
     draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.01, 0.02, 0.66));
     ui.panel(ui.rect(left, top, W, h));
     ui.title_centered(&format!("{name}'s Spellbook"), ui.rect(left, top + 22.0, W, 44.0), 34.0, GOLD);
-    let focus = format!("Focus {} / {}   -   spells are cast in battle", hero.focus, hero.attributes.lore * 10);
+    let focus = format!("Focus {} / {}   -   spells are cast in battle", hero.focus, hero.max_focus());
     ui.text_centered(&focus, ui.rect(left, top + 68.0, W, 26.0), SMALL, TAN);
     if spells.is_empty() {
         let note = ui.rect(left + 30.0, top + 118.0, W - 60.0, 110.0);

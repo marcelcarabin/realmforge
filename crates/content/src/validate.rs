@@ -19,6 +19,12 @@ impl Content {
         check_unique("building", self.buildings.iter().map(|b| b.id.as_str()))?;
         check_unique("spell", self.spells.iter().map(|s| s.id.as_str()))?;
         check_unique("hero", self.heroes.iter().map(|h| h.id.as_str()))?;
+        check_unique("artifact", self.artifacts.iter().map(|a| a.id.as_str()))?;
+        for a in &self.artifacts {
+            if !(1..=3).contains(&a.rarity) {
+                return Err(invalid(format!("artifact `{}` has rarity {}, expected 1..=3", a.id, a.rarity)));
+            }
+        }
 
         for faction in &self.factions {
             let owner = format!("faction `{}`", faction.id);

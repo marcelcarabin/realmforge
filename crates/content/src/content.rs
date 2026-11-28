@@ -2,7 +2,7 @@
 
 use crate::defs::{BuildingDef, FactionDef};
 use crate::error::ContentError;
-use realm_core::{BuildingId, FactionId, HeroDef, HeroDefId, SpellDef, SpellId, UnitId, UnitStats};
+use realm_core::{ArtifactDef, ArtifactId, BuildingId, FactionId, HeroDef, HeroDefId, SpellDef, SpellId, UnitId, UnitStats};
 use serde::de::DeserializeOwned;
 
 /// The RON text of every data file. Borrowed so that the embedded and test sources share one path.
@@ -13,6 +13,7 @@ pub struct RonSources<'a> {
     pub buildings: &'a str,
     pub spells: &'a str,
     pub heroes: &'a str,
+    pub artifacts: &'a str,
 }
 
 /// All game content, parsed and checked. Build it with [`Content::load_embedded`].
@@ -23,6 +24,7 @@ pub struct Content {
     pub buildings: Vec<BuildingDef>,
     pub spells: Vec<SpellDef>,
     pub heroes: Vec<HeroDef>,
+    pub artifacts: Vec<ArtifactDef>,
 }
 
 impl Content {
@@ -34,6 +36,7 @@ impl Content {
             buildings: include_str!("../data/buildings.ron"),
             spells: include_str!("../data/spells.ron"),
             heroes: include_str!("../data/heroes.ron"),
+            artifacts: include_str!("../data/artifacts.ron"),
         })
     }
 
@@ -45,6 +48,7 @@ impl Content {
             buildings: parse("buildings.ron", src.buildings)?,
             spells: parse("spells.ron", src.spells)?,
             heroes: parse("heroes.ron", src.heroes)?,
+            artifacts: parse("artifacts.ron", src.artifacts)?,
         };
         content.validate()?;
         Ok(content)
@@ -73,6 +77,11 @@ impl Content {
     /// The hero with this id.
     pub fn hero(&self, id: &HeroDefId) -> Option<&HeroDef> {
         self.heroes.iter().find(|h| &h.id == id)
+    }
+
+    /// The artifact with this id.
+    pub fn artifact(&self, id: &ArtifactId) -> Option<&ArtifactDef> {
+        self.artifacts.iter().find(|a| &a.id == id)
     }
 
     /// Every creature type belonging to `faction`, in file order (tier 1 first).

@@ -30,6 +30,9 @@ pub fn hero(id: u32, owner: u8, at: Tile) -> Hero {
         movement: 1500,
         army: Army::default(),
         spells: Vec::new(),
+        artifacts: Vec::new(),
+        skills: Vec::new(),
+        skill_offers: Vec::new(),
     }
 }
 

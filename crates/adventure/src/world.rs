@@ -1,6 +1,6 @@
 //! The running game's adventure state.
 
-use crate::fog::{Visibility, HERO_SIGHT, TOWN_SIGHT};
+use crate::fog::{hero_sight, Visibility, TOWN_SIGHT};
 use crate::map::Map;
 use crate::object::{self, MapObject};
 use realm_core::{Date, Hero, HeroId, Player, PlayerId, Tile, TownId};
@@ -81,7 +81,7 @@ impl World {
         {
             return false;
         }
-        self.reveal(hero.owner, at, HERO_SIGHT);
+        self.reveal(hero.owner, at, hero_sight(&hero));
         self.heroes.push(hero);
         true
     }

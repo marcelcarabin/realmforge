@@ -1,6 +1,6 @@
 //! Walking heroes and resolving what they run into.
 
-use crate::fog::HERO_SIGHT;
+use crate::fog::hero_sight;
 use crate::object::{guard_covering, AttributeKind, MapObject};
 use crate::path::Path;
 use crate::world::World;
@@ -182,8 +182,8 @@ impl World {
             return;
         };
         hero.position = to;
-        let owner = hero.owner;
-        self.reveal(owner, to, HERO_SIGHT);
+        let (owner, sight) = (hero.owner, hero_sight(hero));
+        self.reveal(owner, to, sight);
         events.push(AdventureEvent::Moved { hero: id, from, to });
     }
 
@@ -293,10 +293,12 @@ impl World {
             });
             return;
         }
+        let mut sight = crate::fog::HERO_SIGHT;
         if let Some(hero) = self.hero_mut(id) {
             hero.position = to;
+            sight = hero_sight(hero);
         }
-        self.reveal(owner, to, HERO_SIGHT);
+        self.reveal(owner, to, sight);
         events.push(AdventureEvent::Teleported { hero: id, from, to });
         if let Some(guard) = guard_covering(&self.map, &self.objects, to, None) {
             events.push(AdventureEvent::BattleRequested {

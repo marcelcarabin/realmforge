@@ -5,10 +5,10 @@ use super::adventure::AdventureState;
 use super::paint;
 use super::theme::player_color;
 use super::widgets::{snap, Ui, BODY, HEADING, SMALL, TINY};
-use crate::style::{self, CREAM, GOLD, TAN};
+use crate::style::{self, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_adventure::daily_movement;
-use realm_core::{Hero, HeroClass, HeroDefId, TownId};
+use realm_core::{Bonus, Hero, HeroClass, HeroDefId, TownId, MAX_ARTIFACTS};
 use realm_game::GameSession;
 
 /// Rows of the hero and town lists that fit between the army and the buttons.
@@ -36,7 +36,10 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     let me = session.current_player().id;
 
     match state.selected.and_then(|id| session.world.hero(id)) {
-        Some(hero) => hero_details(ui, session, hero, area),
+        Some(hero) => {
+            hero_details(ui, session, hero, area);
+            holdings(ui, session, hero, area);
+        }
         None => {
             let r = at(ui, area, 16.0, 18.0, 312.0, 96.0);
             ui.row(r);
@@ -52,25 +55,25 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     if let Some(hero) = state.selected.and_then(|id| session.world.hero(id)) {
         let label = format!("Spellbook ({})", hero.spells.len());
         let wide = if town_here.is_some() { 151.0 } else { 312.0 };
-        if ui.button(at(ui, area, 16.0, 488.0, wide, 30.0), &label, true) {
+        if ui.button(at(ui, area, 16.0, 606.0, wide, 30.0), &label, true) {
             action = Some(PanelAction::Spellbook);
         }
     }
     if let Some(town) = town_here {
-        if ui.button(at(ui, area, 177.0, 488.0, 151.0, 30.0), "Enter Town", true) {
+        if ui.button(at(ui, area, 177.0, 606.0, 151.0, 30.0), "Enter Town", true) {
             action = Some(PanelAction::OpenTown(town.id));
         }
     }
 
     let (left, right) = (16.0, 177.0);
-    let heading = at(ui, area, left, 556.0, 0.0, 0.0);
+    let heading = at(ui, area, left, 674.0, 0.0, 0.0);
     ui.heading("Heroes", heading.x, heading.y, HEADING, ui.s(150.0));
     ui.heading("Towns", heading.x + ui.s(right - left), heading.y, HEADING, ui.s(150.0));
-    let row = |ui: &Ui, x: f32, i: usize| at(ui, area, x, 568.0 + i as f32 * 34.0, 151.0, 30.0);
+    let row = |ui: &Ui, x: f32, i: usize| at(ui, area, x, 686.0 + i as f32 * 34.0, 151.0, 30.0);
 
     let heroes: Vec<_> = session.world.heroes.iter().filter(|h| h.owner == me).collect();
     // As many rows as fit above the commands.
-    let rows = (((area.h / ui.scale - 92.0 - 568.0) / 34.0).floor().max(1.0) as usize).min(LIST_ROWS);
+    let rows = (((area.h / ui.scale - 92.0 - 686.0) / 34.0).floor().max(1.0) as usize).min(LIST_ROWS);
     // With more heroes than rows, the list follows the selection.
     let selected_at = heroes.iter().position(|h| Some(h.id) == state.selected).unwrap_or(0);
     let first = selected_at.saturating_sub(rows - 1);
@@ -120,6 +123,93 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     action
 }
 
+/// The hero's treasures (a row of six places) and skills (chips), under the army.
+fn holdings(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
+    let everywhere = Rect::new(0.0, 0.0, screen_width(), screen_height());
+    let side = 48.0;
+    let gap = (312.0 - side * MAX_ARTIFACTS as f32) / (MAX_ARTIFACTS - 1) as f32;
+    for i in 0..MAX_ARTIFACTS {
+        let r = at(ui, area, 16.0 + i as f32 * (side + gap), 490.0, side, side);
+        ui.row(r);
+        let Some(artifact) = hero.artifacts.get(i) else { continue };
+        let def = session.content.artifact(&artifact.id);
+        let rarity = def.map_or(1, |d| d.rarity);
+        paint_artifact(ui, artifact.bonus, rarity, r);
+        if ui.hovered(r) {
+            let mut lines = vec![def.map_or_else(|| artifact.id.to_string(), |d| d.name.clone()), bonus_text(artifact.bonus)];
+            if let Some(d) = def {
+                lines.push(d.description.clone());
+            }
+            ui.tooltip(&lines, everywhere);
+        }
+    }
+
+    let (w, h) = (101.0, 24.0);
+    if hero.skills.is_empty() {
+        let r = at(ui, area, 16.0, 546.0, 312.0, h);
+        ui.text_centered("No skills yet: each new level teaches one.", r, TINY, TAN);
+    }
+    for (i, skill) in hero.skills.iter().enumerate() {
+        let (column, line) = ((i % 3) as f32, (i / 3) as f32);
+        let r = at(ui, area, 16.0 + column * (w + 4.5), 546.0 + line * (h + 4.0), w, h);
+        ui.row(r);
+        let label = format!("{} {}", skill.kind.name(), super::spells::numeral(skill.rank));
+        ui.text_centered(&label, r, TINY, CREAM);
+        if ui.hovered(r) {
+            ui.tooltip(
+                &[label.clone(), format!("{} per rank", skill.kind.effect()), format!("Rank {} of 3", skill.rank)],
+                everywhere,
+            );
+        }
+    }
+}
+
+/// A gem in a gilt setting: its colour says what the treasure strengthens, the ring how rare
+/// it is.
+pub fn paint_artifact(ui: &Ui, bonus: Bonus, rarity: u8, r: Rect) {
+    let strongest = [
+        (bonus.might * 2, Color::from_rgba(214, 64, 40, 255)),
+        (bonus.ward * 2, Color::from_rgba(70, 130, 210, 255)),
+        (bonus.arcana * 2, Color::from_rgba(160, 80, 214, 255)),
+        (bonus.lore * 2, Color::from_rgba(40, 180, 170, 255)),
+        (bonus.movement / 100, Color::from_rgba(90, 190, 70, 255)),
+        ((bonus.gold / 100) as i32, Color::from_rgba(240, 196, 60, 255)),
+    ]
+    .into_iter()
+    .max_by_key(|(weight, _)| *weight)
+    .map_or(GOLD, |(_, c)| c);
+    let c = r.center();
+    let ring = match rarity {
+        3 => GOLD,
+        2 => Color::from_rgba(206, 214, 224, 255),
+        _ => Color::from_rgba(176, 112, 62, 255),
+    };
+    let radius = r.w * 0.34;
+    style::soft_ellipse(c, radius * 1.5, radius * 1.5, style::faded(strongest, 0.35));
+    draw_poly(c.x, c.y, 6, radius + ui.s(3.0), 30.0, style::OUTLINE);
+    draw_poly(c.x, c.y, 6, radius + ui.s(1.5), 30.0, ring);
+    draw_poly(c.x, c.y, 6, radius - ui.s(1.0), 30.0, style::mix(strongest, style::OUTLINE, 0.35));
+    draw_poly(c.x, c.y - ui.s(1.5), 6, radius * 0.62, 30.0, strongest);
+    draw_poly(c.x - radius * 0.22, c.y - radius * 0.3, 3, radius * 0.22, 0.0, style::faded(CREAM, 0.7));
+}
+
+/// "+2 Might, +200 movement a day" and so on.
+pub fn bonus_text(b: Bonus) -> String {
+    let mut parts = Vec::new();
+    for (n, what) in [(b.might, "Might"), (b.ward, "Ward"), (b.arcana, "Arcana"), (b.lore, "Lore")] {
+        if n != 0 {
+            parts.push(format!("{n:+} {what}"));
+        }
+    }
+    if b.movement != 0 {
+        parts.push(format!("{:+} movement a day", b.movement));
+    }
+    if b.gold != 0 {
+        parts.push(format!("{:+} gold a day", b.gold));
+    }
+    parts.join(", ")
+}
+
 /// A bar filled to `share`, labelled across its middle.
 fn bar(ui: &Ui, r: Rect, share: f32, fill: Color, label: &str) {
     ui.row(r);
@@ -163,21 +253,36 @@ fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
     ui.text_fit(&format!("Level {} {class}", hero.level), text.x, area.y + ui.s(112.0), SMALL, TAN, text.w);
     ui.text_fit(&format!("{} experience", hero.experience), text.x, area.y + ui.s(133.0), SMALL, TAN, text.w);
 
-    let a = hero.attributes;
-    for (i, (label, value)) in
-        [("Might", a.might), ("Ward", a.ward), ("Arcana", a.arcana), ("Lore", a.lore)].into_iter().enumerate()
+    let a = hero.effective_attributes();
+    let base = hero.attributes;
+    for (i, (label, value, own)) in [
+        ("Might", a.might, base.might),
+        ("Ward", a.ward, base.ward),
+        ("Arcana", a.arcana, base.arcana),
+        ("Lore", a.lore, base.lore),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let cell = at(ui, area, 16.0 + i as f32 * 79.0, 152.0, 75.0, 48.0);
         ui.row(cell);
-        ui.text_centered(&value.to_string(), Rect::new(cell.x, cell.y + ui.s(2.0), cell.w, cell.h * 0.52), BODY, GOLD);
+        // Raised by treasures or skills: shown in green, with the split on hover.
+        let tint = if value > own { GOOD } else { GOLD };
+        ui.text_centered(&value.to_string(), Rect::new(cell.x, cell.y + ui.s(2.0), cell.w, cell.h * 0.52), BODY, tint);
+        if value != own && ui.hovered(cell) {
+            ui.tooltip(
+                &[format!("{label} {value}"), format!("{own} own, {:+} from treasures and skills", value - own)],
+                Rect::new(0.0, 0.0, screen_width(), screen_height()),
+            );
+        }
         ui.text_centered(label, Rect::new(cell.x, cell.y + cell.h * 0.50, cell.w, cell.h * 0.46), TINY, TAN);
     }
 
     let full = daily_movement(hero).max(1);
     let walk = format!("Movement {} / {full}", hero.movement);
     bar(ui, at(ui, area, 16.0, 207.0, 312.0, 22.0), hero.movement as f32 / full as f32, Color::from_rgba(66, 128, 40, 255), &walk);
-    let focus_full = (a.lore * 10).max(1);
-    let focus = format!("Focus {} / {}", hero.focus, a.lore * 10);
+    let focus_full = hero.max_focus().max(1);
+    let focus = format!("Focus {} / {}", hero.focus, hero.max_focus());
     bar(ui, at(ui, area, 16.0, 233.0, 312.0, 22.0), hero.focus as f32 / focus_full as f32, Color::from_rgba(64, 88, 170, 255), &focus);
 
     let title = at(ui, area, 16.0, 284.0, 312.0, 0.0);

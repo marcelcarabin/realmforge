@@ -9,8 +9,8 @@ use realm_adventure::{daily_movement, generate, AdventureEvent, Foe, MapObject, 
 use realm_combat::{choose_action, Battle, BattleEvent, HeroSetup, Side, SideSetup};
 use realm_content::{BuildingEffect, Content};
 use realm_core::{
-    Army, BuildingId, Controller, FactionId, Hero, HeroId, Player, PlayerId, Resources, Tile, TownId,
-    UnitId,
+    Army, Artifact, ArtifactId, BuildingId, Controller, FactionId, Hero, HeroId, Player, PlayerId, Resources,
+    SkillKind, Tile, TownId, UnitId, MAX_ARTIFACTS,
 };
 use realm_town::Town;
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,8 @@ pub enum GameError {
     Transfer(&'static str),
     /// A market trade was refused.
     Trade(realm_town::TradeError),
+    /// The hero has no level-up choice waiting, or the choice is not on offer.
+    NoSkillChoice,
 }
 
 impl std::fmt::Display for GameError {
@@ -84,6 +86,7 @@ impl std::fmt::Display for GameError {
             GameError::Recruit(e) => write!(f, "cannot recruit: {e:?}"),
             GameError::Transfer(why) => write!(f, "cannot move troops: {why}"),
             GameError::Battle(e) => write!(f, "battle: {e}"),
+            GameError::NoSkillChoice => f.write_str("no such skill to choose"),
             GameError::Trade(e) => f.write_str(match e {
                 realm_town::TradeError::NoMarket => "you need a market to trade",
                 realm_town::TradeError::SameResource => "choose two different resources",
@@ -301,12 +304,16 @@ impl GameSession {
             attributes: def.attributes,
             level: 1,
             experience: 0,
-            focus: def.attributes.lore * 10,
+            focus: 0,
             movement: 0,
             army,
             spells: def.starting_spells.clone(),
+            artifacts: Vec::new(),
+            skills: Vec::new(),
+            skill_offers: Vec::new(),
         };
         self.difficulty.boost(&mut hero.attributes, human);
+        hero.focus = hero.max_focus();
         hero.movement = daily_movement(&hero);
         if !self.world.add_hero(hero) {
             return Err(GameError::Setup("hero tile is blocked".into()));
@@ -375,15 +382,22 @@ impl GameSession {
         let path = realm_adventure::path(&self.world, h.position, to, hero).ok_or(GameError::NoPath)?;
         let events = self.world.move_hero(hero, &path);
         for event in &events {
-            self.handle_event(event);
+            self.handle_event(hero, event);
         }
         Ok(events)
     }
 
-    fn handle_event(&mut self, event: &AdventureEvent) {
+    fn handle_event(&mut self, hero: HeroId, event: &AdventureEvent) {
         match event {
             AdventureEvent::PileCollected { kind, amount, .. } => self.log(format!("Picked up {amount} {kind:?}.")),
-            AdventureEvent::ChestOpened { gold, .. } => self.log(format!("Found a chest with {gold} gold.")),
+            AdventureEvent::ChestOpened { gold, .. } => {
+                self.log(format!("Found a chest with {gold} gold."));
+                // One chest in three also holds a treasure.
+                if self.roll(3) == 0 {
+                    let rarity = self.roll_rarity(0);
+                    self.find_artifact(hero, rarity);
+                }
+            }
             AdventureEvent::MineClaimed { kind, .. } => self.log(format!("Claimed a {kind:?} mine.")),
             AdventureEvent::ShrineVisited { attribute, amount, .. } => {
                 self.log(format!("A shrine grants +{amount} {attribute:?}."))
@@ -622,14 +636,22 @@ impl GameSession {
                 income.push((owner, r));
             }
         }
+        // Artifacts and the Estates skill pay their bearer's owner.
+        for h in &self.world.heroes {
+            let gold = h.bonus().gold;
+            if gold > 0 {
+                income.push((h.owner, Resources::gold(gold)));
+            }
+        }
         for (owner, r) in income {
             if let Some(p) = self.world.player_mut(owner) {
                 p.resources += r;
             }
         }
         for h in &mut self.world.heroes {
-            let max = h.attributes.lore * 10;
-            h.focus = (h.focus + 1 + h.attributes.lore).min(max).max(h.focus.min(max));
+            let max = h.max_focus();
+            let regain = 1 + h.effective_attributes().lore + 2 * i32::from(h.skill_rank(SkillKind::Mysticism));
+            h.focus = (h.focus + regain).min(max).max(h.focus.min(max));
         }
     }
 
@@ -641,7 +663,7 @@ impl GameSession {
         SideSetup {
             army: hero.army.clone(),
             hero: Some(HeroSetup {
-                attributes: hero.attributes,
+                attributes: hero.effective_attributes(),
                 focus: hero.focus,
                 spells: hero.spells.iter().filter_map(|s| self.content.spell(s).cloned()).collect(),
             }),
@@ -672,6 +694,7 @@ impl GameSession {
                 if foe.army.is_empty() {
                     // A hero with no creatures cannot fight: it is captured without a battle.
                     let name = self.hero_name(id);
+                    self.seize_artifacts(id, attacker);
                     self.world.remove_hero(id);
                     self.log(format!("{name} surrenders without an army."));
                     self.check_defeats();
@@ -765,7 +788,16 @@ impl GameSession {
         match pending.opponent {
             Opponent::Guard(tile) => {
                 if attacker_won {
+                    let tier = match self.world.objects.get(&tile) {
+                        Some(MapObject::Guard { unit, .. }) => self.content.unit(unit).map_or(1, |u| u.tier),
+                        _ => 1,
+                    };
                     self.world.remove_guard(tile);
+                    // Guards often sit on a hoard; stronger creatures guard rarer things.
+                    if self.roll(100) < 45 {
+                        let rarity = self.roll_rarity(tier);
+                        self.find_artifact(pending.attacker, rarity);
+                    }
                 } else if let Some(MapObject::Guard { count, .. }) = self.world.objects.get_mut(&tile) {
                     let left: u32 = outcome.survivors[1].stacks().map(|s| s.count).sum();
                     *count = left.max(1);
@@ -781,6 +813,7 @@ impl GameSession {
                 if attacker_won {
                     // Beaten or fled, the defending hero leaves the map.
                     let name = self.hero_name(id);
+                    self.seize_artifacts(id, pending.attacker);
                     self.world.remove_hero(id);
                     self.log(if retreated { format!("{name} flees the field.") } else { format!("{name} is lost.") });
                 }
@@ -818,6 +851,9 @@ impl GameSession {
         let attacker_gone = !attacker_won && self.world.hero(pending.attacker).is_none_or(|h| h.army.is_empty());
         if attacker_gone {
             let name = self.hero_name(pending.attacker);
+            if let Opponent::Hero(victor) = pending.opponent {
+                self.seize_artifacts(pending.attacker, victor);
+            }
             self.world.remove_hero(pending.attacker);
             self.log(format!("{name} has fallen."));
         } else {
@@ -830,6 +866,23 @@ impl GameSession {
 
     /// Adds experience and applies level-ups; returns how many levels were gained.
     fn grant_experience(&mut self, hero: HeroId, amount: u64) -> u32 {
+        let Some(h) = self.world.hero(hero) else { return 0 };
+        let learning = u64::from(h.skill_rank(SkillKind::Learning));
+        let amount = amount * (100 + 15 * learning) / 100;
+        let start = h.level;
+        let gained = self.raise_levels(hero, amount);
+        for _ in 0..gained {
+            self.offer_skills(hero);
+        }
+        if gained > 0 {
+            let name = self.hero_name(hero);
+            self.log(format!("{name} reaches level {}.", start + gained));
+        }
+        gained
+    }
+
+    /// Adds experience and applies the attribute cycle; returns how many levels were gained.
+    fn raise_levels(&mut self, hero: HeroId, amount: u64) -> u32 {
         let Some(h) = self.world.hero_mut(hero) else { return 0 };
         h.experience += amount;
         let mut gained = 0;
@@ -845,6 +898,144 @@ impl GameSession {
             }
         }
         gained
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Skills and artifacts
+    // -----------------------------------------------------------------------------------------
+
+    /// A number in `0..n` from the session's seeded sequence.
+    fn roll(&mut self, n: u64) -> u64 {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.seed >> 33) % n.max(1)
+    }
+
+    /// Rarity of a found treasure. `tier` is the guarding creature's tier, 0 for none.
+    fn roll_rarity(&mut self, tier: u8) -> u8 {
+        let r = self.roll(100);
+        let (rare, uncommon) = match tier {
+            0..=2 => (4, 30),
+            3..=4 => (12, 50),
+            _ => (30, 75),
+        };
+        if r < rare {
+            3
+        } else if r < uncommon {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Gives `hero` a random treasure of `rarity` it does not already carry. A hero whose
+    /// packs are full sells the find for gold instead.
+    fn find_artifact(&mut self, hero: HeroId, rarity: u8) {
+        let Some(h) = self.world.hero(hero) else { return };
+        let carried: Vec<ArtifactId> = h.artifacts.iter().map(|a| a.id.clone()).collect();
+        let full = h.artifacts.len() >= MAX_ARTIFACTS;
+        let owner = h.owner;
+        let pool: Vec<_> = self
+            .content
+            .artifacts
+            .iter()
+            .filter(|a| a.rarity == rarity && !carried.contains(&a.id))
+            .map(|a| (a.id.clone(), a.name.clone(), a.bonus))
+            .collect();
+        if pool.is_empty() {
+            return;
+        }
+        let (id, name, bonus) = pool[self.roll(pool.len() as u64) as usize].clone();
+        let hero_name = self.hero_name(hero);
+        if full {
+            let gold = 750 * i64::from(rarity);
+            if let Some(p) = self.world.player_mut(owner) {
+                p.resources.gold += gold;
+            }
+            self.log(format!("{hero_name} finds the {name}, but has no room: sold for {gold} gold."));
+            return;
+        }
+        if let Some(h) = self.world.hero_mut(hero) {
+            h.artifacts.push(Artifact { id, bonus });
+        }
+        self.log(format!("{hero_name} finds the {name}!"));
+    }
+
+    /// The victor takes what the beaten hero carried, as far as there is room.
+    fn seize_artifacts(&mut self, loser: HeroId, victor: HeroId) {
+        let Some(spoils) = self.world.hero_mut(loser).map(|h| std::mem::take(&mut h.artifacts)) else { return };
+        let mut taken = 0;
+        if let Some(v) = self.world.hero_mut(victor) {
+            for a in spoils {
+                if v.artifacts.len() < MAX_ARTIFACTS && !v.artifacts.iter().any(|c| c.id == a.id) {
+                    v.artifacts.push(a);
+                    taken += 1;
+                }
+            }
+        }
+        if taken > 0 {
+            let name = self.hero_name(victor);
+            self.log(format!("{name} claims {taken} treasure{} from the fallen.", if taken == 1 { "" } else { "s" }));
+        }
+    }
+
+    /// Queues a level-up choice of two skills. Computer heroes choose at once.
+    fn offer_skills(&mut self, hero: HeroId) {
+        let Some(h) = self.world.hero(hero) else { return };
+        let mut pool = h.learnable();
+        // Raising a known skill and learning a new one are both usually on offer.
+        let known: Vec<SkillKind> = pool.iter().copied().filter(|&k| h.skill_rank(k) > 0).collect();
+        let fresh: Vec<SkillKind> = pool.iter().copied().filter(|&k| h.skill_rank(k) == 0).collect();
+        let owner = h.owner;
+        let mut offer = Vec::new();
+        if !known.is_empty() && !fresh.is_empty() && self.roll(3) != 0 {
+            offer.push(known[self.roll(known.len() as u64) as usize]);
+            offer.push(fresh[self.roll(fresh.len() as u64) as usize]);
+        } else {
+            while offer.len() < 2 && !pool.is_empty() {
+                let i = self.roll(pool.len() as u64) as usize;
+                offer.push(pool.remove(i));
+            }
+        }
+        if offer.is_empty() {
+            return;
+        }
+        if self.controller(owner) == Controller::Computer {
+            // Prefer what makes armies hit harder, then whatever comes first.
+            let pick = offer
+                .iter()
+                .copied()
+                .max_by_key(|k| matches!(k, SkillKind::Swordcraft | SkillKind::Bulwark | SkillKind::Pathfinding))
+                .unwrap_or(offer[0]);
+            self.apply_skill(hero, pick);
+        } else if let Some(h) = self.world.hero_mut(hero) {
+            h.skill_offers.push(offer);
+        }
+    }
+
+    fn apply_skill(&mut self, hero: HeroId, kind: SkillKind) {
+        let Some(h) = self.world.hero_mut(hero) else { return };
+        if !h.learn(kind) {
+            return;
+        }
+        let rank = h.skill_rank(kind);
+        let name = self.hero_name(hero);
+        self.log(format!("{name} {} {}.", if rank == 1 { "learns" } else { "improves" }, kind.name()));
+    }
+
+    /// Settles the hero's oldest level-up choice with `kind`, which must be on offer.
+    pub fn choose_skill(&mut self, hero: HeroId, kind: SkillKind) -> Result<(), GameError> {
+        let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;
+        if h.owner != self.world.current_player {
+            return Err(GameError::NotYourTurn);
+        }
+        if !h.skill_offers.first().is_some_and(|o| o.contains(&kind)) {
+            return Err(GameError::NoSkillChoice);
+        }
+        if let Some(h) = self.world.hero_mut(hero) {
+            h.skill_offers.remove(0);
+        }
+        self.apply_skill(hero, kind);
+        Ok(())
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1000,6 +1191,96 @@ mod tests {
         let after: u32 = s.world.hero(hero).unwrap().army.stacks().map(|x| x.count).sum();
         assert_eq!(after, before + 1);
         assert!(s.town(town.id).unwrap().garrison.is_empty());
+    }
+
+    #[test]
+    fn level_ups_offer_skills_to_humans_and_computers_choose() {
+        let mut s = two_player([Controller::Human, Controller::Computer]);
+        let red = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap().id;
+        let blue = s.world.heroes.iter().find(|h| h.owner == PlayerId(1)).unwrap().id;
+        assert_eq!(s.grant_experience(red, 1000), 1);
+        let offer = s.world.hero(red).unwrap().skill_offers[0].clone();
+        assert_eq!(offer.len(), 2);
+        assert_ne!(offer[0], offer[1]);
+        let not_offered = SkillKind::ALL.into_iter().find(|k| !offer.contains(k)).unwrap();
+        assert_eq!(s.choose_skill(red, not_offered), Err(GameError::NoSkillChoice));
+        s.choose_skill(red, offer[1]).unwrap();
+        let h = s.world.hero(red).unwrap();
+        assert!(h.skill_offers.is_empty());
+        assert_eq!(h.skill_rank(offer[1]), 1);
+
+        s.grant_experience(blue, 5000);
+        let b = s.world.hero(blue).unwrap();
+        assert!(b.level >= 3);
+        assert!(b.skill_offers.is_empty(), "the computer chooses at once");
+        assert_eq!(b.skills.iter().map(|k| u32::from(k.rank)).sum::<u32>(), b.level - 1);
+    }
+
+    #[test]
+    fn artifacts_strengthen_and_change_hands() {
+        let mut s = two_player([Controller::Human, Controller::Human]);
+        let red = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap().id;
+        let blue = s.world.heroes.iter().find(|h| h.owner == PlayerId(1)).unwrap().id;
+        let might = s.world.hero(red).unwrap().effective_attributes().might;
+        s.find_artifact(red, 3);
+        s.find_artifact(red, 1);
+        let h = s.world.hero(red).unwrap();
+        assert_eq!(h.artifacts.len(), 2);
+        let side = s.hero_side(h);
+        assert_eq!(side.hero.unwrap().attributes, h.effective_attributes(), "battles see the bonuses");
+        assert!(h.effective_attributes().might >= might);
+        s.seize_artifacts(red, blue);
+        assert!(s.world.hero(red).unwrap().artifacts.is_empty());
+        assert_eq!(s.world.hero(blue).unwrap().artifacts.len(), 2);
+    }
+
+    #[test]
+    fn full_packs_sell_the_find() {
+        let mut s = two_player([Controller::Human, Controller::Human]);
+        let red = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap().id;
+        for _ in 0..MAX_ARTIFACTS {
+            s.find_artifact(red, 1);
+        }
+        assert_eq!(s.world.hero(red).unwrap().artifacts.len(), MAX_ARTIFACTS);
+        let gold = s.current_player().resources.gold;
+        s.find_artifact(red, 2);
+        assert_eq!(s.world.hero(red).unwrap().artifacts.len(), MAX_ARTIFACTS);
+        assert_eq!(s.current_player().resources.gold, gold + 1500);
+    }
+
+    #[test]
+    fn estates_pay_each_morning() {
+        let mut s = two_player([Controller::Human, Controller::Human]);
+        let red = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap().id;
+        let base = {
+            let mut t = two_player([Controller::Human, Controller::Human]);
+            t.end_turn().unwrap();
+            t.end_turn().unwrap();
+            t.world.player(PlayerId(0)).unwrap().resources.gold
+        };
+        s.world.hero_mut(red).unwrap().learn(SkillKind::Estates);
+        s.end_turn().unwrap();
+        s.end_turn().unwrap();
+        assert_eq!(s.world.player(PlayerId(0)).unwrap().resources.gold, base + 250);
+    }
+
+    #[test]
+    fn skills_and_artifacts_survive_a_save() {
+        let mut s = two_player([Controller::Human, Controller::Computer]);
+        let red = s.world.heroes[0].id;
+        s.find_artifact(red, 2);
+        s.grant_experience(red, 1000);
+        let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &s.save_json().unwrap()).unwrap();
+        assert_eq!(loaded.world.hero(red), s.world.hero(red));
+    }
+
+    #[test]
+    fn old_saves_load_without_skills() {
+        let s = two_player([Controller::Human, Controller::Computer]);
+        let json = s.save_json().unwrap().replace(",\"artifacts\":[],\"skills\":[],\"skill_offers\":[]", "");
+        assert!(!json.contains("skill_offers"));
+        let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &json).unwrap();
+        assert!(loaded.world.heroes.iter().all(|h| h.skills.is_empty()));
     }
 
     #[test]

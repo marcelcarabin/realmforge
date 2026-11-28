@@ -8,6 +8,11 @@ pub const HERO_SIGHT: i32 = 5;
 /// How far an owned town sees.
 pub const TOWN_SIGHT: i32 = 7;
 
+/// How far `hero` sees: Scouting widens it.
+pub fn hero_sight(hero: &realm_core::Hero) -> i32 {
+    HERO_SIGHT + 2 * i32::from(hero.skill_rank(realm_core::SkillKind::Scouting))
+}
+
 /// Bitset of explored tiles. Once seen, a tile stays seen.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Visibility {

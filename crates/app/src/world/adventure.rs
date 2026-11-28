@@ -1,6 +1,7 @@
 //! The adventure map: camera, selection, planning and making moves.
 
 use super::adventure_panel::{self, PanelAction};
+use super::levelup;
 use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
@@ -655,6 +656,26 @@ fn read_spellbook(ui: &mut Ui, session: &GameSession, state: &mut AdventureState
     }
 }
 
+/// The map at rest with a hero's level-up choice over it.
+fn choose_skill(ui: &mut Ui, session: &mut GameSession, state: &mut AdventureState, hero: realm_core::HeroId) {
+    let pointer = ui.shield();
+    let view = map_view(ui.scale);
+    let px = state.camera.tile_px(ui.scale);
+    draw_map(ui, session, state, view, px);
+    draw_veil(session, state, view, px);
+    draw_surround(ui, session, state, view, px);
+    compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
+    ui.unshield(pointer);
+    let Some(h) = session.world.hero(hero) else { return };
+    let name = session.hero_name(hero);
+    if let Some(kind) = levelup::choice(ui, h, &name) {
+        if session.choose_skill(hero, kind).is_ok() {
+            state.select(session, hero);
+            cue(Sfx::Spell);
+        }
+    }
+}
+
 pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     let Some(session) = &mut *app.session else {
         go(app, Screen::MainMenu);
@@ -686,6 +707,12 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     }
     if state.surveying {
         survey_realm(ui, session, state);
+        return;
+    }
+    let me = session.current_player().id;
+    let waiting = session.world.heroes.iter().find(|h| h.owner == me && !h.skill_offers.is_empty()).map(|h| h.id);
+    if let Some(hero) = waiting.filter(|_| session.is_human_turn()) {
+        choose_skill(ui, session, state, hero);
         return;
     }
     let view = map_view(ui.scale);

@@ -28,7 +28,7 @@ macro_rules! string_id {
         }
     )*};
 }
-string_id!(FactionId, UnitId, BuildingId, SpellId, HeroDefId);
+string_id!(FactionId, UnitId, BuildingId, SpellId, HeroDefId, ArtifactId);
 
 /// Runtime ids for things that exist in a running game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -282,6 +282,137 @@ pub struct SpellDef {
     pub description: String,
 }
 
+/// What an artifact or a skill adds to a hero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bonus {
+    pub might: i32,
+    pub ward: i32,
+    pub arcana: i32,
+    pub lore: i32,
+    /// Extra movement points each day.
+    pub movement: i32,
+    /// Extra gold each day.
+    pub gold: i64,
+}
+
+impl AddAssign for Bonus {
+    fn add_assign(&mut self, o: Bonus) {
+        self.might += o.might;
+        self.ward += o.ward;
+        self.arcana += o.arcana;
+        self.lore += o.lore;
+        self.movement += o.movement;
+        self.gold += o.gold;
+    }
+}
+
+/// A treasure as content defines it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactDef {
+    pub id: ArtifactId,
+    pub name: String,
+    /// 1 (common) to 3 (rare).
+    pub rarity: u8,
+    pub bonus: Bonus,
+    pub description: String,
+}
+
+/// A treasure a hero carries. The bonus is copied from the content so the hero needs no
+/// lookups to know its strength.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artifact {
+    pub id: ArtifactId,
+    pub bonus: Bonus,
+}
+
+/// How many artifacts a hero can carry.
+pub const MAX_ARTIFACTS: usize = 6;
+
+/// Hero skills, learned and improved by choosing at each new level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SkillKind {
+    /// +1 might per rank.
+    Swordcraft,
+    /// +1 ward per rank.
+    Bulwark,
+    /// +1 arcana per rank.
+    Sorcery,
+    /// +150 movement per rank.
+    Pathfinding,
+    /// +2 sight per rank.
+    Scouting,
+    /// +250 gold a day per rank.
+    Estates,
+    /// +2 focus regained a day per rank.
+    Mysticism,
+    /// +15% experience per rank.
+    Learning,
+}
+
+impl SkillKind {
+    pub const ALL: [SkillKind; 8] = [
+        Self::Swordcraft,
+        Self::Bulwark,
+        Self::Sorcery,
+        Self::Pathfinding,
+        Self::Scouting,
+        Self::Estates,
+        Self::Mysticism,
+        Self::Learning,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Swordcraft => "Swordcraft",
+            Self::Bulwark => "Bulwark",
+            Self::Sorcery => "Sorcery",
+            Self::Pathfinding => "Pathfinding",
+            Self::Scouting => "Scouting",
+            Self::Estates => "Estates",
+            Self::Mysticism => "Mysticism",
+            Self::Learning => "Learning",
+        }
+    }
+
+    /// What one rank does, for the UI.
+    pub fn effect(self) -> &'static str {
+        match self {
+            Self::Swordcraft => "+1 Might",
+            Self::Bulwark => "+1 Ward",
+            Self::Sorcery => "+1 Arcana",
+            Self::Pathfinding => "+150 movement a day",
+            Self::Scouting => "+2 sight on the map",
+            Self::Estates => "+250 gold a day",
+            Self::Mysticism => "+2 focus a day",
+            Self::Learning => "+15% experience",
+        }
+    }
+
+    /// What `rank` ranks add to a hero.
+    pub fn bonus(self, rank: u8) -> Bonus {
+        let r = i32::from(rank);
+        match self {
+            Self::Swordcraft => Bonus { might: r, ..Bonus::default() },
+            Self::Bulwark => Bonus { ward: r, ..Bonus::default() },
+            Self::Sorcery => Bonus { arcana: r, ..Bonus::default() },
+            Self::Pathfinding => Bonus { movement: 150 * r, ..Bonus::default() },
+            Self::Estates => Bonus { gold: 250 * i64::from(rank), ..Bonus::default() },
+            Self::Scouting | Self::Mysticism | Self::Learning => Bonus::default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Skill {
+    pub kind: SkillKind,
+    pub rank: u8,
+}
+
+/// How many different skills a hero can learn, and how far each can be raised.
+pub const MAX_SKILLS: usize = 6;
+pub const MAX_SKILL_RANK: u8 = 3;
+
 /// A hero on the adventure map.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hero {
@@ -297,6 +428,70 @@ pub struct Hero {
     pub movement: i32,
     pub army: Army,
     pub spells: Vec<SpellId>,
+    #[serde(default)]
+    pub artifacts: Vec<Artifact>,
+    #[serde(default)]
+    pub skills: Vec<Skill>,
+    /// Level-up choices still to be made, oldest first: pick one skill of each pair.
+    #[serde(default)]
+    pub skill_offers: Vec<Vec<SkillKind>>,
+}
+
+impl Hero {
+    pub fn skill_rank(&self, kind: SkillKind) -> u8 {
+        self.skills.iter().find(|s| s.kind == kind).map_or(0, |s| s.rank)
+    }
+
+    /// Everything the hero's artifacts and skills add.
+    pub fn bonus(&self) -> Bonus {
+        let mut total = Bonus::default();
+        for a in &self.artifacts {
+            total += a.bonus;
+        }
+        for s in &self.skills {
+            total += s.kind.bonus(s.rank);
+        }
+        total
+    }
+
+    /// Attributes with artifacts and skills counted: what battles use.
+    pub fn effective_attributes(&self) -> Attributes {
+        let b = self.bonus();
+        let a = self.attributes;
+        Attributes { might: a.might + b.might, ward: a.ward + b.ward, arcana: a.arcana + b.arcana, lore: a.lore + b.lore }
+    }
+
+    /// Most focus the hero can hold.
+    pub fn max_focus(&self) -> i32 {
+        self.effective_attributes().lore.max(0) * 10
+    }
+
+    /// Learns `kind`, or raises it a rank. False when that is not possible.
+    pub fn learn(&mut self, kind: SkillKind) -> bool {
+        if let Some(s) = self.skills.iter_mut().find(|s| s.kind == kind) {
+            if s.rank >= MAX_SKILL_RANK {
+                return false;
+            }
+            s.rank += 1;
+            return true;
+        }
+        if self.skills.len() >= MAX_SKILLS {
+            return false;
+        }
+        self.skills.push(Skill { kind, rank: 1 });
+        true
+    }
+
+    /// Skills this hero could still learn or raise.
+    pub fn learnable(&self) -> Vec<SkillKind> {
+        SkillKind::ALL
+            .into_iter()
+            .filter(|&k| {
+                let rank = self.skill_rank(k);
+                if rank == 0 { self.skills.len() < MAX_SKILLS } else { rank < MAX_SKILL_RANK }
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -352,6 +547,39 @@ mod tests {
         assert_eq!(army.stacks().next().unwrap().count, 8);
         for i in 0..5 { assert!(army.add(&UnitId::new(format!("x{i}")), 1)); }
         assert!(!army.add(&UnitId::new("full"), 1));
+    }
+
+    #[test]
+    fn skills_and_artifacts_add_up() {
+        let mut h = Hero {
+            id: HeroId(0),
+            def: HeroDefId::new("h"),
+            owner: PlayerId(0),
+            position: Tile::new(0, 0),
+            attributes: Attributes { might: 2, ward: 1, arcana: 1, lore: 1 },
+            level: 1,
+            experience: 0,
+            focus: 0,
+            movement: 0,
+            army: Army::default(),
+            spells: vec![],
+            artifacts: vec![Artifact { id: ArtifactId::new("a"), bonus: Bonus { might: 2, lore: 1, ..Bonus::default() } }],
+            skills: vec![],
+            skill_offers: vec![],
+        };
+        assert!(h.learn(SkillKind::Swordcraft));
+        assert!(h.learn(SkillKind::Swordcraft));
+        assert_eq!(h.effective_attributes().might, 6);
+        assert_eq!(h.max_focus(), 20);
+        assert!(h.learn(SkillKind::Swordcraft));
+        assert!(!h.learn(SkillKind::Swordcraft), "rank 3 is the cap");
+        assert!(!h.learnable().contains(&SkillKind::Swordcraft));
+        for k in [SkillKind::Bulwark, SkillKind::Sorcery, SkillKind::Pathfinding, SkillKind::Estates, SkillKind::Learning] {
+            assert!(h.learn(k));
+        }
+        assert!(!h.learn(SkillKind::Scouting), "six skills at most");
+        assert_eq!(h.bonus().movement, 150);
+        assert_eq!(h.bonus().gold, 250);
     }
 
     #[test]
