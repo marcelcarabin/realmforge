@@ -7,6 +7,7 @@
 
 mod fog;
 pub mod generate;
+mod landmarks;
 mod map;
 mod movement;
 mod object;
@@ -19,6 +20,10 @@ pub use fog::{hero_sight, Visibility, HERO_SIGHT, TOWN_SIGHT};
 pub use generate::{
     generate, generate_custom, generate_with_relics, generate_with_underground, GenerateError, GeneratedMap,
     MapParams, Water,
+};
+pub use landmarks::{
+    signpost_text, windmill_yield, Lesson, FONT_LUCK, HERMIT_ATTRIBUTE_GAIN, SIGNPOST_LINES,
+    WATERMILL_GOLD, WATERMILL_TIMBER, WINDMILL_AMOUNTS,
 };
 pub use map::{
     Map, Terrain, TravelStep, BOARD_PLAN_COST, BOARD_STEP, LAYER_GAP, ROAD_COST, SAIL_COST,

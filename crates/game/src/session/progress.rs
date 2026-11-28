@@ -161,6 +161,20 @@ impl GameSession {
         self.log(format!("{name} {verb} {} ({}).", kind.name(), realm_core::rank_name(rank)));
     }
 
+    /// Rolls waiting level-up choices again if any offers a skill `hero` can no longer take.
+    pub(super) fn mend_skill_offers(&mut self, hero: HeroId) {
+        let Some(h) = self.world.hero_mut(hero) else { return };
+        let able = h.learnable();
+        if h.skill_offers.iter().all(|offer| offer.iter().all(|k| able.contains(k))) {
+            return;
+        }
+        let owed = std::mem::take(&mut h.skill_offers).len();
+        let gains = std::mem::take(&mut h.level_gains);
+        for i in 0..owed {
+            self.offer_skills(hero, gains.get(i).copied().flatten());
+        }
+    }
+
     /// Settles the hero's oldest level-up choice with `kind`, which must be on offer.
     pub fn choose_skill(&mut self, hero: HeroId, kind: SkillKind) -> Result<(), GameError> {
         let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;

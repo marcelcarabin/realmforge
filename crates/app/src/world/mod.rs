@@ -14,6 +14,7 @@ mod form;
 mod guard_size;
 mod hero_orders;
 mod inspect;
+mod landmarks;
 mod ledger;
 mod levelup;
 mod format;
@@ -158,6 +159,20 @@ pub fn demo_inspect(app: &App, which: &str) {
                 pinned.push(cards::building(s, town, building, Vec::new()));
             }
             pinned.push(cards::skill(realm_core::SkillKind::Scouting, 2));
+        }
+        "inspect_landmarks" => {
+            use realm_adventure::MapObject;
+            let mut objects: Vec<_> = s.world.objects.iter().collect();
+            objects.sort_by_key(|(at, _)| **at);
+            for wanted in [
+                |o: &MapObject| matches!(o, MapObject::Cave { guards: 1.., .. }),
+                |o: &MapObject| matches!(o, MapObject::Hermit { .. }),
+                |o: &MapObject| matches!(o, MapObject::Windmill { .. }),
+            ] {
+                if let Some((at, _)) = objects.iter().find(|(_, o)| wanted(o)) {
+                    pinned.extend(cards::map_tile(s, **at, Some(hero)));
+                }
+            }
         }
         "inspect_battle" => {
             if let Some(stack) = s.battle.as_ref().and_then(|b| b.battle.stacks().iter().rev().find(|st| st.alive())) {

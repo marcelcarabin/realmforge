@@ -375,7 +375,10 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
         match event {
             AdventureEvent::PileCollected { .. }
             | AdventureEvent::ChestOpened { .. }
-            | AdventureEvent::MineClaimed { .. } => cue(Sfx::Gold),
+            | AdventureEvent::MineClaimed { .. }
+            | AdventureEvent::MillCollected { .. } => cue(Sfx::Gold),
+            AdventureEvent::HermitLesson { .. } | AdventureEvent::FontDrunk { .. } => cue(Sfx::Spell),
+            AdventureEvent::SignRead { .. } => cue(Sfx::Page),
             AdventureEvent::ShrineVisited { .. } | AdventureEvent::Teleported { .. } => cue(Sfx::Spell),
             _ => {}
         }
@@ -411,7 +414,11 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
             }
             AdventureEvent::RelicFound { .. } => cue(Sfx::Gold),
             AdventureEvent::ObservatoryUsed { .. } | AdventureEvent::WellspringDrawn { .. } => cue(Sfx::Spell),
-            _ => {}
+            other => {
+                if let Some(note) = super::landmarks::notice(session, other) {
+                    *app.notice = Some(note);
+                }
+            }
         }
     }
     if session.is_human_turn() {
@@ -815,8 +822,8 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
     // Neutral guards show a size word, unless one of our heroes scouts well enough to count.
     let exact = super::guard_size::viewer_counts(&world.heroes, me);
     for &(tile, r) in &explored {
-        if let Some(MapObject::Guard { count, .. }) = world.objects.get(&tile) {
-            map_draw::guard_count(ui, r, &super::guard_size::plaque(*count, exact));
+        if let Some((_, count)) = world.objects.get(&tile).and_then(MapObject::neutral) {
+            map_draw::guard_count(ui, r, &super::guard_size::plaque(count, exact));
         }
     }
     // The day's light over the whole map, below the mist and the panels. It does not reach

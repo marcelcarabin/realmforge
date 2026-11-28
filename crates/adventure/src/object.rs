@@ -74,6 +74,52 @@ pub enum MapObject {
     /// An empty boat on a water tile. A hero beside it may board it; it is off the map
     /// while a hero is aboard, and stays wherever the hero leaves it.
     Boat,
+    /// Pays gold and a little timber to each player who calls, once a week.
+    Watermill {
+        #[serde(default)]
+        visited: Vec<PlayerId>,
+    },
+    /// Pays a rare resource, a different draw each week (see [`crate::windmill_yield`]), to
+    /// each player who calls.
+    Windmill {
+        seed: u32,
+        #[serde(default)]
+        visited: Vec<PlayerId>,
+    },
+    /// A cave of creatures. While `guards` of them hold it, stepping in means a battle. Once
+    /// cleared it is flagged, and each week offers its flag's owner creatures for hire.
+    Cave {
+        unit: UnitId,
+        guards: u32,
+        available: u32,
+        owner: Option<PlayerId>,
+    },
+    /// A scholar who gives each hero one lesson.
+    Hermit {
+        #[serde(default)]
+        taught: Vec<HeroId>,
+    },
+    /// Grants luck for a hero's next battle, once a week for each hero.
+    CharmFont {
+        #[serde(default)]
+        drunk: Vec<HeroId>,
+    },
+    /// A signpost with a line to read (see [`crate::signpost_text`]).
+    Signpost {
+        line: u8,
+    },
+}
+
+impl MapObject {
+    /// The neutral creatures a hero must beat here: a guard, or the keepers of a cave not
+    /// yet cleared.
+    pub fn neutral(&self) -> Option<(&UnitId, u32)> {
+        match self {
+            Self::Guard { unit, count } => Some((unit, *count)),
+            Self::Cave { unit, guards, .. } if *guards > 0 => Some((unit, *guards)),
+            _ => None,
+        }
+    }
 }
 
 /// How far an observatory reveals the map around itself.

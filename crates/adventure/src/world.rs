@@ -21,6 +21,9 @@ pub struct World {
     /// Parallel to `players`.
     pub visibility: Vec<Visibility>,
     pub(crate) shrine_visits: BTreeSet<(Tile, HeroId)>,
+    /// Heroes lucky until their next battle, having drunk from a charm font.
+    #[serde(default)]
+    pub(crate) fortunate: BTreeSet<HeroId>,
 }
 
 impl World {
@@ -41,6 +44,7 @@ impl World {
             current_player,
             visibility,
             shrine_visits: BTreeSet::new(),
+            fortunate: BTreeSet::new(),
         }
     }
 

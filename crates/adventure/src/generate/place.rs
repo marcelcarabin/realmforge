@@ -7,7 +7,8 @@ use super::terrain::{
     all_tiles, chebyshev, land_route, landscape, lay_roads, random_tile, square, town_sites,
 };
 use super::{GeneratedMap, MapParams};
-use crate::map::Map;
+use crate::landmarks::SIGNPOST_LINES;
+use crate::map::{Map, Terrain};
 use crate::object::{guard_covering, AttributeKind, MapObject};
 use rand::seq::SliceRandom;
 use rand::Rng;
@@ -81,6 +82,20 @@ const LAIR_RANKS: usize = 4;
 const SITE_FROM_TOWNS: i32 = 6;
 const SITE_FALLBACK_FROM_TOWNS: i32 = 4;
 
+/// Creature caves house the middle ranks of the pool (tiers 3 to 5 of 7).
+const CAVE_RANKS: std::ops::RangeInclusive<usize> = 2..=4;
+/// A cave's keepers: creatures of one of those ranks.
+const CAVE_WATCH: Watch = Watch {
+    ranks: CAVE_RANKS,
+    weight: 70..=130,
+};
+/// One of each landmark per this many tiles, never fewer than one where there is room.
+const MILL_AREA: usize = 3000;
+const CAVE_AREA: usize = 2600;
+const HERMIT_AREA: usize = 3000;
+const FONT_AREA: usize = 3500;
+const SIGNPOST_AREA: usize = 900;
+
 /// Random tries before `pick` scans the map.
 const SAMPLES: u32 = 300;
 
@@ -131,6 +146,9 @@ pub(super) fn attempt(
     if !builder.playable() {
         return None;
     }
+    // Laid once the surface stands, so that a seed's earlier objects stay where they are, and
+    // before the underground is dug, so that they all lie under the open sky.
+    builder.landmarks(area);
     if underground {
         builder.underground(relics)?;
     }
@@ -648,6 +666,110 @@ impl Builder<'_> {
             laid.push(id);
         }
         Some(())
+    }
+
+    /// Mills, creature caves, hermits, charm fonts and signposts, as many as fit. Mills
+    /// favour the waterside and signposts the roadside.
+    fn landmarks(&mut self, area: usize) {
+        let many = |per: usize| (area / per).max(1);
+        let mut laid = Vec::new();
+        for _ in 0..many(MILL_AREA) {
+            let waterside = |b: &Builder, at: Tile| b.beside(at, Terrain::Water);
+            let spot = self
+                .pick(|b, at| b.town_distance(at) >= SITE_FROM_TOWNS && waterside(b, at))
+                .or_else(|| self.site(SITE_FROM_TOWNS, |_, _| true));
+            self.lay(
+                &mut laid,
+                spot,
+                MapObject::Watermill {
+                    visited: Vec::new(),
+                },
+            );
+        }
+        for _ in 0..many(MILL_AREA) {
+            let seed = self.rng.gen();
+            let spot = self.site(SITE_FROM_TOWNS, |_, _| true);
+            self.lay(
+                &mut laid,
+                spot,
+                MapObject::Windmill {
+                    seed,
+                    visited: Vec::new(),
+                },
+            );
+        }
+        for _ in 0..many(CAVE_AREA) {
+            let spot = self.site(SITE_FROM_TOWNS + 2, |_, _| true);
+            let cave = self.new_cave();
+            self.lay(&mut laid, spot, cave);
+        }
+        for _ in 0..many(HERMIT_AREA) {
+            let spot = self.site(SITE_FROM_TOWNS, |_, _| true);
+            self.lay(&mut laid, spot, MapObject::Hermit { taught: Vec::new() });
+        }
+        for _ in 0..many(FONT_AREA) {
+            let spot = self.site(SITE_FROM_TOWNS, |_, _| true);
+            self.lay(&mut laid, spot, MapObject::CharmFont { drunk: Vec::new() });
+        }
+        let first_line = self.rng.gen_range(0..SIGNPOST_LINES);
+        for i in 0..many(SIGNPOST_AREA).min(usize::from(SIGNPOST_LINES)) {
+            let roadside = |b: &Builder, at: Tile| {
+                at.neighbors()
+                    .iter()
+                    .any(|&n| b.map.contains(n) && b.map.has_road(n))
+            };
+            let spot = self
+                .pick(|b, at| b.town_distance(at) >= SITE_FALLBACK_FROM_TOWNS && roadside(b, at))
+                .or_else(|| self.site(SITE_FROM_TOWNS, |_, _| true));
+            let line = (first_line + i as u8) % SIGNPOST_LINES;
+            self.lay(&mut laid, spot, MapObject::Signpost { line });
+        }
+        self.keep_playable(laid);
+    }
+
+    fn beside(&self, at: Tile, terrain: Terrain) -> bool {
+        at.neighbors()
+            .iter()
+            .any(|&n| self.map.terrain(n) == Some(terrain))
+    }
+
+    /// Takes back whichever of the objects on `laid` would seal something off or close the
+    /// safe way to a starting mine.
+    fn keep_playable(&mut self, laid: Vec<Tile>) {
+        if self.playable() {
+            return;
+        }
+        // Rare: take them all up and put them back one at a time.
+        let held: Vec<(Tile, MapObject)> = laid
+            .into_iter()
+            .filter_map(|at| Some((at, self.objects.remove(&at)?)))
+            .collect();
+        for (at, object) in held {
+            self.objects.insert(at, object);
+            if !self.playable() {
+                self.objects.remove(&at);
+            }
+        }
+    }
+
+    /// Puts `object` on `spot`, if there is one, and notes it in `laid`.
+    fn lay(&mut self, laid: &mut Vec<Tile>, spot: Option<Tile>, object: MapObject) {
+        let Some(at) = spot else { return };
+        self.objects.insert(at, object);
+        laid.push(at);
+    }
+
+    fn new_cave(&mut self) -> MapObject {
+        let (unit, guards) = match self.guard_of(&CAVE_WATCH) {
+            MapObject::Guard { unit, count } => (unit, count.max(2)),
+            _ => (self.pool[0].clone(), 2),
+        };
+        MapObject::Cave {
+            unit,
+            guards,
+            available: 0,
+            owner: None,
+        }
     }
 
     /// Tiles walkable from `from` without passing through any object. With `peaceful`,

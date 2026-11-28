@@ -31,7 +31,8 @@ impl GameSession {
         factions.sort();
         factions.dedup();
         let bonus = hero.map(Hero::bonus).unwrap_or_default();
-        (faction_morale(factions.len()) + bonus.morale, bonus.luck)
+        let fortune = hero.map_or(0, |h| self.world.fortune(h.id));
+        (faction_morale(factions.len()) + bonus.morale, bonus.luck + fortune)
     }
 
     /// The hero's morale and luck as battles would use them, clamped.

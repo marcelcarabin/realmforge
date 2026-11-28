@@ -100,7 +100,7 @@ pub fn describe(session: &GameSession, object: &MapObject, selected: Option<&Her
             None => vec!["A relic".into()],
         },
         MapObject::Guard { unit, count } => guard_lines(session, unit, *count, selected),
-        _ => Vec::new(),
+        other => super::landmarks::describe(session, other, selected),
     }
 }
 
@@ -176,7 +176,8 @@ fn lair(ui: &mut Ui, session: &mut GameSession, hero: HeroId, count: &mut u32) -
     draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.01, 0.02, 0.66));
     ui.panel(ui.rect(left, top, W, H));
     let name = unit_name(session, &lair.unit);
-    ui.title_centered(&format!("Lair of {name}"), ui.rect(left, top + 18.0, W, 46.0), 36.0, GOLD);
+    let place = if lair.cave { "Cave" } else { "Lair" };
+    ui.title_centered(&format!("{place} of {name}"), ui.rect(left, top + 18.0, W, 46.0), 36.0, GOLD);
 
     let picture = ui.rect(left + 32.0, top + 80.0, 200.0, 210.0);
     ui.row(picture);

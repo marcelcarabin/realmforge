@@ -1,6 +1,7 @@
 //! Walking heroes and resolving what they run into.
 
 use crate::fog::hero_sight;
+use crate::landmarks::Lesson;
 use crate::map::TravelStep;
 use crate::object::{guard_covering, AttributeKind, MapObject};
 use crate::path::Path;
@@ -142,6 +143,41 @@ pub enum AdventureEvent {
     TurnStarted {
         player: PlayerId,
     },
+    /// A watermill or windmill handed the hero's owner `yielded`.
+    MillCollected {
+        hero: HeroId,
+        tile: Tile,
+        yielded: Resources,
+    },
+    /// The hero's owner has had this week's share of the mill.
+    MillIdle {
+        hero: HeroId,
+        tile: Tile,
+    },
+    HermitLesson {
+        hero: HeroId,
+        tile: Tile,
+        lesson: Lesson,
+    },
+    HermitAlreadyTaught {
+        hero: HeroId,
+        tile: Tile,
+    },
+    /// The hero is lucky until its next battle.
+    FontDrunk {
+        hero: HeroId,
+        tile: Tile,
+    },
+    /// The hero has drunk from this font this week.
+    FontStill {
+        hero: HeroId,
+        tile: Tile,
+    },
+    SignRead {
+        hero: HeroId,
+        tile: Tile,
+        line: u8,
+    },
 }
 
 impl World {
@@ -207,7 +243,11 @@ impl World {
             foe,
         };
 
-        if matches!(self.objects.get(&next), Some(MapObject::Guard { .. })) {
+        if self
+            .objects
+            .get(&next)
+            .is_some_and(|o| o.neutral().is_some())
+        {
             self.spend(id, travel);
             events.push(battle(next, Foe::Guard));
             return false;
@@ -368,6 +408,43 @@ impl World {
                     artifact,
                 });
             }
+            MapObject::Watermill { .. } | MapObject::Windmill { .. } => {
+                events.push(self.call_at_mill(id, player, at))
+            }
+            MapObject::Cave {
+                unit,
+                guards,
+                available,
+                owner,
+            } => {
+                let claimed = owner != Some(player);
+                if claimed {
+                    let owner = Some(player);
+                    self.objects.insert(
+                        at,
+                        MapObject::Cave {
+                            unit: unit.clone(),
+                            guards,
+                            available,
+                            owner,
+                        },
+                    );
+                }
+                // A cleared cave hires out like a lair.
+                events.push(AdventureEvent::LairVisited {
+                    hero: id,
+                    tile: at,
+                    unit,
+                    claimed,
+                });
+            }
+            MapObject::Hermit { .. } => events.push(self.study_with_hermit(id, at)),
+            MapObject::CharmFont { .. } => events.push(self.drink_from_font(id, at)),
+            MapObject::Signpost { line } => events.push(AdventureEvent::SignRead {
+                hero: id,
+                tile: at,
+                line,
+            }),
             // Guards are fought before they can be stepped on, and a boat is boarded,
             // not visited.
             MapObject::Guard { .. } | MapObject::Boat => {}

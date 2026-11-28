@@ -1,6 +1,6 @@
-//! What the map's sites are worth to a hero, and recruiting at lairs.
+//! What the map's sites are worth to a hero, and recruiting at lairs and caves.
 
-use crate::strength::stack_strength;
+use crate::strength::{army_strength, outmatches, stack_strength};
 use realm_adventure::MapObject;
 use realm_core::{Hero, HeroId, ResourceKind, Resources, UnitId};
 use realm_game::GameSession;
@@ -12,6 +12,15 @@ const OBSERVATORY_VALUE: u64 = 1500;
 const RELIC_VALUE: u64 = 2500;
 /// Per point of focus a wellspring would restore.
 const FOCUS_VALUE: u64 = 60;
+/// A hermit's lesson, a week's share of a mill, and a sip from a charm font.
+const HERMIT_VALUE: u64 = 1800;
+const WATERMILL_VALUE: u64 = 1500;
+const WINDMILL_VALUE: u64 = 1200;
+const FONT_VALUE: u64 = 500;
+/// Clearing a cave: its flag, and creatures to hire every week after.
+const CAVE_VALUE: u64 = 3000;
+/// The advantage wanted over a cave's keepers, as over any guard, see `targets`.
+const CAVE_PERCENT: u64 = 150;
 /// The most that creatures waiting in a lair are worth: they are not a whole town's worth.
 const MOST_FOR_A_LAIR: u64 = 12_000;
 /// Gold kept back when buying at a lair, for the towns.
@@ -24,13 +33,31 @@ pub(crate) fn value(session: &GameSession, hero: &Hero, main: bool, object: &Map
     match object {
         MapObject::Lair { unit, available, owner } => {
             let claim = if *owner == Some(me) { 0 } else { CLAIM_VALUE };
-            let troops = if main {
-                let count = affordable(session, hero, unit, *available);
-                (stack_strength(&session.content, unit, count) * 3).min(MOST_FOR_A_LAIR)
+            claim + hires(session, hero, main, unit, *available)
+        }
+        MapObject::Cave { unit, guards: 0, available, owner } => {
+            let claim = if *owner == Some(me) { 0 } else { CLAIM_VALUE };
+            claim + hires(session, hero, main, unit, *available)
+        }
+        MapObject::Cave { unit, guards, .. } => {
+            let wins = outmatches(
+                army_strength(&session.content, &hero.army),
+                stack_strength(&session.content, unit, *guards),
+                CAVE_PERCENT,
+            );
+            if main && wins {
+                CAVE_VALUE
             } else {
                 0
-            };
-            claim + troops
+            }
+        }
+        MapObject::Watermill { visited } if !visited.contains(&me) => WATERMILL_VALUE,
+        MapObject::Windmill { visited, .. } if !visited.contains(&me) => WINDMILL_VALUE,
+        MapObject::Hermit { taught } if !taught.contains(&hero.id) => HERMIT_VALUE,
+        MapObject::CharmFont { drunk }
+            if !drunk.contains(&hero.id) && session.world.fortune(hero.id) == 0 =>
+        {
+            FONT_VALUE
         }
         MapObject::Observatory { seen_by } if !seen_by.contains(&me) => OBSERVATORY_VALUE,
         MapObject::Wellspring { drawn } if !drawn.contains(&hero.id) && !hero.spells.is_empty() => {
@@ -47,6 +74,15 @@ pub(crate) fn value(session: &GameSession, hero: &Hero, main: bool, object: &Map
         }
         _ => 0,
     }
+}
+
+/// What the creatures waiting at a lair or cave are worth to the main hero.
+fn hires(session: &GameSession, hero: &Hero, main: bool, unit: &UnitId, available: u32) -> u64 {
+    if !main {
+        return 0;
+    }
+    let count = affordable(session, hero, unit, available);
+    (stack_strength(&session.content, unit, count) * 3).min(MOST_FOR_A_LAIR)
 }
 
 /// How many of `available` creatures of `unit` the hero's owner can pay for, keeping a
@@ -131,6 +167,68 @@ mod tests {
         s.world.player_mut(me).unwrap().resources.gold = 0;
         assert_eq!(value(&s, &hero, true, &full), 0, "nothing to buy them with, already ours");
         assert!(value(&s, &hero, false, &MapObject::Lair { unit, available: 0, owner: None }) > 0, "worth flagging");
+    }
+
+    #[test]
+    fn values_landmarks_only_while_they_still_help() {
+        let mut s = two_computers();
+        let hero = s.world.heroes[0].clone();
+        let (me, rival) = (hero.owner, PlayerId(1));
+        let worth = |s: &GameSession, o: &MapObject| value(s, &hero, true, o);
+        assert!(worth(&s, &MapObject::Watermill { visited: vec![rival] }) > 0);
+        assert_eq!(worth(&s, &MapObject::Watermill { visited: vec![me] }), 0);
+        assert!(worth(&s, &MapObject::Windmill { seed: 1, visited: Vec::new() }) > 0);
+        assert_eq!(worth(&s, &MapObject::Windmill { seed: 1, visited: vec![me] }), 0);
+        assert!(worth(&s, &MapObject::Hermit { taught: Vec::new() }) > 0);
+        assert_eq!(worth(&s, &MapObject::Hermit { taught: vec![hero.id] }), 0);
+        let font = MapObject::CharmFont { drunk: Vec::new() };
+        assert!(worth(&s, &font) > 0);
+        assert_eq!(worth(&s, &MapObject::CharmFont { drunk: vec![hero.id] }), 0);
+        assert_eq!(worth(&s, &MapObject::Signpost { line: 0 }), 0);
+        // Already lucky: another font adds nothing.
+        let (id, at) = (hero.id, hero.position);
+        let spot = at
+            .neighbors()
+            .into_iter()
+            .find(|&t| s.world.map.passable(t) && s.world.hero_at(t).is_none() && s.town_at(t).is_none())
+            .unwrap();
+        s.world.objects.insert(spot, font.clone());
+        s.world.hero_mut(id).unwrap().movement = 5000;
+        s.move_hero(id, spot).unwrap();
+        assert_eq!(worth(&s, &font), 0);
+    }
+
+    #[test]
+    fn takes_on_only_the_caves_it_should_win() {
+        let mut s = two_computers();
+        let hero = s.world.heroes[0].clone();
+        let unit = s.content.units.iter().min_by_key(|u| u.tier).unwrap().id.clone();
+        let cave = |guards, available, owner| MapObject::Cave { unit: unit.clone(), guards, available, owner };
+        assert!(value(&s, &hero, true, &cave(2, 0, None)) > 0);
+        assert_eq!(value(&s, &hero, true, &cave(5000, 0, None)), 0, "too strong");
+        assert_eq!(value(&s, &hero, false, &cave(2, 0, None)), 0, "left to the army");
+        assert!(value(&s, &hero, false, &cave(0, 0, Some(PlayerId(1)))) > 0, "worth taking the flag");
+        assert!(value(&s, &hero, true, &cave(0, 6, Some(hero.owner))) > 0, "creatures to hire");
+        s.world.player_mut(hero.owner).unwrap().resources.gold = 0;
+        assert_eq!(value(&s, &hero, true, &cave(0, 6, Some(hero.owner))), 0);
+    }
+
+    #[test]
+    fn heads_for_a_cave_and_hires_there_once_it_is_cleared() {
+        let mut s = two_computers();
+        let unit = s.content.units.iter().min_by_key(|u| u.tier).unwrap().id.clone();
+        let (hero, spot) = near_hero(&mut s, MapObject::Cave { unit: unit.clone(), guards: 2, available: 0, owner: None });
+        for t in &mut s.towns {
+            t.available.clear();
+        }
+        assert_eq!(targets::choose(&s, hero, &Threats::none()), Some(spot));
+        s.world.hero_mut(hero).unwrap().movement = 5000;
+        s.move_hero(hero, spot).unwrap();
+        s.auto_resolve().unwrap();
+        s.move_hero(hero, spot).unwrap();
+        assert_eq!(s.world.hero(hero).unwrap().position, spot);
+        recruit_at_lair(&mut s, hero);
+        assert_eq!(s.lair_under(hero).unwrap().available, 0);
     }
 
     #[test]

@@ -380,6 +380,23 @@ pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
                 glint(foot + vec2(0.12, -0.62) * px, 0.16 * px, (spark - 0.85) * 6.0);
             }
         }
+        MapObject::Watermill { .. } => token(ui, "watermill", foot + vec2(0.0, 0.05 * px), vec2(1.40, 1.22), px),
+        MapObject::Windmill { .. } => token(ui, "windmill", foot, vec2(1.20, 1.46), px),
+        MapObject::Cave { owner, .. } => {
+            let low = foot + vec2(0.0, 0.06 * px);
+            token(ui, "creature_cave", low, vec2(1.50, 1.22), px);
+            if let Some(owner) = owner {
+                banner_pole(low + vec2(0.52, -0.10) * px, 0.78 * px, player_color(Some(*owner)), time, phase);
+            }
+        }
+        MapObject::Hermit { .. } => token(ui, "hermit", foot, vec2(1.28, 1.20), px),
+        MapObject::CharmFont { .. } => {
+            let pulse = 0.5 + 0.5 * (time * 1.7 + phase).sin();
+            let glow = Color::new(1.0, 0.86, 0.35, 0.16 + 0.12 * pulse);
+            style::soft_ellipse(foot - vec2(0.0, 0.22 * px), 0.66 * px, 0.34 * px, glow);
+            token(ui, "charm_font", foot, vec2(1.02, 1.06), px);
+        }
+        MapObject::Signpost { .. } => token(ui, "signpost", foot, vec2(0.74, 0.96), px),
         MapObject::Guard { unit, .. } => {
             let breathe = 1.0 + 0.012 * (time * 2.2 + phase).sin();
             style::soft_ellipse(foot - vec2(0.0, 0.05 * px), 0.52 * px, 0.20 * px, Color::new(0.75, 0.08, 0.02, 0.45));

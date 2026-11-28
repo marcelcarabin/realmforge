@@ -97,8 +97,8 @@ impl GameSession {
     pub(crate) fn battle_note(&self, pending: &crate::PendingBattle) -> Option<BattleNote> {
         let attacker_owner = self.world.hero(pending.attacker)?.owner;
         let (foe, foe_owner) = match pending.opponent {
-            crate::Opponent::Guard(tile) => match self.world.objects.get(&tile) {
-                Some(realm_adventure::MapObject::Guard { unit, count }) => {
+            crate::Opponent::Guard(tile) => match self.world.objects.get(&tile).and_then(realm_adventure::MapObject::neutral) {
+                Some((unit, count)) => {
                     let unit = self.content.unit(unit).map_or_else(|| unit.to_string(), |u| u.name.clone());
                     (format!("{count} {unit}"), None)
                 }

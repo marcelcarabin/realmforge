@@ -57,9 +57,12 @@ building/tidewardens.rumor_hall building/tidewardens.rumor_hall.png 378 512 193.
 building/tidewardens.shipyard building/tidewardens.shipyard.png 512 359 227.5 348.0
 building/tidewardens.tavern building/tidewardens.tavern.png 512 441 258.0 430.0
 object/boat object/boat.png 415 512 269.0 501.0
+object/charm_font object/charm_font.png 496 512 250.5 501.0
 object/chest object/chest.png 512 467 222.0 456.0
+object/creature_cave object/creature_cave.png 512 438 152.5 428.0
 object/deepway object/deepway.png 438 512 256.0 501.0
 object/glowcap object/glowcap.png 498 512 247.5 501.0
+object/hermit object/hermit.png 512 484 262.0 473.0
 object/hero.emberkin object/hero.emberkin.png 441 512 299.0 497.0
 object/hero.thornfolk object/hero.thornfolk.png 482 477 216.8 467.0
 object/hero.tidewardens object/hero.tidewardens.png 454 508 308.0 497.0
@@ -84,6 +87,7 @@ object/portal object/portal.png 512 401 253.0 391.0
 object/relic object/relic.png 453 512 227.5 502.0
 object/rock.1 object/rock.1.png 512 342 248.5 331.0
 object/shrine object/shrine.png 512 420 258.0 410.0
+object/signpost object/signpost.png 372 512 185.0 502.0
 object/stalagmite object/stalagmite.png 408 512 191.5 501.0
 object/town.emberkin object/town.emberkin.png 512 433 257.5 422.0
 object/town.thornfolk object/town.thornfolk.png 512 492 266.0 481.0
@@ -94,7 +98,9 @@ object/tree.oak object/tree.oak.png 512 505 273.0 494.0
 object/tree.palm object/tree.palm.png 349 512 179.5 501.0
 object/tree.pine object/tree.pine.png 297 512 158.5 501.0
 object/tree.snowpine object/tree.snowpine.png 350 512 189.5 502.0
+object/watermill object/watermill.png 512 437 288.5 427.0
 object/wellspring object/wellspring.png 512 363 266.5 352.0
+object/windmill object/windmill.png 410 512 195.5 501.0
 portrait/brinn_wickhollow portrait/brinn_wickhollow.png 384 384 192.0 384.0
 portrait/dorran_slagwell portrait/dorran_slagwell.png 384 384 192.0 384.0
 portrait/ignis_morrow portrait/ignis_morrow.png 384 384 192.0 384.0
