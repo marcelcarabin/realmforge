@@ -369,8 +369,10 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
         keep_in_view(&mut state.camera, at);
     }
 
+    // A battle waits for the next frame: the walk to it is played back first, and the
+    // player's own battles are briefed before they begin (see `frame`).
     let next = if session.battle.is_some() {
-        Some(Screen::Battle)
+        None
     } else if let Some(winner) = flow::game_over(session) {
         Some(Screen::Victory(winner))
     } else if flow::needs_auto(session) {
@@ -717,6 +719,8 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
             map_draw::guard_count(ui, r, &super::guard_size::plaque(*count, exact));
         }
     }
+    // The day's light over the whole map, below the mist and the panels.
+    super::ambience::tint_map(view, world.date);
 }
 
 /// The mist over the unexplored, and the flag at the end of the planned walk.

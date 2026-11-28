@@ -120,7 +120,9 @@ impl Battle {
                     left
                 };
                 let strongest = self.damage_range(&after(low), &striker, false).1;
-                let survivors = after(high);
+                // A lucky blow doubles the damage, and may leave no one to answer.
+                let worst = if striker.luck > 0 { high.saturating_mul(2) } else { high };
+                let survivors = after(worst);
                 if survivors.alive() {
                     let weakest = self.damage_range(&survivors, &striker, false).0;
                     Answer::Certain { damage: (weakest, strongest) }

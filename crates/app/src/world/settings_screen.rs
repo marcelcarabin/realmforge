@@ -7,6 +7,11 @@ use crate::settings::{AnimationSpeed, ScrollSpeed, Settings};
 use crate::style::{self, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 
+thread_local! {
+    /// A change not yet written to the settings file.
+    static UNSAVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The panel's left edge and width, in design units.
 const LEFT: f32 = 380.0;
 const WIDTH: f32 = 680.0;
@@ -128,7 +133,12 @@ pub fn panel(ui: &mut Ui, settings: &mut Settings) -> bool {
     let line = hovered.map_or("Settings are kept between games.", |row| about(row, settings));
     ui.text_centered(line, foot, TINY + 1.0, TAN);
 
+    // Written once a change has settled: not on every frame of a slider's drag.
     if *settings != before {
+        UNSAVED.set(true);
+    }
+    if UNSAVED.get() && !is_mouse_button_down(MouseButton::Left) {
+        UNSAVED.set(false);
         let _ = settings.save(&save_dir());
     }
     let back = ui.button(ui.frame_rect(620.0, 762.0, 200.0, 44.0), "Back", true);
