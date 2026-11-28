@@ -589,6 +589,26 @@
   ],
   "source": "4:True:isnet-general-use:8c74583762624b1697958dae89526a8f1cf7b7df"
  },
+ "object/deepway": {
+  "file": "object/deepway.png",
+  "width": 438,
+  "height": 512,
+  "anchor": [
+   256.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:5dd05db52441220e9f990bf97d1b4009a311eb7c"
+ },
+ "object/glowcap": {
+  "file": "object/glowcap.png",
+  "width": 498,
+  "height": 512,
+  "anchor": [
+   247.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:569c9db5dd420d24879be23a6482bf7dca4ee6e9"
+ },
  "object/hero.emberkin": {
   "file": "object/hero.emberkin.png",
   "width": 441,
@@ -829,6 +849,16 @@
   ],
   "source": "4:True:isnet-general-use:50a68bc3b8c21261f685f0939f40646718438561"
  },
+ "object/stalagmite": {
+  "file": "object/stalagmite.png",
+  "width": 408,
+  "height": 512,
+  "anchor": [
+   191.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:c3a40170218cd692a672b647b7f0383e52c94628"
+ },
  "object/town.emberkin": {
   "file": "object/town.emberkin.png",
   "width": 512,
@@ -1009,6 +1039,26 @@
   ],
   "source": "4:False:-:4baf1c1b45286de4376ae410b3e6c5a69b39c81a"
  },
+ "texture/cavefloor": {
+  "file": "texture/cavefloor.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:8298eac69a0b1d2df394671c233bd74400550991"
+ },
+ "texture/caverock": {
+  "file": "texture/caverock.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:9538efe961f283f5f2bfc940f21657bbfd0a1bfd"
+ },
  "texture/forest": {
   "file": "texture/forest.jpg",
   "width": 512,
@@ -1018,6 +1068,16 @@
    512.0
   ],
   "source": "4:False:-:7248a56b368f717a5f61a110cea85b22a7937195"
+ },
+ "texture/fungus": {
+  "file": "texture/fungus.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:4a35ac8f4c8bc864296728ba55218e7c45e13c35"
  },
  "texture/grass": {
   "file": "texture/grass.jpg",

@@ -42,6 +42,9 @@ async fn main() {
     //   REALMFORGE_DEMO=ledger|ledger_exact  the Whisper Ledger with one or two Rumor Halls
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
+    //   REALMFORGE_DEMO=underground|underground-gate  a medium map revealed, the hero below
+    //                                           ground, or on the surface planning a walk into a
+    //                                           Deepway
     //   REALMFORGE_DEMO=inspect|inspect_map|inspect_build|inspect_battle  right-click cards pinned
     //   REALMFORGE_INSPECT_AT=x,y              hold the right button at window point x,y
     //   REALMFORGE_POINTER_AT=x,y              rest the pointer at window point x,y, no button held
@@ -439,6 +442,44 @@ mod demo {
         Ok(())
     }
 
+    /// The whole map revealed, and the first hero a few steps from the Deepway nearest home:
+    /// below ground, or else on the surface.
+    fn go_below(s: &mut GameSession, below: bool) -> Result<(), GameError> {
+        let me = PlayerId(0);
+        let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| (h.id, h.position)).ok_or(GameError::UnknownHero)?;
+        let (hero, home) = hero;
+        let (up, down) = s
+            .world
+            .objects
+            .iter()
+            .filter_map(|(&at, o)| match o {
+                MapObject::Deepway { to } if s.world.map.layer_of(at) == realm_adventure::SURFACE => Some((at, *to)),
+                _ => None,
+            })
+            .min_by_key(|(at, _)| ((at.x - home.x).abs().max((at.y - home.y).abs()), *at))
+            .ok_or(GameError::NoPath)?;
+        let mouth = if below { down } else { up };
+        let spot = (2..6)
+            .flat_map(|d| [(d, 0), (-d, 0), (0, d), (0, -d), (d, d), (-d, d), (d, -d), (-d, -d)])
+            .map(|(dx, dy)| Tile::new(mouth.x + dx, mouth.y + dy))
+            .find(|&t| {
+                s.world.map.passable(t)
+                    && s.world.map.layer_of(t) == s.world.map.layer_of(mouth)
+                    && !s.world.objects.contains_key(&t)
+                    && s.world.hero_at(t).is_none()
+            })
+            .ok_or(GameError::NoPath)?;
+        if let Some(h) = s.world.hero_mut(hero) {
+            h.position = spot;
+        }
+        let (w, h) = (s.world.map.width as i32, s.world.map.floor_height() as i32);
+        for layer in 0..s.world.map.layers() {
+            let middle = s.world.map.on_layer(Tile::new(w / 2, h / 2), layer);
+            s.world.reveal(me, middle, w.max(h));
+        }
+        Ok(())
+    }
+
     /// Gives the hero every war machine, treasures for morale and luck, and shooters for the
     /// quiver wagon to keep supplied.
     fn equip_for_war(s: &mut GameSession, hero: realm_core::HeroId) {
@@ -495,7 +536,7 @@ mod demo {
                 PlayerSetup { name: "You".into(), faction: f[0].clone(), controller: Controller::Human },
                 PlayerSetup { name: "Rival".into(), faction: f[1].clone(), controller: Controller::Computer },
             ],
-            size: MapSize::Small,
+            size: if which.starts_with("underground") { MapSize::Medium } else { MapSize::Small },
             seed: 2026,
             difficulty: Default::default(),
             goal: match which {
@@ -686,6 +727,7 @@ mod demo {
                 app.settings.watch_rivals = true;
                 app.settings.animation_speed = crate::settings::AnimationSpeed::Normal;
             }
+            "underground" | "underground-gate" => go_below(&mut s, which == "underground")?,
             "shipyard" | "sail-shore" | "sail" => app.screen = sail(&mut s, which)?,
             "open" => {
                 // The whole map in view, to judge how it reads.

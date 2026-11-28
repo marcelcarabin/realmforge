@@ -125,11 +125,12 @@ impl World {
     }
 
     pub fn reveal(&mut self, player: PlayerId, at: Tile, radius: i32) {
+        let rows = self.map.layer_rows(self.map.layer_of(at));
         if let Some(fog) = self
             .player_index(player)
             .and_then(|i| self.visibility.get_mut(i))
         {
-            fog.reveal(at, radius);
+            fog.reveal_rows(at, radius, rows);
         }
     }
 

@@ -80,6 +80,7 @@ struct Key {
     explored: usize,
     width: u32,
     height: u32,
+    layer: u8,
 }
 
 #[derive(Default)]
@@ -88,16 +89,16 @@ pub struct FogLayer {
 }
 
 impl FogLayer {
-    fn build(world: &World, viewer: PlayerId) -> Option<Texture2D> {
-        let (width, height) = (world.map.width as i32, world.map.height as i32);
+    fn build(world: &World, viewer: PlayerId, layer: u8) -> Option<Texture2D> {
+        let (width, height) = (world.map.width as i32, world.map.floor_height() as i32);
         let wide = u16::try_from((width + 2 * MARGIN) * TEXELS).ok()?;
         let high = u16::try_from((height + 2 * MARGIN) * TEXELS).ok()?;
         // Only unknown tiles of the map spread mist over their neighbours. Beyond the map is
         // cloud too, but it begins at the edge, so explored edge tiles stay clear and the
         // map plainly ends there.
         let hidden = |x: i32, y: i32| {
-            let tile = Tile::new(x, y);
-            world.map.contains(tile) && !world.visible(viewer, tile)
+            let tile = world.map.on_layer(Tile::new(x, y), layer);
+            (0..width).contains(&x) && (0..height).contains(&y) && !world.visible(viewer, tile)
         };
         let beyond = |at: Vec2| {
             let dx = (-at.x).max(at.x - width as f32).max(0.0);
@@ -121,17 +122,20 @@ impl FogLayer {
         Some(texture)
     }
 
-    /// Lays the mist over a map whose first tile starts at `origin`, with `px` pixels a tile.
-    pub fn draw(&mut self, world: &World, origin: Vec2, px: f32) {
+    /// Lays the mist over one layer of a map, whose grid starts at `origin` on screen, with
+    /// `px` pixels a tile.
+    pub fn draw(&mut self, world: &World, layer: u8, origin: Vec2, px: f32) {
         let viewer = world.current_player;
-        let (width, height) = (world.map.width, world.map.height);
-        let explored = (0..height as i32)
+        let rows = world.map.layer_rows(layer);
+        let origin = origin + vec2(0.0, rows.start as f32 * px);
+        let (width, height) = (world.map.width, world.map.floor_height());
+        let explored = rows
             .flat_map(|y| (0..width as i32).map(move |x| Tile::new(x, y)))
             .filter(|&t| world.visible(viewer, t))
             .count();
-        let key = Key { viewer, explored, width, height };
+        let key = Key { viewer, explored, width, height, layer };
         if self.cache.as_ref().is_none_or(|(old, _)| *old != key) {
-            self.cache = Self::build(world, viewer).map(|texture| (key, texture));
+            self.cache = Self::build(world, viewer, layer).map(|texture| (key, texture));
         }
         if let Some((_, texture)) = &self.cache {
             let margin = MARGIN as f32 * px;

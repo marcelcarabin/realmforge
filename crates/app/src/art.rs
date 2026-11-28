@@ -105,6 +105,9 @@ pub fn terrain_key(terrain: Terrain) -> &'static str {
         Terrain::Swamp => "swamp",
         Terrain::Water => "water",
         Terrain::Mountain => "mountain",
+        Terrain::CaveFloor => "cavefloor",
+        Terrain::Fungus => "fungus",
+        Terrain::Rock => "caverock",
     }
 }
 

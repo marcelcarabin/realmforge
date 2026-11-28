@@ -33,7 +33,7 @@ pub struct Replay {
     progress: f32,
 }
 
-/// Two tiles that are not neighbours: the hero jumped (a portal) and is not seen between.
+/// Two tiles that are not neighbours: the hero jumped (a portal or a Deepway) and is not seen between.
 fn jump(from: Tile, to: Tile) -> bool {
     (from.x - to.x).abs() > 1 || (from.y - to.y).abs() > 1
 }

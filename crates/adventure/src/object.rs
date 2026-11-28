@@ -66,6 +66,11 @@ pub enum MapObject {
     Relic {
         artifact: ArtifactId,
     },
+    /// The mouth of a way between the surface and the underground; `to` is its other mouth,
+    /// on the other layer. Walking onto it brings a hero out there and the walk goes on.
+    Deepway {
+        to: Tile,
+    },
     /// An empty boat on a water tile. A hero beside it may board it; it is off the map
     /// while a hero is aboard, and stays wherever the hero leaves it.
     Boat,

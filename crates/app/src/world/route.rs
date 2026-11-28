@@ -11,7 +11,7 @@ pub fn today_steps(map: &Map, from: Tile, tiles: &[Tile], movement: i32) -> Vec<
 
 /// For each step of a path from `from`: the day it is walked on, 0 being today. A hero starts
 /// with `movement` points and gets `daily` more each morning; boarding or landing takes the
-/// rest of its day. A jump between tiles that are not neighbours (a portal) costs nothing.
+/// rest of its day. A jump between tiles that are not neighbours (a portal or a Deepway) costs nothing.
 pub fn step_days(map: &Map, from: Tile, tiles: &[Tile], movement: i32, daily: i32) -> Vec<u32> {
     let (mut at, mut left, mut day) = (from, movement, 0);
     tiles

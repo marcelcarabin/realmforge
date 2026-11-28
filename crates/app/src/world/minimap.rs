@@ -4,7 +4,7 @@ use super::theme::player_color;
 use super::{fog, terrain};
 use crate::style;
 use macroquad::prelude::*;
-use realm_adventure::{Terrain, World};
+use realm_adventure::{MapObject, Terrain, World};
 use realm_core::{PlayerId, Tile};
 use realm_game::GameSession;
 
@@ -46,6 +46,9 @@ impl Minimap {
 /// crisply, with filtering to soften the steps.
 const DETAIL: u32 = 8;
 
+/// The diamond that marks a Deepway on the chart.
+const DEEPWAY_MARK: Color = Color::new(0.45, 0.92, 0.88, 1.0);
+
 /// The colour of a tile on the chart. Unexplored land is only sketched, faintly and
 /// without its roads.
 pub fn chart_colour(kind: Terrain, road: bool, explored: bool) -> Color {
@@ -58,20 +61,21 @@ pub fn chart_colour(kind: Terrain, road: bool, explored: bool) -> Color {
 
 /// The chart as a picture: neighbouring kinds of land blend into each other, a faint grain
 /// keeps large areas from looking flat, and roads run as thin lines from tile to tile.
-fn paint_chart(world: &World, viewer: PlayerId) -> Option<Image> {
-    let (width, height) = (world.map.width as i32, world.map.height as i32);
+fn paint_chart(world: &World, viewer: PlayerId, layer: u8) -> Option<Image> {
+    let (width, height) = (world.map.width as i32, world.map.floor_height() as i32);
+    let top = world.map.layer_rows(layer).start;
     let mut image = Image::gen_image_color(
         u16::try_from(width as u32 * DETAIL).ok()?,
         u16::try_from(height as u32 * DETAIL).ok()?,
         fog::MIST,
     );
     let ground = |x: i32, y: i32| {
-        let t = Tile::new(x.clamp(0, width - 1), y.clamp(0, height - 1));
+        let t = Tile::new(x.clamp(0, width - 1), top + y.clamp(0, height - 1));
         world.map.terrain(t).map_or(fog::MIST, |kind| chart_colour(kind, false, world.visible(viewer, t)))
     };
     let road = |x: i32, y: i32| {
-        let t = Tile::new(x, y);
-        world.map.contains(t) && world.map.has_road(t) && world.visible(viewer, t)
+        let t = Tile::new(x, top + y);
+        (0..height).contains(&y) && world.map.contains(t) && world.map.has_road(t) && world.visible(viewer, t)
     };
     let detail = DETAIL as f32;
     for py in 0..height * DETAIL as i32 {
@@ -153,16 +157,18 @@ struct Key {
     explored: usize,
     width: u32,
     height: u32,
+    layer: u8,
 }
 
 impl Overview {
-    fn texture(&mut self, world: &World, viewer: PlayerId) -> Option<&Texture2D> {
-        let (width, height) = (world.map.width, world.map.height);
-        let tiles = move || (0..height as i32).flat_map(move |y| (0..width as i32).map(move |x| Tile::new(x, y)));
+    fn texture(&mut self, world: &World, viewer: PlayerId, layer: u8) -> Option<&Texture2D> {
+        let (width, height) = (world.map.width, world.map.floor_height());
+        let rows = world.map.layer_rows(layer);
+        let tiles = move || rows.clone().flat_map(move |y| (0..width as i32).map(move |x| Tile::new(x, y)));
         let explored = tiles().filter(|&t| world.visible(viewer, t)).count();
-        let key = Key { viewer, explored, width, height };
+        let key = Key { viewer, explored, width, height, layer };
         if self.cache.as_ref().is_none_or(|(old, _)| *old != key) {
-            let image = paint_chart(world, viewer)?;
+            let image = paint_chart(world, viewer, layer)?;
             let texture = Texture2D::from_image(&image);
             texture.set_filter(FilterMode::Linear);
             self.cache = Some((key, texture));
@@ -171,22 +177,31 @@ impl Overview {
     }
 
     /// Ground, then the explored towns (squares) and heroes (dots) in their owners'
-    /// colours.
-    pub fn draw(&mut self, session: &GameSession, map: Minimap, dot: f32) {
+    /// colours, and the Deepways found, all on the one `layer` shown.
+    pub fn draw(&mut self, session: &GameSession, layer: u8, map: Minimap, dot: f32) {
         let world = &session.world;
         let viewer = world.current_player;
         draw_rectangle(map.rect.x, map.rect.y, map.rect.w, map.rect.h, fog::MIST);
-        if let Some(texture) = self.texture(world, viewer) {
+        if let Some(texture) = self.texture(world, viewer, layer) {
             let params = DrawTextureParams { dest_size: Some(map.rect.size()), ..Default::default() };
             draw_texture_ex(texture, map.rect.x, map.rect.y, WHITE, params);
         }
-        let centre = |t: Tile| map.to_screen(vec2(t.x as f32 + 0.5, t.y as f32 + 0.5));
-        for town in session.towns.iter().filter(|t| world.visible(viewer, t.position)) {
+        let shown = |t: Tile| world.map.layer_of(t) == layer && world.visible(viewer, t);
+        let centre = |t: Tile| {
+            let t = world.map.local(t);
+            map.to_screen(vec2(t.x as f32 + 0.5, t.y as f32 + 0.5))
+        };
+        for (&at, _) in world.objects.iter().filter(|(&t, o)| matches!(o, MapObject::Deepway { .. }) && shown(t)) {
+            let p = centre(at);
+            draw_poly(p.x, p.y, 4, dot * 2.0, 0.0, style::OUTLINE);
+            draw_poly(p.x, p.y, 4, dot * 1.4, 0.0, DEEPWAY_MARK);
+        }
+        for town in session.towns.iter().filter(|t| shown(t.position)) {
             let p = centre(town.position);
             draw_rectangle(p.x - dot * 1.3, p.y - dot * 1.3, dot * 2.6, dot * 2.6, style::OUTLINE);
             draw_rectangle(p.x - dot, p.y - dot, dot * 2.0, dot * 2.0, player_color(town.owner));
         }
-        for hero in world.heroes.iter().filter(|h| world.visible(viewer, h.position)) {
+        for hero in world.heroes.iter().filter(|h| shown(h.position)) {
             let p = centre(hero.position);
             draw_circle(p.x, p.y, dot * 1.2, style::CREAM);
             draw_circle(p.x, p.y, dot * 0.85, player_color(Some(hero.owner)));
