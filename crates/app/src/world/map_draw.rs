@@ -205,7 +205,7 @@ pub fn town(ui: &Ui, r: Rect, faction: &FactionId, owner: Option<PlayerId>, time
         let colour = Color { a: 0.55, ..player_color(Some(owner)) };
         style::soft_ellipse(foot - vec2(0.0, 0.30 * r.w), 1.20 * r.w, 0.52 * r.w, colour);
     }
-    token(ui, &format!("town.{faction}"), foot, vec2(2.20, 2.00), r.w);
+    token(ui, &format!("town.{faction}"), foot, vec2(2.70, 2.45), r.w);
     if let Some(owner) = owner {
         let at = foot + vec2(0.88, -0.12) * r.w;
         banner_pole(at, 1.05 * r.w, player_color(Some(owner)), time, 0.4);

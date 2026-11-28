@@ -10,16 +10,38 @@ use realm_core::{PlayerId, Tile};
 
 const TEXELS: i32 = 12;
 /// How far the mist reaches into explored land, in tiles.
-const FEATHER: f32 = 0.72;
-/// The middle tone of the mist.
-pub const MIST: Color = Color::new(0.060, 0.062, 0.092, 1.0);
+const FEATHER: f32 = 1.05;
+/// Cloud drawn beyond each edge of the map, in tiles, so the map never ends in a seam.
+const MARGIN: i32 = 10;
+/// The shadowed underside of the clouds.
+pub const MIST: Color = Color::new(0.085, 0.080, 0.120, 1.0);
+/// Their moonlit tops.
+const CREST: [f32; 3] = [0.34, 0.33, 0.42];
 
-/// The colour of the mist at a map point: slow billows, lighter wisps.
+/// Several octaves of round value noise, 0..1.
+fn fbm(at: Vec2, seed: u32) -> f32 {
+    let mut sum = 0.0;
+    let mut weight = 0.5;
+    let mut scale = 1.0;
+    let mut total = 0.0;
+    for octave in 0..4 {
+        sum += value_noise(at * scale, seed + octave) * weight;
+        total += weight;
+        weight *= 0.5;
+        scale *= 2.03;
+    }
+    sum / total
+}
+
+/// The colour of the mist at a map point: rolling cloud banks, lit from above.
 fn tone(at: Vec2) -> [f32; 3] {
-    let billow = value_noise(at * 0.55, 901) * 0.65 + value_noise(at * 1.45, 902) * 0.35 - 0.5;
-    let wisp = (value_noise(vec2(at.x * 0.9, at.y * 2.6), 903) - 0.55).max(0.0);
-    let lift = billow * 0.075 + wisp * 0.10;
-    [MIST.r + lift * 0.86, MIST.g + lift * 0.90, MIST.b + lift * 1.15]
+    let bank = fbm(at * 0.32, 901);
+    let puff = fbm(at * 0.9 + vec2(bank * 2.0, 0.0), 911);
+    // Cloud tops catch the light; the troughs between banks stay dark.
+    let light = ((bank * 0.6 + puff * 0.4 - 0.42) * 2.1).clamp(0.0, 1.0);
+    let light = light * light * (3.0 - 2.0 * light) * 0.55;
+    let m = [MIST.r, MIST.g, MIST.b];
+    std::array::from_fn(|i| m[i] + (CREST[i] - m[i]) * light)
 }
 
 /// How much of the mist covers map point `at`: all of it over unknown tiles, fading to
@@ -68,17 +90,17 @@ pub struct FogLayer {
 impl FogLayer {
     fn build(world: &World, viewer: PlayerId) -> Option<Texture2D> {
         let (width, height) = (world.map.width as i32, world.map.height as i32);
-        let wide = u16::try_from(width * TEXELS).ok()?;
-        let high = u16::try_from(height * TEXELS).ok()?;
-        // The rim of the map is not mist.
+        let wide = u16::try_from((width + 2 * MARGIN) * TEXELS).ok()?;
+        let high = u16::try_from((height + 2 * MARGIN) * TEXELS).ok()?;
+        // Beyond the map is cloud too.
         let hidden = |x: i32, y: i32| {
             let tile = Tile::new(x, y);
-            world.map.contains(tile) && !world.visible(viewer, tile)
+            !world.map.contains(tile) || !world.visible(viewer, tile)
         };
         let mut bytes = Vec::with_capacity(usize::from(wide) * usize::from(high) * 4);
         for y in 0..i32::from(high) {
             for x in 0..i32::from(wide) {
-                let at = vec2(x as f32 + 0.5, y as f32 + 0.5) / TEXELS as f32;
+                let at = vec2(x as f32 + 0.5, y as f32 + 0.5) / TEXELS as f32 - vec2(MARGIN as f32, MARGIN as f32);
                 let alpha = billowed(cover(hidden, at), at);
                 let rgb = if alpha > 0.0 { tone(at) } else { [MIST.r, MIST.g, MIST.b] };
                 bytes.extend(rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8));
@@ -103,9 +125,10 @@ impl FogLayer {
             self.cache = Self::build(world, viewer).map(|texture| (key, texture));
         }
         if let Some((_, texture)) = &self.cache {
-            let size = vec2(width as f32 * px, height as f32 * px);
+            let margin = MARGIN as f32 * px;
+            let size = vec2(width as f32 * px + 2.0 * margin, height as f32 * px + 2.0 * margin);
             let params = DrawTextureParams { dest_size: Some(size), ..Default::default() };
-            draw_texture_ex(texture, origin.x, origin.y, WHITE, params);
+            draw_texture_ex(texture, origin.x - margin, origin.y - margin, WHITE, params);
         }
     }
 }
