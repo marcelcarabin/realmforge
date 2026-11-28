@@ -19,7 +19,9 @@ fn window_conf() -> Conf {
         window_height: 900,
         high_dpi: true,
         window_resizable: true,
-        fullscreen: true,
+        // Not `fullscreen: true`: miniquad toggles it before the window is shown, and macOS
+        // ignores that, leaving a titled window. main() enters fullscreen after a few frames.
+        fullscreen: false,
         // No engine icon: macOS then shows the bundle's Realmforge.icns, also while running.
         icon: None,
         ..Default::default()
@@ -47,6 +49,9 @@ async fn main() {
         sound(&mut app);
         app.audio.update(get_frame_time()).await;
         frames += 1;
+        if frames == 3 && shot.is_none() {
+            set_fullscreen(true);
+        }
         if let Some(path) = &shot {
             if frames == 120 {
                 get_screen_data().export_png(path);

@@ -52,12 +52,12 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     if let Some(hero) = state.selected.and_then(|id| session.world.hero(id)) {
         let label = format!("Spellbook ({})", hero.spells.len());
         let wide = if town_here.is_some() { 151.0 } else { 312.0 };
-        if ui.button(at(ui, area, 16.0, 488.0, wide, 38.0), &label, true) {
+        if ui.button(at(ui, area, 16.0, 488.0, wide, 30.0), &label, true) {
             action = Some(PanelAction::Spellbook);
         }
     }
     if let Some(town) = town_here {
-        if ui.button(at(ui, area, 177.0, 488.0, 151.0, 38.0), "Enter Town", true) {
+        if ui.button(at(ui, area, 177.0, 488.0, 151.0, 30.0), "Enter Town", true) {
             action = Some(PanelAction::OpenTown(town.id));
         }
     }
@@ -66,11 +66,11 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     let heading = at(ui, area, left, 556.0, 0.0, 0.0);
     ui.heading("Heroes", heading.x, heading.y, HEADING, ui.s(150.0));
     ui.heading("Towns", heading.x + ui.s(right - left), heading.y, HEADING, ui.s(150.0));
-    let row = |ui: &Ui, x: f32, i: usize| at(ui, area, x, 568.0 + i as f32 * 42.0, 151.0, 38.0);
+    let row = |ui: &Ui, x: f32, i: usize| at(ui, area, x, 568.0 + i as f32 * 34.0, 151.0, 30.0);
 
     let heroes: Vec<_> = session.world.heroes.iter().filter(|h| h.owner == me).collect();
     // As many rows as fit above the commands.
-    let rows = (((area.h / ui.scale - 112.0 - 568.0) / 42.0).floor().max(1.0) as usize).min(LIST_ROWS);
+    let rows = (((area.h / ui.scale - 92.0 - 568.0) / 34.0).floor().max(1.0) as usize).min(LIST_ROWS);
     // With more heroes than rows, the list follows the selection.
     let selected_at = heroes.iter().position(|h| Some(h.id) == state.selected).unwrap_or(0);
     let first = selected_at.saturating_sub(rows - 1);
@@ -102,17 +102,17 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     }
 
     let bottom = (area.h / ui.scale).round();
-    if ui.button(at(ui, area, left, bottom - 108.0, 100.0, 38.0), "Save", true) {
+    if ui.button(at(ui, area, left, bottom - 88.0, 100.0, 30.0), "Save", true) {
         action = Some(PanelAction::Save);
     }
-    if ui.button(at(ui, area, left + 106.0, bottom - 108.0, 100.0, 38.0), "Realm", true) {
+    if ui.button(at(ui, area, left + 106.0, bottom - 88.0, 100.0, 30.0), "Realm", true) {
         action = Some(PanelAction::Realm);
     }
     let menu_label = if state.leaving { "Leave?" } else { "Menu" };
-    if ui.button(at(ui, area, left + 212.0, bottom - 108.0, 100.0, 38.0), menu_label, true) {
+    if ui.button(at(ui, area, left + 212.0, bottom - 88.0, 100.0, 30.0), menu_label, true) {
         action = Some(PanelAction::Menu);
     }
-    let end = at(ui, area, left, bottom - 63.0, 312.0, 48.0);
+    let end = at(ui, area, left, bottom - 52.0, 312.0, 38.0);
     if ui.button(end, "End Turn  (E)", true) {
         action = Some(PanelAction::EndTurn);
     }
