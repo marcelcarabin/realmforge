@@ -28,13 +28,20 @@ pub const STRIP_H: f32 = 56.0;
 const COMPACT: f32 = 0.8;
 /// The strip is shrunk further still.
 const STRIP_COMPACT: f32 = 0.62;
-/// The slim band along the bottom: the chronicle and a few words on the controls.
-pub const LOG_H: f32 = 100.0;
-/// The framed minimap stands in the lower left corner and rises above the band, over the
-/// map.
-const MINIMAP_SIDE: f32 = 210.0;
+/// The slim band along the bottom: the chronicle, with the controls in a tooltip.
+pub const LOG_H: f32 = 62.0;
+/// The minimap stands unframed in the lower left corner, at most this long on a side, and
+/// rises above the band, over the map.
+const MINIMAP_SIDE: f32 = 200.0;
+/// Space around the minimap's picture, in design units.
+const MINIMAP_MARGIN: f32 = 8.0;
 /// How many lines of the chronicle are shown.
-const LOG_LINES: usize = 4;
+const LOG_LINES: usize = 3;
+
+thread_local! {
+    /// The map's width over its height, for the minimap's shape; set each frame.
+    static MAP_ASPECT: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
 /// Seconds between zoom steps, so that one trackpad swipe does not run through them all.
 const ZOOM_REPEAT: f64 = 0.18;
 
@@ -285,22 +292,30 @@ fn compact_to<R>(ui: &mut Ui, share: f32, draw: impl FnOnce(&mut Ui) -> R) -> R 
     result
 }
 
+/// The minimap's corner of the screen: the picture shaped like the map, with a margin,
+/// standing on the bottom edge.
 fn minimap_box() -> Rect {
     let scale = layout_scale();
-    let side = MINIMAP_SIDE * scale;
-    snap(Rect::new(0.0, screen_height() - side, side, side))
+    let (side, margin) = (MINIMAP_SIDE * scale, MINIMAP_MARGIN * scale);
+    let aspect = MAP_ASPECT.with(std::cell::Cell::get).max(0.01);
+    let inner = side - 2.0 * margin;
+    let (w, h) = if aspect >= 1.0 { (inner, inner / aspect) } else { (inner * aspect, inner) };
+    let h = h.max(LOG_H * scale - 2.0 * margin);
+    snap(Rect::new(0.0, screen_height() - h - 2.0 * margin, w + 2.0 * margin, h + 2.0 * margin))
 }
 
 fn minimap_of(session: &GameSession) -> Minimap {
+    let (width, height) = (session.world.map.width, session.world.map.height);
+    MAP_ASPECT.with(|a| a.set(width.max(1) as f32 / height.max(1) as f32));
     let b = minimap_box();
-    let inset = 16.0 * layout_scale();
+    let inset = MINIMAP_MARGIN * layout_scale();
     let inner = Rect::new(b.x + inset, b.y + inset, b.w - 2.0 * inset, b.h - 2.0 * inset);
-    Minimap::fit(inner, session.world.map.width, session.world.map.height)
+    Minimap::fit(inner, width, height)
 }
 
 /// How much of the map view the minimap's corner covers from below, in pixels.
 fn covered(scale: f32) -> f32 {
-    (MINIMAP_SIDE - LOG_H) * scale
+    (minimap_box().h - LOG_H * scale).max(0.0)
 }
 
 /// The zoom buttons in the map's top-right corner: zoom in, then zoom out.
@@ -638,10 +653,10 @@ fn draw_surround(ui: &mut Ui, session: &GameSession, state: &mut AdventureState,
     let band = ui.s(LOG_H);
     chronicle(ui, session, snap(Rect::new(chart.right(), screen_height() - band, view.w - chart.w, band)));
 
-    ui.panel(chart);
     let map = minimap_of(session);
-    let rim = ui.line(2.0) * 5.0;
+    let rim = ui.s(2.0);
     let well = Rect::new(map.rect.x - rim, map.rect.y - rim, map.rect.w + 2.0 * rim, map.rect.h + 2.0 * rim);
+    style::drop_shadow(well, ui.s(6.0), ui.s(8.0), 0.55);
     draw_rectangle(well.x, well.y, well.w, well.h, fog::MIST);
     state.overview.draw(session, map, ui.s(3.4));
     // What the camera shows, in a bright outline over a dark one.
@@ -649,37 +664,38 @@ fn draw_surround(ui: &mut Ui, session: &GameSession, state: &mut AdventureState,
     let shown = map.view_box(centre, view.size() / px);
     draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(5.0), style::faded(style::OUTLINE, 0.75));
     draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(2.4), CREAM);
-    style::brass_frame(snap(well), ui.line(2.0));
+    draw_rectangle_lines(well.x, well.y, well.w, well.h, ui.s(1.5), style::faded(style::OUTLINE, 0.9));
     dawn::status(ui, session, view);
 }
 
-/// The latest happenings, and beside them how to get about.
+/// The latest happenings; the controls are in a tooltip on "Keys" at the right.
 fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     ui.panel(r);
-    ui.heading("Chronicle", r.x + ui.s(20.0), r.y + ui.s(34.0), BODY, ui.s(104.0));
     const HINTS: [&str; 4] = [
         "Click a tile to plan, again to march",
         "Drag, arrows or edges scroll; wheel zooms",
         "Tab next hero, Z sleep, U undo a walk",
-        "E ends the turn, S saves, R realm",
+        "E ends the turn, S saves, R realm, M mute",
     ];
-    let hints_w = HINTS.iter().map(|h| ui.width_of(h, TINY)).fold(0.0, f32::max);
-    let page = Rect::new(
-        r.x + ui.s(132.0),
-        r.y + ui.s(12.0),
-        r.w - ui.s(132.0 + 34.0) - hints_w,
-        r.h - ui.s(22.0),
-    );
+    let middle = r.y + r.h / 2.0;
+    ui.heading("Chronicle", r.x + ui.s(18.0), middle + ui.s(8.0), BODY - 2.0, ui.s(104.0));
+    let keys_w = ui.width_of("Keys (?)", TINY) + ui.s(20.0);
+    let keys = Rect::new(r.right() - keys_w - ui.s(12.0), middle - ui.s(12.0), keys_w, ui.s(24.0));
+    let page = Rect::new(r.x + ui.s(122.0), r.y + ui.s(7.0), keys.x - r.x - ui.s(122.0 + 12.0), r.h - ui.s(14.0));
     ui.row(page);
-    let line_y = |i: usize| page.y + ui.s(16.0 + i as f32 * 18.0);
+    let step = (page.h - ui.s(6.0)) / LOG_LINES as f32;
     let lines = &session.log[session.log.len().saturating_sub(LOG_LINES)..];
     for (i, line) in lines.iter().enumerate() {
         // Older entries fade.
         let ink = if i + 1 == lines.len() { CREAM } else { TAN };
-        ui.text_fit(line, page.x + ui.s(10.0), line_y(i), TINY, ink, page.w - ui.s(20.0));
+        let y = page.y + ui.s(3.0) + step * (i as f32 + 0.78);
+        ui.text_fit(line, page.x + ui.s(10.0), y, TINY, ink, page.w - ui.s(20.0));
     }
-    for (i, hint) in HINTS.into_iter().enumerate() {
-        ui.text(hint, page.right() + ui.s(14.0), line_y(i), TINY, style::faded(TAN, 0.85));
+    let hovered = ui.hovered(keys);
+    ui.text_centered("Keys (?)", keys, TINY, if hovered { CREAM } else { style::faded(TAN, 0.85) });
+    if hovered {
+        let lines: Vec<String> = HINTS.iter().map(|h| (*h).to_string()).collect();
+        ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
     }
 }
 
