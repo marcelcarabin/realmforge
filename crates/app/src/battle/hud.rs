@@ -237,21 +237,33 @@ fn turn_strip(view: &View) {
         );
     }
     let middle_y = (area.y + area.h * 0.47).round();
-    for (i, slot) in upcoming(view.battle, 24).into_iter().enumerate() {
-        let current = i == 0;
+    let mut first = true;
+    // Set from the waiting marker to the next round: those stacks act last.
+    let mut waited = false;
+    for slot in upcoming(view.battle, 24) {
+        let current = first && matches!(slot, Slot::Turn(_));
         let radius = if current { 25.0 } else { 22.0 } * u;
         let wide = match slot {
             Slot::Turn(_) => radius * 2.0 + 10.0 * u,
             Slot::Round(_) => 32.0 * u,
+            Slot::Waiting => 30.0 * u,
         };
         if x + wide > area.right() - 16.0 * u {
             break;
         }
         match slot {
             Slot::Turn(id) => {
-                turn_card(view, id, vec2(x + wide * 0.5, middle_y), radius, current);
+                first = false;
+                let centre = vec2(x + wide * 0.5, middle_y);
+                turn_card(view, id, centre, radius, current);
+                if waited {
+                    let corner = centre + vec2(radius * 0.78, -radius * 0.78);
+                    disc(corner, 9.0 * u, skin::NIGHT, skin::GOLD);
+                    hourglass(corner, 5.5 * u, skin::GOLD_PALE);
+                }
             }
             Slot::Round(round) => {
+                waited = false;
                 let at = x + wide * 0.5;
                 diamond(
                     vec2(at, area.y + area.h * 0.38),
@@ -266,9 +278,38 @@ fn turn_strip(view: &View) {
                     skin::GOLD,
                 );
             }
+            Slot::Waiting => {
+                waited = true;
+                let at = x + wide * 0.5;
+                hourglass(vec2(at, area.y + area.h * 0.38), 10.0 * u, skin::GOLD_PALE);
+                Pen::new(fonts, Face::Title, 15.0 * u).centered_shadowed(
+                    "Wait",
+                    at,
+                    area.bottom() - 11.0 * u,
+                    skin::GOLD,
+                );
+            }
         }
         x += wide + 8.0 * u;
     }
+}
+
+/// A small hourglass, `half` tall above and below `centre`: the mark of a stack that waited.
+fn hourglass(centre: Vec2, half: f32, color: Color) {
+    let w = half * 0.75;
+    let dark = skin::NIGHT;
+    for (grow, c) in [(1.5, dark), (0.0, color)] {
+        let (t, b) = (centre.y - half - grow, centre.y + half + grow);
+        draw_triangle(vec2(centre.x - w - grow, t), vec2(centre.x + w + grow, t), vec2(centre.x, centre.y + grow * 0.5), c);
+        draw_triangle(vec2(centre.x - w - grow, b), vec2(centre.x + w + grow, b), vec2(centre.x, centre.y - grow * 0.5), c);
+    }
+    // Sand in the lower bulb.
+    draw_triangle(
+        vec2(centre.x - w * 0.55, centre.y + half * 0.85),
+        vec2(centre.x + w * 0.55, centre.y + half * 0.85),
+        vec2(centre.x, centre.y + half * 0.3),
+        rgb(214, 150, 60),
+    );
 }
 
 fn button(pictures: Pictures, b: &Button, unit: f32, pointer: Vec2, live: bool) {
@@ -554,19 +595,83 @@ fn log_panel(view: &View) {
     }
 }
 
-/// A damage estimate beside the pointer.
+/// A sword (melee) or an arrow (shot) under the pointer's tip while an attack is planned.
+fn strike_cursor(view: &View) {
+    let shot = match view.intent {
+        Some(realm_combat::Action::Attack { .. }) => false,
+        Some(realm_combat::Action::Shoot { .. }) => true,
+        _ => return,
+    };
+    // Drawn on a slightly larger unit than the HUD so it reads at a glance.
+    let u = view.screen.unit * 1.35;
+    let tip = view.pointer + vec2(3.0, 3.0) * u;
+    // Pointing up and to the left, at the pointer, like an arrow cursor.
+    let along = vec2(1.0, 1.0).normalize();
+    let across = vec2(-along.y, along.x);
+    let at = |t: f32, side: f32| tip + along * (t * u) + across * (side * u);
+    let outline = skin::NIGHT;
+    if shot {
+        for (grow, c) in [(1.6, outline), (0.0, skin::IVORY)] {
+            let g = grow * u;
+            draw_line(at(4.0, 0.0).x, at(4.0, 0.0).y, at(24.0, 0.0).x, at(24.0, 0.0).y, 2.2 * u + 2.0 * g, c);
+            draw_triangle(at(-grow, 0.0), at(8.0, 4.0 + grow), at(8.0, -4.0 - grow), c);
+            for side in [-1.0, 1.0] {
+                draw_line(at(19.0, 0.0).x, at(19.0, 0.0).y, at(25.0, 4.0 * side).x, at(25.0, 4.0 * side).y, 1.8 * u + 2.0 * g, c);
+            }
+        }
+        return;
+    }
+    for (grow, blade, metal) in [(1.6, outline, outline), (0.0, skin::IVORY, skin::GOLD)] {
+        // Blade from the point to the guard.
+        draw_triangle(at(-grow, 0.0), at(4.0, 2.6 + grow), at(4.0, -2.6 - grow), blade);
+        quad_strip(at(4.0, 2.6 + grow), at(4.0, -2.6 - grow), at(17.0, -2.6 - grow), at(17.0, 2.6 + grow), blade);
+        // Cross-guard, grip and pommel.
+        let (g0, g1) = (at(17.0, -6.5 - grow), at(17.0, 6.5 + grow));
+        draw_line(g0.x, g0.y, g1.x, g1.y, 2.8 * u + 2.0 * grow * u, metal);
+        let (h0, h1) = (at(17.0, 0.0), at(23.0, 0.0));
+        draw_line(h0.x, h0.y, h1.x, h1.y, 2.6 * u + 2.0 * grow * u, metal);
+        let pommel = at(24.5, 0.0);
+        draw_circle(pommel.x, pommel.y, 2.4 * u + grow * u, metal);
+    }
+    let (r0, r1) = (at(3.0, 0.0), at(16.0, 0.0));
+    draw_line(r0.x, r0.y, r1.x, r1.y, 0.9 * u, skin::IVORY_DIM);
+}
+
+fn quad_strip(a: Vec2, b: Vec2, c: Vec2, d: Vec2, color: Color) {
+    draw_triangle(a, b, c, color);
+    draw_triangle(a, c, d, color);
+}
+
+/// The attack preview beside the pointer: damage and kills in gold, then the rest.
 fn tooltip(view: &View) {
-    let Some(tip) = view.tooltip else {
+    let Some(tip) = view.tooltip.filter(|t| !t.is_empty()) else {
         return;
     };
     let u = view.screen.unit;
-    let pen = Pen::new(view.pictures.fonts, Face::Body, 19.0 * u);
-    let width = pen.width(tip) + 30.0 * u;
-    let x = (view.pointer.x + 18.0 * u).min(view.screen.size.x - view.screen.edge - width);
-    let y = (view.pointer.y + 22.0 * u).min(view.screen.turns.y - 40.0 * u);
-    let r = Rect::new(x.round(), y.round(), width.round(), 36.0 * u);
+    let head = Pen::new(view.pictures.fonts, Face::Title, 19.0 * u);
+    let body = Pen::new(view.pictures.fonts, Face::Body, 16.0 * u);
+    let row = 21.0 * u;
+    let width = tip
+        .iter()
+        .enumerate()
+        .map(|(i, line)| if i == 0 { head.width(&line.text) } else { body.width(&line.text) })
+        .fold(0.0, f32::max)
+        + 28.0 * u;
+    let height = 14.0 * u + row * tip.len() as f32;
+    // Beside the sword cursor, kept on screen and above the turn strip.
+    let x = (view.pointer.x + 34.0 * u).min(view.screen.size.x - view.screen.edge - width);
+    let y = (view.pointer.y + 24.0 * u).min(view.screen.turns.y - height - 4.0 * u);
+    let r = Rect::new(x.round(), y.round(), width.round(), height.round());
     skin::lacquer(r, 8.0 * u, u, skin::GOLD);
-    pen.left(tip, r.x + 15.0 * u, r.y + 24.0 * u, skin::IVORY);
+    for (i, line) in tip.iter().enumerate() {
+        let baseline = r.y + 22.0 * u + row * i as f32;
+        if i == 0 {
+            head.left(&line.text, r.x + 14.0 * u, baseline, skin::GOLD_PALE);
+        } else {
+            let color = if line.warning { rgb(255, 170, 140) } else { skin::IVORY };
+            body.left(&line.text, r.x + 14.0 * u, baseline, color);
+        }
+    }
 }
 
 /// Dims the screen and draws a dialog's page and heading.
@@ -696,6 +801,7 @@ pub fn chrome(view: &View) {
 /// An open dialog, or the tooltip.
 pub fn overlay(view: &View) {
     let Some(open) = view.dialog else {
+        strike_cursor(view);
         tooltip(view);
         return;
     };

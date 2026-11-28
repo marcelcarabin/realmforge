@@ -35,13 +35,14 @@ async fn main() {
     let mut app = App::new();
     app.audio.set_muted(mute_file().exists());
     // Self-check hooks, used by the build checks; normal launches ignore them.
-    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
+    //   REALMFORGE_DEMO=adventure|town|battle|aim|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
     //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
     //   REALMFORGE_DEMO=inspect|inspect_map|inspect_build|inspect_battle  right-click cards pinned
     //   REALMFORGE_INSPECT_AT=x,y              hold the right button at window point x,y
+    //   REALMFORGE_POINTER_AT=x,y              rest the pointer at window point x,y
     //   REALMFORGE_DEMO=mapspells|mapspells-pick  a hero with every map spell, its spellbook or town picker open
     //   REALMFORGE_DEMO=mapspells-cast  the same hero after casting far sight and a tailwind
     //   REALMFORGE_DEMO=machines|machines-auto  a battle with all three war machines and
@@ -59,6 +60,11 @@ async fn main() {
     if let Some((x, y)) = std::env::var("REALMFORGE_INSPECT_AT").ok().as_deref().and_then(|v| v.split_once(',')) {
         if let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) {
             world::pretend_inspect_at(vec2(x, y));
+        }
+    }
+    if let Some((x, y)) = std::env::var("REALMFORGE_POINTER_AT").ok().as_deref().and_then(|v| v.split_once(',')) {
+        if let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) {
+            world::pretend_hover_at(vec2(x, y));
         }
     }
     let shot = std::env::var("REALMFORGE_SHOT").ok();
@@ -172,6 +178,32 @@ mod demo {
     use realm_content::Content;
     use realm_core::{Controller, MachineKind, PlayerId, SkillKind, SpellId, Tile};
     use realm_game::{GameError, GameSession, MapSize, NewGame, PlayerSetup};
+
+    /// For the `aim` demo: both sides play on until an attacking stack could strike an enemy
+    /// in melee; it waits, and the others pass until its turn comes back at the round's end.
+    fn close_in(battle: &mut realm_combat::Battle) {
+        use realm_combat::{choose_action, Action, Side};
+        let mut waiter = None;
+        for _ in 0..60 {
+            let Some(stack) = battle.active().and_then(|id| battle.stack(id)) else {
+                return;
+            };
+            let ours = stack.side == Side::Attacker;
+            if waiter == Some(stack.id) {
+                return;
+            }
+            if waiter.is_none() && ours && battle.legal_actions().iter().any(|a| matches!(a, Action::Attack { .. })) {
+                waiter = Some(stack.id);
+                let _ = battle.apply(Action::Wait);
+                continue;
+            }
+            let mut action = choose_action(battle);
+            if ours || waiter.is_some() {
+                action = Action::Defend;
+            }
+            let _ = battle.apply(action);
+        }
+    }
 
     /// Lays every kind of site around the first hero; `lair` and `post` stand it on one with
     /// its dialog open, `join` has a pack offering to join it.
@@ -369,7 +401,7 @@ mod demo {
                     h.chest = Some(1000);
                 }
             }
-            "battle" | "brief" | "quick" | "inspect_battle" | "machines" | "machines-auto" => {
+            "battle" | "aim" | "brief" | "quick" | "inspect_battle" | "machines" | "machines-auto" => {
                 let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
                 if which.starts_with("machines") {
                     equip_for_war(&mut s, hero);
@@ -386,6 +418,11 @@ mod demo {
                         if which == "machines-auto" {
                             if let Some(pending) = s.battle.as_mut() {
                                 pending.human = [false, false];
+                            }
+                        }
+                        if which == "aim" {
+                            if let Some(pending) = s.battle.as_mut() {
+                                close_in(&mut pending.battle);
                             }
                         }
                         break;

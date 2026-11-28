@@ -67,14 +67,7 @@ impl Battle {
 
     /// Whether a shot from `shooter` at `target` would be halved.
     pub(crate) fn shot_is_weakened(&self, shooter: &BattleStack, target: &BattleStack) -> bool {
-        let range = shooter
-            .footprint()
-            .flat_map(|a| target.footprint().map(move |b| a.distance(b)))
-            .min()
-            .unwrap_or(0);
-        range > LONG_RANGE
-            || self.has_adjacent_enemy(shooter)
-            || self.shot_crosses_wall(shooter, target)
+        self.shot_weakness(shooter, target).is_some()
     }
 
     fn scale(&self, base: i64, attacker: &BattleStack, target: &BattleStack, half: bool) -> u64 {

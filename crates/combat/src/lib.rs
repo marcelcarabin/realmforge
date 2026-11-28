@@ -13,6 +13,7 @@ pub mod field;
 mod luck;
 mod machines;
 mod movement;
+mod preview;
 mod setup;
 mod siege;
 mod spells;
@@ -29,6 +30,7 @@ pub use ai::choose_action;
 pub use event::{AttackKind, BattleEvent};
 pub use luck::{clamp_luck, clamp_morale, CHANCE_IN};
 pub use machines::{machine_stats, MENDING, THORNBOW_ROW};
+pub use preview::{Answer, NoAnswer, Preview, Weakened};
 pub use setup::{CreatureBonus, HeroSetup, SetupError, SideSetup};
 pub use siege::{Segment, SegmentKind, Siege, Tower, GATE_ROW, MAX_LEVEL, MOAT_DEFENSE_PENALTY, WALL_COLUMN};
 pub use state::{
