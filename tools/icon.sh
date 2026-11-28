@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds crates/app/assets/Realmforge.icns from the painted emblem (assets-src/icon/emblem.png,
+# Builds crates/app/assets/Realmforge.icns from the painted castle (assets-src/icon/emblem.png,
 # generated locally with mflux Z-Image-Turbo), cut to the macOS rounded-square shape.
 set -e
 cd "$(dirname "$0")/.."
