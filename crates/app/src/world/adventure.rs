@@ -21,6 +21,9 @@ use realm_town::Town;
 const SCROLL_SPEED: f32 = 800.0;
 pub const PANEL_W: f32 = 344.0;
 pub const STRIP_H: f32 = 56.0;
+/// The strip and the side panel are drawn at this share of the layout scale, leaving the
+/// map more room.
+const COMPACT: f32 = 0.8;
 /// The slim band along the bottom: the chronicle and a few words on the controls.
 pub const LOG_H: f32 = 100.0;
 /// The framed minimap stands in the lower left corner and rises above the band, over the
@@ -216,8 +219,17 @@ fn keep_in_view(camera: &mut Camera, at: Tile) {
 }
 
 fn map_view(scale: f32) -> Rect {
-    let top = STRIP_H * scale;
-    snap(Rect::new(0.0, top, screen_width() - PANEL_W * scale, screen_height() - top - LOG_H * scale))
+    let top = (STRIP_H * COMPACT * scale).round();
+    snap(Rect::new(0.0, top, screen_width() - (PANEL_W * COMPACT * scale).round(), screen_height() - top - LOG_H * scale))
+}
+
+/// Runs `draw` with the layout scale shrunk to `COMPACT`.
+fn compact<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
+    let full = ui.scale;
+    ui.scale = full * COMPACT;
+    let result = draw(ui);
+    ui.scale = full;
+    result
 }
 
 fn minimap_box() -> Rect {
@@ -530,7 +542,7 @@ fn map_tooltip(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rec
 }
 
 /// The strip, the minimap and the chronicle around the map.
-fn draw_surround(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
+fn draw_surround(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
     // The woodwork casts a soft shadow onto the map.
     let lip = ui.s(18.0);
     let (dark, clear) = (Color::new(0.0, 0.0, 0.0, 0.55), Color::new(0.0, 0.0, 0.0, 0.0));
@@ -543,7 +555,7 @@ fn draw_surround(ui: &Ui, session: &GameSession, state: &mut AdventureState, vie
     let date = session.world.date;
     let title = format!("{}  -  Week {}, Day {}", player.name, date.week(), date.day_of_week());
     let strip = snap(Rect::new(0.0, 0.0, screen_width(), view.y));
-    resource_strip(ui, strip, player.id, &title, &player.resources);
+    compact(ui, |ui| resource_strip(ui, strip, player.id, &title, &player.resources));
 
     let chart = minimap_box();
     let band = ui.s(LOG_H);
@@ -601,7 +613,7 @@ fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) 
     draw_map(ui, session, state, view, px);
     draw_veil(session, state, view, px);
     draw_surround(ui, session, state, view, px);
-    adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y));
+    compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
     ui.unshield(pointer);
     match realm::overview(ui, session) {
         Some(RealmAction::Close) => {}
@@ -624,7 +636,7 @@ fn read_spellbook(ui: &mut Ui, session: &GameSession, state: &mut AdventureState
     draw_map(ui, session, state, view, px);
     draw_veil(session, state, view, px);
     draw_surround(ui, session, state, view, px);
-    adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y));
+    compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
     ui.unshield(pointer);
     let close = match state.selected.and_then(|id| session.world.hero(id)) {
         Some(hero) => spells::spellbook(ui, &session.content, hero, &session.hero_name(hero.id)),
@@ -681,7 +693,7 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     draw_surround(ui, session, state, view, px);
     map_tooltip(ui, session, state, view, px);
     draw_zoom_buttons(ui, view);
-    let action = adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y));
+    let action = compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
 
     let (save_held, save_tapped) = state.save_key.update(is_key_down(KeyCode::S), get_frame_time());
     if save_held {
