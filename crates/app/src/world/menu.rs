@@ -16,6 +16,8 @@ const SAVES_SHOWN: usize = 10;
 /// Title lettering, in design units.
 const LOGO: f32 = 150.0;
 const LOGO_SMALL: f32 = 84.0;
+/// The game's name on the title screen.
+const LOGO_TITLE: f32 = 112.0;
 
 #[derive(Default)]
 pub struct MenuState {
@@ -32,7 +34,7 @@ pub struct MenuState {
 fn title(ui: &Ui, line: &str) {
     let centre = ui.frame_rect(720.0, 214.0, 0.0, 0.0).point();
     style::soft_ellipse(centre, ui.s(560.0), ui.s(180.0), Color::new(0.05, 0.02, 0.04, 0.46));
-    ui.logo("Realmforge", ui.frame_rect(120.0, 100.0, 1200.0, 180.0), LOGO);
+    ui.logo("Realmforge", ui.frame_rect(120.0, 100.0, 1200.0, 180.0), LOGO_TITLE);
     // A brass rule with a gem at its middle.
     let rule = ui.frame_rect(470.0, 288.0, 500.0, 3.0);
     let (clear, bright) = (style::faded(style::GOLD, 0.0), style::GOLD);
@@ -58,8 +60,8 @@ pub fn main_menu(app: &mut Game, state: &mut State, ui: &mut Ui) {
         return;
     }
     title(ui, "Raise your banner. Take the realm.");
-    ui.panel(ui.frame_rect(595.0, 430.0, 250.0, 190.0));
-    let button = |ui: &Ui, row: f32| ui.frame_rect(620.0, 456.0 + row * 50.0, 200.0, 38.0);
+    ui.panel(ui.frame_rect(615.0, 430.0, 210.0, 164.0));
+    let button = |ui: &Ui, row: f32| ui.frame_rect(635.0, 452.0 + row * 42.0, 170.0, 32.0);
     if ui.button(button(ui, 0.0), "New Game", true) {
         state.menu.seed_focused = false;
         go(app, Screen::NewGame);
