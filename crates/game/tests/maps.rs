@@ -35,6 +35,7 @@ fn each_map(mut check: impl FnMut(&GameSession, usize, &str)) {
                 size,
                 seed,
                 difficulty: Default::default(),
+                goal: Default::default(),
             };
             let s = GameSession::new_game(content.clone(), &setup).expect("starts");
             check(&s, players, &format!("{size:?} {players}p seed {seed}"));

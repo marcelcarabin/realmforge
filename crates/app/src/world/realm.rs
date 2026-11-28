@@ -6,7 +6,7 @@ use super::widgets::{Ui, BODY, SMALL, TINY};
 use crate::style::{self, BAD, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 use realm_core::{Controller, HeroId, PlayerId, Tile};
-use realm_game::GameSession;
+use realm_game::{GameSession, Goal};
 
 /// What the reader chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +51,10 @@ fn blocks(session: &GameSession) -> Vec<Block> {
         tile: t.position,
         hero: None,
         title: t.name.split(" (").next().unwrap_or(&t.name).to_string(),
-        detail: format!("{} troops", t.garrison.stacks().map(|s| s.count).sum::<u32>()),
+        detail: {
+            let troops = t.garrison.stacks().map(|s| s.count).sum::<u32>();
+            if session.capital() == Some(t.id) { format!("Capital - {troops} troops") } else { format!("{troops} troops") }
+        },
         kind: ChipKind::Town(t.faction.clone()),
     };
     let mut out: Vec<Block> = session
@@ -82,7 +85,7 @@ fn blocks(session: &GameSession) -> Vec<Block> {
             Block {
                 owner: Some(p.id),
                 title: p.name.clone(),
-                summary: format!("{who}   {}   {}", count(heroes.len(), "hero", "heroes"), count(towns.len(), "town", "towns")),
+                summary: format!("{who}   {}   {}{}", count(heroes.len(), "hero", "heroes"), count(towns.len(), "town", "towns"), progress(session, p.id)),
                 defeated: p.defeated,
                 chips,
             }
@@ -101,6 +104,17 @@ fn blocks(session: &GameSession) -> Vec<Block> {
     out
 }
 
+/// How far a ruler has come towards the goal, e.g. "   Capital 3/7 days".
+fn progress(session: &GameSession, player: PlayerId) -> String {
+    let Some(standing) = session.goal_standings().into_iter().find(|s| s.player == player) else { return String::new() };
+    match session.goal() {
+        Goal::Conquest => String::new(),
+        Goal::HoldCapital => format!("   Capital {}/{} days", standing.value, standing.target),
+        Goal::TreasureHunt => format!("   Treasures {}/{}", standing.value, standing.target),
+        Goal::Survival => format!("   Score {}", standing.value),
+    }
+}
+
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -117,21 +131,21 @@ pub fn overview(ui: &mut Ui, session: &GameSession) -> Option<RealmAction> {
         .iter()
         .map(|b| HEADER_H + chip_rows(b) as f32 * (CHIP_H + 6.0) + 14.0)
         .sum();
-    let h = 96.0 + body + 70.0;
+    let h = 124.0 + body + 70.0;
     let size = ui.window();
     let (left, top) = ((size.x - W) / 2.0, ((size.y - h) / 2.0).max(8.0));
     draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.01, 0.02, 0.66));
     ui.panel(ui.rect(left, top, W, h));
     ui.title_centered("The Realm", ui.rect(left, top + 20.0, W, 44.0), 34.0, GOLD);
-    ui.text_centered(
-        "Defeat every rival's heroes and take their towns to win. Click an entry to look at it.",
-        ui.rect(left, top + 64.0, W, 24.0),
-        TINY,
-        TAN,
-    );
+    ui.text_centered(&session.goal().about(), ui.rect(left, top + 62.0, W, 24.0), SMALL, CREAM);
+    let week = match session.week_event() {
+        Some(e) => format!("This week: {} - {}  Click an entry to look at it.", e.name(), e.effect(&session.week_event_people())),
+        None => "Click an entry to look at it.".to_string(),
+    };
+    ui.text_centered(&week, ui.rect(left, top + 88.0, W, 24.0), TINY, TAN);
 
     let mut action = None;
-    let mut y = top + 100.0;
+    let mut y = top + 128.0;
     let chip_w = (W - 56.0 - (COLUMNS - 1) as f32 * 8.0) / COLUMNS as f32;
     for block in &blocks {
         let colour = player_color(block.owner);

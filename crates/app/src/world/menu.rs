@@ -9,7 +9,7 @@ use crate::style::{self, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 use realm_content::Content;
 use realm_core::{Controller, HeroDefId, PlayerId, ResourceKind};
-use realm_game::{Difficulty, GameSession, MapSize};
+use realm_game::{Difficulty, GameSession, Goal, MapSize};
 use std::path::{Path, PathBuf};
 
 const SAVES_SHOWN: usize = 10;
@@ -217,8 +217,8 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
         }
     }
 
-    label(ui, "Seed", 646.0);
-    let field = ui.frame_rect(370.0, 646.0, 376.0, 40.0);
+    label(ui, "Seed", 630.0);
+    let field = ui.frame_rect(370.0, 630.0, 376.0, 40.0);
     if ui.click {
         menu.seed_focused = ui.hovered(field);
     }
@@ -237,17 +237,27 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
         (false, false) => menu.form.seed.clone(),
     };
     ui.text_centered(&shown, field, BODY, CREAM);
-    if ui.button(ui.frame_rect(754.0, 646.0, 120.0, 40.0), "Random", true) {
+    if ui.button(ui.frame_rect(754.0, 630.0, 120.0, 40.0), "Random", true) {
         menu.form.seed.clear();
     }
-    let hint = ui.frame_rect(370.0, 718.0, 880.0, 0.0);
-    ui.text("Click the field to type a seed. Leave it empty for a random map.", hint.x, hint.y, SMALL, TAN);
+    let hint = ui.frame_rect(890.0, 656.0, 360.0, 0.0);
+    ui.text_fit("Click to type a seed; empty means random.", hint.x, hint.y, SMALL, TAN, hint.w);
+
+    label(ui, "Goal", 684.0);
+    for (j, goal) in Goal::ALL.into_iter().enumerate() {
+        let r = ui.frame_rect(370.0 + j as f32 * 128.0, 684.0, 120.0, 40.0);
+        if ui.choice(r, goal.name(), menu.form.goal == goal) {
+            menu.form.goal = goal;
+        }
+    }
+    let line = ui.frame_rect(370.0, 748.0, 880.0, 0.0);
+    ui.text_fit(&menu.form.goal.about(), line.x, line.y, SMALL, CREAM, line.w);
     let about = match menu.form.difficulty {
         Difficulty::Easy => "Easy: double starting treasury, more income and troops, smaller guards, weaker rivals.",
         Difficulty::Normal => "Normal: the realm as balanced.",
         Difficulty::Hard => "Hard: richer, tougher rivals and larger guards.",
     };
-    let line = ui.frame_rect(370.0, 752.0, 880.0, 0.0);
+    let line = ui.frame_rect(370.0, 773.0, 880.0, 0.0);
     ui.text(about, line.x, line.y, SMALL, TAN);
 
     let back = ui.button(ui.frame_rect(440.0, 820.0, 240.0, 54.0), "Back", true);
@@ -332,7 +342,7 @@ pub fn victory(app: &mut Game, ui: &mut Ui, player: PlayerId) {
     let line = if all_fallen {
         "Every human ruler has fallen.".to_string()
     } else {
-        format!("The realm belongs to {name}.")
+        session.and_then(|s| s.victory_reason()).unwrap_or_else(|| format!("The realm belongs to {name}."))
     };
     let r = ui.frame_rect(440.0, 550.0, 560.0, 56.0);
     ui.row(r);

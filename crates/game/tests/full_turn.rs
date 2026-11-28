@@ -16,6 +16,7 @@ fn game() -> GameSession {
         size: MapSize::Small,
         seed: 2026,
         difficulty: Default::default(),
+        goal: Default::default(),
     };
     GameSession::new_game(content, &setup).expect("starts")
 }

@@ -22,6 +22,7 @@ fn game(controllers: [Controller; 2], seed: u64) -> GameSession {
         size: MapSize::Small,
         seed,
         difficulty: Default::default(),
+        goal: Default::default(),
     };
     GameSession::new_game(content, &setup).expect("game starts")
 }

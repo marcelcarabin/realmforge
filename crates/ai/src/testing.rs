@@ -23,6 +23,7 @@ pub(crate) fn two_computers() -> GameSession {
             size: MapSize::Small,
             seed: 11,
             difficulty: Default::default(),
+            goal: Default::default(),
         },
     )
     .expect("game starts")

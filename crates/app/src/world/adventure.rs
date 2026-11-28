@@ -1,7 +1,7 @@
 //! The adventure map: camera, selection, planning and making moves.
 
 use super::adventure_panel::{self, PanelAction};
-use super::{choice, levelup};
+use super::{choice, dawn, levelup};
 use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
@@ -61,6 +61,8 @@ pub struct AdventureState {
     surveying: bool,
     /// The briefing for the pending battle: its forecast, worked out once.
     briefing: Option<realm_game::Forecast>,
+    /// The turn summary's "do not show again" box is ticked.
+    hide_summaries: bool,
 }
 
 impl AdventureState {
@@ -70,6 +72,12 @@ impl AdventureState {
         if let Some(h) = session.world.hero(hero) {
             self.camera.center_on(h.position);
         }
+    }
+
+    /// Opens on the realm overview, as the current player: for the self-check screenshots.
+    pub fn survey_now(&mut self, session: &GameSession) {
+        self.sync(session);
+        self.surveying = true;
     }
 
     /// Resets for a new viewer and drops anything that no longer exists.
@@ -585,6 +593,7 @@ fn draw_surround(ui: &mut Ui, session: &GameSession, state: &mut AdventureState,
     draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(5.0), style::faded(style::OUTLINE, 0.75));
     draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(2.4), CREAM);
     style::brass_frame(snap(well), ui.line(2.0));
+    dawn::status(ui, session, view);
 }
 
 /// The latest happenings, and beside them how to get about.
@@ -817,6 +826,23 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     }
     if state.surveying {
         survey_realm(ui, session, state);
+        return;
+    }
+    // A new week's event, then what happened since the last turn.
+    if session.week_news().is_some() {
+        still_map(ui, session, state);
+        if dawn::week_news(ui, session) {
+            session.dismiss_week_news();
+            cue(Sfx::Page);
+        }
+        return;
+    }
+    if session.is_human_turn() && session.turn_summary().is_some() {
+        still_map(ui, session, state);
+        if let Some(for_good) = dawn::summary(ui, session, &mut state.hide_summaries) {
+            session.dismiss_summary(for_good);
+            cue(Sfx::Page);
+        }
         return;
     }
     let me = session.current_player().id;

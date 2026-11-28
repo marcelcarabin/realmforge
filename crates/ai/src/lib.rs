@@ -9,6 +9,7 @@
 //! The player keeps no state of its own and uses no randomness: every choice follows from the
 //! session, so the same game always plays out the same way. It sees through the fog of war.
 
+mod goals;
 mod heroes;
 mod strength;
 mod targets;

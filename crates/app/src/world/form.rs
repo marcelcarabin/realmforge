@@ -1,7 +1,7 @@
 //! The New Game choices, before they become a game.
 
 use realm_core::{Controller, FactionId};
-use realm_game::{Difficulty, MapSize, NewGame, PlayerSetup};
+use realm_game::{Difficulty, Goal, MapSize, NewGame, PlayerSetup};
 
 pub const MIN_SEATS: usize = 2;
 pub const MAX_SEATS: usize = 4;
@@ -21,6 +21,7 @@ pub struct NewGameForm {
     pub seats: Vec<Seat>,
     pub size: MapSize,
     pub difficulty: Difficulty,
+    pub goal: Goal,
     /// Digits only; empty means a random seed.
     pub seed: String,
 }
@@ -34,6 +35,7 @@ impl Default for NewGameForm {
             ],
             size: MapSize::Small,
             difficulty: Difficulty::Normal,
+            goal: Goal::Conquest,
             seed: String::new(),
         }
     }
@@ -80,7 +82,7 @@ impl NewGameForm {
                 controller: seat.controller,
             })
             .collect();
-        Ok(NewGame { players, size: self.size, seed, difficulty: self.difficulty })
+        Ok(NewGame { players, size: self.size, seed, difficulty: self.difficulty, goal: self.goal })
     }
 }
 
@@ -130,6 +132,9 @@ mod tests {
         let setup = NewGameForm::default().to_setup(&factions(), 1).unwrap();
         assert_eq!(setup.players[0].name, "Crimson");
         assert_eq!(setup.players[1].faction, FactionId::new("b"));
+        assert_eq!(setup.goal, Goal::Conquest, "conquest unless another goal is chosen");
+        let f = NewGameForm { goal: Goal::TreasureHunt, ..Default::default() };
+        assert_eq!(f.to_setup(&factions(), 1).unwrap().goal, Goal::TreasureHunt);
     }
 
     #[test]

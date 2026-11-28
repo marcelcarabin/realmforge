@@ -4,11 +4,18 @@
 
 mod buildings;
 pub mod difficulty;
+pub mod events;
+pub mod goals;
 pub mod rules;
+pub mod scenario;
 pub mod session;
+pub mod summary;
 
 pub use realm_town::{Trade, TradeError};
 pub use difficulty::Difficulty;
+pub use events::WeekEvent;
+pub use goals::Goal;
+pub use summary::TurnSummary;
 pub use rules::Rules;
 pub use session::{
     experience_for_level, owner_of, BattleReport, Forecast, GameError, GameSession, MapSize, NewGame, Opponent,
