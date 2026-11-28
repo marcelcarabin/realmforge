@@ -48,6 +48,8 @@ pub enum BuildingEffect {
     Market,
     /// Lets the owner hire heroes.
     Tavern,
+    /// Sells war machines to heroes in the town.
+    ForgeYard,
 }
 
 /// The better form of a creature, recruited once its dwelling's upgrade

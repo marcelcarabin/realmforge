@@ -22,7 +22,12 @@ impl Battle {
         self.active = None;
         while self.outcome.is_none() {
             let Some(id) = self.queue.pop_front().or_else(|| self.waiting.pop_front()) else {
-                self.start_round(events);
+                if self.round > 0 {
+                    self.run_machines(events);
+                }
+                if self.outcome.is_none() {
+                    self.start_round(events);
+                }
                 continue;
             };
             let stack = &mut self.stacks[id.0];
@@ -47,9 +52,23 @@ impl Battle {
                 events.push(BattleEvent::TurnSkipped { stack: id });
                 continue;
             }
+            if self.shaken(id) {
+                events.push(BattleEvent::Shaken { stack: id });
+                continue;
+            }
             self.active = Some(id);
             return;
         }
+    }
+
+    /// Ends the active stack's turn after it moved, struck or defended: high morale may give
+    /// it another action at once.
+    pub(crate) fn end_turn(&mut self, id: StackId, events: &mut Vec<BattleEvent>) {
+        if self.outcome.is_none() && self.spirited(id) {
+            self.queue.push_front(id);
+            events.push(BattleEvent::Spirited { stack: id });
+        }
+        self.advance_turn(events);
     }
 
     fn start_round(&mut self, events: &mut Vec<BattleEvent>) {
@@ -65,6 +84,7 @@ impl Battle {
             stack.waited = false;
             stack.retaliated = false;
             stack.regenerated = false;
+            stack.morale_checked = false;
             if first_round {
                 continue;
             }
@@ -91,7 +111,7 @@ impl Battle {
         let mut keyed: Vec<_> = self
             .stacks
             .iter()
-            .filter(|s| s.alive())
+            .filter(|s| s.alive() && !s.is_machine())
             .map(|s| {
                 // Position among same-side, same-speed stacks; ids follow slot order.
                 let rank = self
@@ -107,8 +127,9 @@ impl Battle {
 
     /// Ends the battle if a side has been wiped out. `if_both` wins should neither survive.
     pub(crate) fn check_elimination(&mut self, if_both: Side, events: &mut Vec<BattleEvent>) {
-        let attacker = self.living(Side::Attacker).next().is_some();
-        let defender = self.living(Side::Defender).next().is_some();
+        // War machines cannot hold the field alone.
+        let attacker = self.creatures(Side::Attacker).next().is_some();
+        let defender = self.creatures(Side::Defender).next().is_some();
         let winner = match (attacker, defender) {
             (true, true) => return,
             (true, false) => Side::Attacker,
@@ -120,8 +141,15 @@ impl Battle {
 
     pub(crate) fn finish(&mut self, winner: Side, ending: Ending, events: &mut Vec<BattleEvent>) {
         let mut survivors = [Army::default(), Army::default()];
+        let mut machines_left = [Vec::new(), Vec::new()];
         let mut experience = 0u64;
         for s in &self.stacks {
+            if let Some(kind) = s.machine {
+                if s.alive() {
+                    machines_left[s.side.index()].push(kind);
+                }
+                continue;
+            }
             if s.alive() {
                 survivors[s.side.index()].slots[s.slot] = Some(Stack {
                     unit: s.stats.id.clone(),
@@ -139,6 +167,7 @@ impl Battle {
             ending,
             survivors,
             experience,
+            machines_left,
             focus_left: [self.focus(Side::Attacker), self.focus(Side::Defender)],
         };
         self.active = None;

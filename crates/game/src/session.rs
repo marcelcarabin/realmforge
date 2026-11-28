@@ -80,6 +80,8 @@ pub enum GameError {
     NoSkillChoice,
     /// The hero has no opened chest to settle.
     NoChest,
+    /// A war machine cannot be bought.
+    Machine(&'static str),
 }
 
 impl std::fmt::Display for GameError {
@@ -98,6 +100,7 @@ impl std::fmt::Display for GameError {
             GameError::Battle(e) => write!(f, "battle: {e}"),
             GameError::NoSkillChoice => f.write_str("no such skill to choose"),
             GameError::NoChest => f.write_str("no chest to open"),
+            GameError::Machine(why) => write!(f, "cannot buy the machine: {why}"),
             GameError::Trade(e) => f.write_str(match e {
                 realm_town::TradeError::NoMarket => "you need a market to trade",
                 realm_town::TradeError::SameResource => "choose two different resources",
@@ -345,6 +348,7 @@ impl GameSession {
             skill_offers: Vec::new(),
             chest: None,
             perk: None,
+            machines: Vec::new(),
         };
         crate::specialty::grant(&mut hero, &def);
         self.difficulty.boost(&mut hero.attributes, human);
@@ -743,7 +747,14 @@ impl GameSession {
     // -----------------------------------------------------------------------------------------
 
     fn hero_side(&self, hero: &Hero) -> SideSetup {
-        SideSetup { army: hero.army.clone(), hero: Some(self.hero_setup(hero)) }
+        let (morale, luck) = self.army_spirit(&hero.army, Some(hero));
+        SideSetup {
+            army: hero.army.clone(),
+            hero: Some(self.hero_setup(hero)),
+            morale,
+            luck,
+            machines: hero.machines.clone(),
+        }
     }
 
     pub(crate) fn start_battle(&mut self, attacker: HeroId, opponent: Opponent) -> Result<(), GameError> {
@@ -761,7 +772,8 @@ impl GameSession {
                             *slot = Some(realm_core::Stack { unit: unit.clone(), count: share.max(1) });
                         }
                     }
-                    (SideSetup { army, hero: None }, None)
+                    // Wild creatures ignore morale and luck.
+                    (SideSetup { army, ..SideSetup::default() }, None)
                 }
                 _ => return Err(GameError::Setup("no guard there".into())),
             },
@@ -780,7 +792,8 @@ impl GameSession {
             }
             Opponent::Town(id) => {
                 let t = self.town(id).ok_or(GameError::UnknownTown)?;
-                (SideSetup { army: t.garrison.clone(), hero: None }, t.owner)
+                let (morale, luck) = self.army_spirit(&t.garrison, None);
+                (SideSetup { army: t.garrison.clone(), hero: None, morale, luck, machines: Vec::new() }, t.owner)
             }
         };
         let fort = match opponent {
@@ -858,6 +871,7 @@ impl GameSession {
         // Survivors go back to their owners.
         if let Some(h) = self.world.hero_mut(pending.attacker) {
             h.army = outcome.survivors[0].clone();
+            h.machines = outcome.machines_left[0].clone();
             if let Some(f) = outcome.focus_left[0] {
                 h.focus = f;
             }
@@ -883,6 +897,7 @@ impl GameSession {
             Opponent::Hero(id) => {
                 if let Some(h) = self.world.hero_mut(id) {
                     h.army = outcome.survivors[1].clone();
+                    h.machines = outcome.machines_left[1].clone();
                     if let Some(f) = outcome.focus_left[1] {
                         h.focus = f;
                     }

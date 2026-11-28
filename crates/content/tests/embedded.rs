@@ -21,7 +21,7 @@ fn embedded_content_loads_with_expected_sizes() {
     assert_eq!(c.units.len(), 21);
     assert_eq!(c.spells.len(), 12);
     assert_eq!(c.heroes.len(), 8);
-    assert_eq!(c.buildings.len(), 52);
+    assert_eq!(c.buildings.len(), 53);
     assert_eq!(c.upgrades.len(), 21);
 }
 
@@ -232,6 +232,7 @@ fn common_buildings_include_hall_line_guilds_fort_market_tavern() {
     assert!(matches!(common("common.fort").effect, BuildingEffect::Fort { .. }));
     assert!(matches!(common("common.market").effect, BuildingEffect::Market));
     assert!(matches!(common("common.tavern").effect, BuildingEffect::Tavern));
+    assert!(matches!(common("common.forge_yard").effect, BuildingEffect::ForgeYard));
     for level in 1..=4u8 {
         let id = format!("common.spell_guild_{level}");
         assert!(matches!(common(&id).effect, BuildingEffect::SpellGuild { level: l } if l == level));

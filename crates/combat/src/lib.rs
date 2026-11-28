@@ -10,6 +10,8 @@ mod ai;
 mod damage;
 mod event;
 pub mod field;
+mod luck;
+mod machines;
 mod movement;
 mod setup;
 mod spells;
@@ -24,6 +26,8 @@ use realm_core::{UnitId, UnitStats};
 pub use actions::{Action, ActionError, CastTarget};
 pub use ai::choose_action;
 pub use event::{AttackKind, BattleEvent};
+pub use luck::{clamp_luck, clamp_morale, CHANCE_IN};
+pub use machines::{machine_stats, MENDING, THORNBOW_ROW};
 pub use setup::{CreatureBonus, HeroSetup, SetupError, SideSetup};
 pub use state::{
     Battle, BattleOutcome, BattleStack, Buff, BuffKind, Ending, Side, StackId, REGENERATION_ROUNDS,

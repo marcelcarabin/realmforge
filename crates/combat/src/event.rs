@@ -80,6 +80,22 @@ pub enum BattleEvent {
     Retreated {
         side: Side,
     },
+    /// High morale: the stack acts again this round. Its next turn follows at once.
+    Spirited {
+        stack: StackId,
+    },
+    /// Low morale: the stack loses this turn.
+    Shaken {
+        stack: StackId,
+    },
+    /// Luck: the blow that follows (an `Attacked` by `stack`) does double damage.
+    LuckyStrike {
+        stack: StackId,
+    },
+    /// A war machine does its work for the round; its effects follow.
+    MachineWorked {
+        stack: StackId,
+    },
     /// Details are in [`crate::Battle::outcome`].
     BattleEnded {
         winner: Side,
