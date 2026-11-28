@@ -19,12 +19,8 @@ fn window_conf() -> Conf {
         window_height: 900,
         high_dpi: true,
         window_resizable: true,
-        // Our own icon (tools/icon.sh), so the Dock does not show the engine's logo while running.
-        icon: Some(miniquad::conf::Icon {
-            small: *include_bytes!("../assets/icon/icon_16.rgba"),
-            medium: *include_bytes!("../assets/icon/icon_32.rgba"),
-            big: *include_bytes!("../assets/icon/icon_64.rgba"),
-        }),
+        // No engine icon: macOS then shows the bundle's Realmforge.icns, also while running.
+        icon: None,
         ..Default::default()
     }
 }
