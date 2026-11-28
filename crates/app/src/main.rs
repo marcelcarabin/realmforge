@@ -107,7 +107,8 @@ fn sound(app: &mut App) {
     };
     match app.screen {
         Screen::MainMenu | Screen::NewGame => app.audio.set_music(Track::Menu),
-        Screen::Adventure | Screen::Town(_) | Screen::Handover(_) => app.audio.set_music(Track::Adventure),
+        Screen::Adventure | Screen::Handover(_) => app.audio.set_music(Track::Meadow),
+        Screen::Town(_) => app.audio.set_music(Track::Adventure),
         Screen::Battle => app.audio.set_music(Track::Battle),
         Screen::Victory(player) if computer_won(player) => {
             // The music stops once, as the lost game's last screen appears.

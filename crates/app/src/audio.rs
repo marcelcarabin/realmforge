@@ -101,8 +101,10 @@ impl Sfx {
 pub enum Track {
     /// The title screen and game setup.
     Menu,
-    /// Calm music for the adventure map and towns.
+    /// Calm music for towns.
     Adventure,
+    /// Restful music for the adventure map.
+    Meadow,
     /// Tense music for battles.
     Battle,
     /// The fanfare for a game that has been won.
@@ -111,12 +113,13 @@ pub enum Track {
 
 impl Track {
     /// Every track, in declaration order.
-    pub const ALL: [Track; 4] = [Track::Menu, Track::Adventure, Track::Battle, Track::Victory];
+    pub const ALL: [Track; 5] = [Track::Menu, Track::Adventure, Track::Meadow, Track::Battle, Track::Victory];
 
     fn file(self) -> &'static str {
         match self {
             Track::Menu => "music/main_menu.ogg",
             Track::Adventure => "music/adventure.ogg",
+            Track::Meadow => "music/meadow.ogg",
             Track::Battle => "music/battle.ogg",
             Track::Victory => "music/victory.ogg",
         }

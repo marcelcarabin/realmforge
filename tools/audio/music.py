@@ -134,6 +134,43 @@ def adventure(rng):
     return master(loop.render(rng, decay=3.2))
 
 
+def meadow(rng):
+    """Slow and restful, in F with soft sevenths: drifting pads, a gentle harp, a quiet recorder."""
+    bpm, per_bar = 56, 4
+    Fmaj7, Am7, Bbmaj7, Csus, Dm7, Gm7 = (chord(c) for c in (
+        "F2 C3 E3 A3", "A2 E3 G3 C4", "Bb2 F3 A3 D4", "C3 G3 Bb3 F4", "D3 A3 C4 F4", "G2 D3 F3 Bb3"))
+    a = [Fmaj7, Am7, Bbmaj7, Csus] * 2
+    b = [Dm7, Am7, Bbmaj7, Fmaj7, Gm7, Dm7, Bbmaj7, Csus]
+    bars = a + b + a
+    loop = Loop(bpm, len(bars) * per_bar)
+
+    for bar, tones in enumerate(bars):
+        at = bar * per_bar
+        root = tones[0]
+        for i, midi in enumerate(tones[1:]):
+            sound = inst.pad(rng, midi + 12, per_bar * loop.beat, attack=1.6, release=2.2, warmth=2.4)
+            loop.add(at, sound, 0.075, pan=-0.5 + 0.5 * i, send=0.7)
+        loop.add(at, inst.pluck(rng, root, 4.5, 0.15, 4.5), 0.22, send=0.35)
+        # One slow harp figure per bar, rising, then falling in odd bars.
+        figure = [t + 12 for t in tones]
+        if bar % 2:
+            figure = figure[::-1]
+        for i, midi in enumerate(figure):
+            loop.add(at + i, harp(rng, midi, 0), 0.11 + 0.03 * (i == 0), pan=-0.4 + 0.25 * i, send=0.6)
+        if bar % 2 == 1:
+            loop.add(at + 2.5, inst.bell(rng, tones[-1] + 24, 2.0, 2.6), 0.035, 0.35, 0.8)
+
+    tune = ("r:2 C5:2  E5:3 D5:1  D5:2 C5:1 A4:1  G4:4 "
+            " r:1 A4:1 C5:1 F5:1  E5:4  D5:1.5 C5:0.5 A4:2  G4:3 r:1")
+    drift = "A4:2 Bb4:1 A4:1  F4:4  F4:2 D5:2  C5:4"
+    melody(loop, 0, tune, 32, inst.flute, rng, 0.17, 0.2, 0.65)
+    melody(loop, 32, "F4:4 E4:4 D4:4 C4:4 Bb3:4 A3:4 D4:4 C4:4", 32, inst.horn, rng, 0.07, -0.25, 0.7)
+    melody(loop, 48, drift, 16, inst.flute, rng, 0.14, 0.2, 0.7)
+    melody(loop, 64, tune, 32, inst.flute, rng, 0.15, 0.2, 0.7)
+    melody(loop, 64, tune, 32, inst.bell, rng, 0.03, -0.3, 0.8, up=12)
+    return master(loop.render(rng, decay=4.2))
+
+
 def battle(rng):
     """Driving 4/4 in E phrygian: war drums, bowed ostinato, brass calls."""
     bpm, per_bar = 132, 4
@@ -246,6 +283,7 @@ TRACKS = {
     "adventure": adventure,
     "battle": battle,
     "victory": victory,
+    "meadow": meadow,
 }
 
 
