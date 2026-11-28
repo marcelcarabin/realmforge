@@ -508,6 +508,27 @@ pub fn map_tile(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> O
             "Shrine".into(),
             vec![Line::plain(format!("+{amount} {attribute:?} for good")), Line::faint("Each hero may pray here once")],
         ),
+        MapObject::Boat => site(
+            "boat",
+            "Boat",
+            "Moored and empty".into(),
+            vec![
+                Line::plain("A hero beside it boards it by walking onto it, then sails the open water"),
+                Line::faint("Boarding and landing each take the rest of the day; the boat stays where it is left"),
+            ],
+        ),
+        MapObject::Deepway { to } => {
+            let down = session.world.map.layer_of(*to) == realm_adventure::UNDERGROUND;
+            site(
+                "deepway",
+                "Deepway",
+                if down { "A stair into the dark" } else { "A stair up to the daylight" }.into(),
+                vec![
+                    Line::plain(if down { "Walk onto it to go below" } else { "Walk onto it to climb to the surface" }),
+                    Line::faint("Coming through costs nothing beyond the step; a hero waiting at the far end bars a friend and meets a foe"),
+                ],
+            )
+        }
         MapObject::Portal { .. } => site(
             "portal",
             "Portal",
@@ -585,7 +606,7 @@ mod tests {
         let players = [("A", 0, Controller::Human), ("B", 1, Controller::Human)]
             .map(|(name, i, controller)| PlayerSetup { name: name.into(), faction: f[i].clone(), controller })
             .to_vec();
-        GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap()
+        GameSession::new_game(content, &NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap()
     }
 
     fn all_text(card: &Card) -> String {

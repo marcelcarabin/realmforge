@@ -6,7 +6,7 @@
 //! random: the same cast on the same map always does the same thing.
 
 use crate::session::{GameError, GameSession};
-use realm_adventure::MapObject;
+use realm_adventure::{Map, MapObject};
 use realm_core::{HeroId, MapEffect, SpellId, Tile, TownId};
 
 /// Why a map spell could not be cast. A refused cast changes nothing.
@@ -64,7 +64,9 @@ fn within(a: Tile, b: Tile, radius: i32) -> bool {
     dx * dx + dy * dy <= radius * radius + radius
 }
 
-fn squared_distance(a: Tile, b: Tile) -> i32 {
+/// How far apart two spots are on the chart, whichever layer each lies on.
+fn squared_distance(map: &Map, a: Tile, b: Tile) -> i32 {
+    let (a, b) = (map.local(a), map.local(b));
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     dx * dx + dy * dy
 }
@@ -81,7 +83,7 @@ impl GameSession {
             .iter()
             .filter(|t| t.owner == Some(h.owner) && t.position != h.position)
             .filter(|t| self.world.hero_at(t.position).is_none())
-            .map(|t| (squared_distance(h.position, t.position), t.id))
+            .map(|t| (squared_distance(&self.world.map, h.position, t.position), t.id))
             .collect();
         towns.sort();
         towns.into_iter().map(|(_, id)| id).collect()
@@ -174,7 +176,8 @@ impl GameSession {
                     .iter()
                     .filter(|(_, o)| matches!(o, MapObject::Pile { .. } | MapObject::Chest { .. } | MapObject::Relic { .. }))
                     .map(|(t, _)| *t)
-                    .filter(|&t| within(at, t, radius))
+                    // The spell does not reach through rock to the other layer.
+                    .filter(|&t| self.world.map.layer_of(t) == self.world.map.layer_of(at) && within(at, t, radius))
                     .collect();
                 found.sort_by_key(|t| (t.y, t.x));
                 for &t in &found {
@@ -196,6 +199,8 @@ impl GameSession {
                     h.position = gate;
                     h.movement = 0;
                 }
+                // A hero spirited off a boat leaves it where it floated.
+                self.world.leave_boat(at);
                 if let Some(h) = self.world.hero(hero) {
                     let sight = realm_adventure::hero_sight(h);
                     self.world.reveal(owner, gate, sight);

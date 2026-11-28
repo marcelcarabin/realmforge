@@ -3,7 +3,7 @@
 use crate::strength::{army_strength, behind_fort, town_defense, outmatches, stack_strength, wanted_percent};
 use crate::threats::{Threats, DANGER_PERCENT};
 use crate::{sites, towns};
-use realm_adventure::{path, reachable_today, AdventureEvent, MapObject, Path, World};
+use realm_adventure::{path, travel_costs, AdventureEvent, Map, MapObject, Path, World};
 use realm_core::{Hero, HeroId, PlayerId, ResourceKind, Tile, TownId};
 use realm_game::GameSession;
 use std::cmp::Reverse;
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 /// Added to path costs, so that a prize worth much more can outweigh a nearby trifle.
 const DISTANCE_BIAS: u64 = 600;
-/// Enough movement to price any walk on the map.
+/// Enough movement for any step.
 const UNLIMITED: i32 = i32::MAX / 2;
 /// The computer leaves its rivals' towns alone for this many days, so that every player,
 /// human ones included, has time to build up before the first siege.
@@ -64,7 +64,7 @@ pub(crate) fn choose(session: &GameSession, hero: HeroId, threats: &Threats) -> 
             DANGER_PERCENT
         },
     };
-    let costs = walking_costs(world, hero);
+    let costs = travel_costs(world, hero);
     let holding = holds_a_town(session, &chooser);
 
     let mut wanted: Vec<(Reverse<u64>, i32, Tile)> = prizes(session, &chooser)
@@ -98,10 +98,7 @@ pub(crate) fn choose(session: &GameSession, hero: HeroId, threats: &Threats) -> 
         !spent
             && path(world, mover.position, at, hero).is_some_and(|walk| {
                 safe(session, &walk, &chooser)
-                    && (bold
-                        || !exposed(
-                            night_stop(&walk, &costs, mover.movement).unwrap_or(mover.position),
-                        ))
+                    && (bold || !exposed(night_stop(&world.map, mover, &walk)))
             })
     });
     let found = found.map(|(_, _, at)| at);
@@ -119,14 +116,15 @@ fn hero_at(session: &GameSession, at: Tile, me: PlayerId) -> bool {
     session.world.hero_at(at).is_some_and(|h| h.owner != me)
 }
 
-/// Where a walk leaves the hero tonight: the last tile today's movement pays for. `None`
-/// if it cannot take a single step.
-fn night_stop(walk: &Path, costs: &HashMap<Tile, i32>, movement: i32) -> Option<Tile> {
-    walk.tiles
-        .iter()
-        .take_while(|t| costs.get(t).is_some_and(|&c| c <= movement))
-        .last()
+/// Where a walk leaves the hero tonight: the last tile today's movement takes it to, or
+/// where it stands if it cannot take a single step.
+fn night_stop(map: &Map, mover: &Hero, walk: &Path) -> Tile {
+    let steps = map.steps_today(mover.position, &walk.tiles, mover.movement);
+    steps
+        .checked_sub(1)
+        .and_then(|last| walk.tiles.get(last))
         .copied()
+        .unwrap_or(mover.position)
 }
 
 /// Whether the hero stands in one of its towns that would fall without it, but holds with it.
@@ -178,15 +176,6 @@ pub(crate) fn main_hero(session: &GameSession, player: PlayerId) -> Option<HeroI
         .filter(|h| h.owner == player)
         .max_by_key(|h| (army_strength(&session.content, &h.army), Reverse(h.id)))
         .map(|h| h.id)
-}
-
-/// The cheapest cost to each tile the hero could ever end a walk on.
-fn walking_costs(world: &World, hero: HeroId) -> HashMap<Tile, i32> {
-    let mut unhurried = world.clone();
-    if let Some(h) = unhurried.hero_mut(hero) {
-        h.movement = UNLIMITED;
-    }
-    reachable_today(&unhurried, hero)
 }
 
 /// Everything worth walking to, with what it is worth in rough gold.
@@ -345,12 +334,21 @@ fn dares_leave_home(session: &GameSession, chooser: &Chooser, rival: PlayerId) -
 /// Whether the hero should win every fight a walk would start: guards on it or watching it.
 /// Defenders at the destination itself are judged when the prize is listed.
 fn safe(session: &GameSession, walk: &Path, chooser: &Chooser) -> bool {
+    beats_guards(session, walk, chooser.strength)
+}
+
+/// [`safe`] for an army of `strength`.
+pub(crate) fn beats_guards(session: &GameSession, walk: &Path, strength: u64) -> bool {
     walk.tiles
         .iter()
-        .flat_map(|&t| t.neighbors().into_iter().chain([t]))
+        .flat_map(|&t| {
+            // Guards watch the land only.
+            let around = (!session.world.map.is_water(t)).then(|| t.neighbors());
+            around.into_iter().flatten().chain([t])
+        })
         .all(|t| match session.world.objects.get(&t) {
             Some(MapObject::Guard { unit, count }) => outmatches(
-                chooser.strength,
+                strength,
                 stack_strength(&session.content, unit, *count),
                 // Guards do not grow, so waiting for the full advantage over them is enough.
                 150,

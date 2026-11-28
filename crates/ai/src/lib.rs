@@ -15,6 +15,7 @@ mod sites;
 mod skills;
 mod spells;
 mod meetings;
+mod naval;
 mod strength;
 mod targets;
 #[cfg(test)]

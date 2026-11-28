@@ -285,7 +285,7 @@ mod tests {
         let players = [("A", 0, Controller::Human), ("B", 1, Controller::Computer)]
             .map(|(name, i, controller)| PlayerSetup { name: name.into(), faction: f[i].clone(), controller })
             .to_vec();
-        GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap()
+        GameSession::new_game(content, &NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap()
     }
 
     #[test]

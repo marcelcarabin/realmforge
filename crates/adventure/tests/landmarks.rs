@@ -339,8 +339,16 @@ fn roomy_maps_have_every_landmark_and_only_a_few_of_each() {
             let g = gen(size, players, seed);
             let area = (size * size) as usize;
             let kinds: [Kind; 6] = [
-                ("watermill", |o| matches!(o, MapObject::Watermill { .. }), 3000),
-                ("windmill", |o| matches!(o, MapObject::Windmill { .. }), 3000),
+                (
+                    "watermill",
+                    |o| matches!(o, MapObject::Watermill { .. }),
+                    3000,
+                ),
+                (
+                    "windmill",
+                    |o| matches!(o, MapObject::Windmill { .. }),
+                    3000,
+                ),
                 ("cave", |o| matches!(o, MapObject::Cave { .. }), 2600),
                 ("hermit", |o| matches!(o, MapObject::Hermit { .. }), 3000),
                 ("font", |o| matches!(o, MapObject::CharmFont { .. }), 3500),
@@ -382,5 +390,40 @@ fn caves_start_guarded_unowned_and_house_middling_creatures() {
 fn landmarks_are_the_same_for_the_same_seed_even_on_crowded_maps() {
     for seed in 0..10 {
         assert_eq!(gen(36, 8, seed).objects, gen(36, 8, seed).objects);
+    }
+}
+
+#[test]
+fn landmarks_all_stand_under_the_open_sky() {
+    for seed in 1..6 {
+        let params = MapParams {
+            width: 72,
+            height: 72,
+            players: 2,
+            seed,
+        };
+        let g = generate_with_underground(params, &units(), &[]).expect("generate");
+        assert_eq!(g.map.layers(), 2);
+        let mut found = 0;
+        for (&at, object) in &g.objects {
+            let landmark = matches!(
+                object,
+                MapObject::Watermill { .. }
+                    | MapObject::Windmill { .. }
+                    | MapObject::Cave { .. }
+                    | MapObject::Hermit { .. }
+                    | MapObject::CharmFont { .. }
+                    | MapObject::Signpost { .. }
+            );
+            if landmark {
+                found += 1;
+                assert_eq!(
+                    g.map.layer_of(at),
+                    SURFACE,
+                    "{object:?} at {at:?}, seed {seed}"
+                );
+            }
+        }
+        assert!(found >= 6, "seed {seed}: {found}");
     }
 }

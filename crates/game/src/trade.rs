@@ -185,7 +185,7 @@ mod tests {
             PlayerSetup { name: "A".into(), faction: f[0].clone(), controller: Controller::Human },
             PlayerSetup { name: "B".into(), faction: f[1].clone(), controller: Controller::Computer },
         ];
-        let mut s = GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap();
+        let mut s = GameSession::new_game(content, &NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 7, difficulty: Default::default(), goal: Default::default() }).unwrap();
         let a = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap().id;
         let at = s.world.hero(a).unwrap().position;
         let spot = at

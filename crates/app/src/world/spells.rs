@@ -218,7 +218,8 @@ pub fn town_picker(ui: &mut Ui, session: &GameSession, hero: &Hero, spell: &Spel
         let title = town.name.split(" (").next().unwrap_or(&town.name);
         let room = r.right() - x - ui.s(112.0);
         ui.text_fit(title, x, r.y + ui.s(25.0), SMALL, CREAM, room);
-        let (dx, dy) = (town.position.x - hero.position.x, town.position.y - hero.position.y);
+        let (there, here) = (session.world.map.local(town.position), session.world.map.local(hero.position));
+        let (dx, dy) = (there.x - here.x, there.y - here.y);
         let leagues = ((dx * dx + dy * dy) as f32).sqrt().round() as i32;
         let troops: u32 = town.garrison.stacks().map(|s| s.count).sum();
         let mut detail = format!("{leagues} leagues away - {troops} troops in garrison");

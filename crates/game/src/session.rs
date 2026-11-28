@@ -5,7 +5,9 @@
 
 use crate::difficulty::{percent_of, scale_count, Difficulty};
 use crate::rules::Rules;
-use realm_adventure::{daily_movement, generate_with_relics, AdventureEvent, Foe, MapObject, MapParams, World};
+use realm_adventure::{
+    daily_movement, generate_custom, AdventureEvent, Foe, MapObject, MapParams, Water, World,
+};
 use realm_combat::{choose_action, Battle, BattleEvent, Side, SideSetup};
 use realm_content::{BuildingEffect, Content};
 use realm_core::{
@@ -30,6 +32,11 @@ pub enum MapSize {
 }
 
 impl MapSize {
+    /// Whether maps of this size have an underground beneath them.
+    pub fn has_underground(self) -> bool {
+        self != MapSize::Small
+    }
+
     pub fn tiles(self) -> u32 {
         match self {
             MapSize::Small => 36,
@@ -56,6 +63,20 @@ pub struct NewGame {
     /// How the game is won. Setups from before goals mean Conquest.
     #[serde(default)]
     pub goal: crate::goals::Goal,
+    /// How much of the map is water.
+    #[serde(default)]
+    pub water: Water,
+    /// Whether the map has an underground; `None` leaves it to the size (see
+    /// [`MapSize::has_underground`]). Small maps never have one.
+    #[serde(default)]
+    pub underground: Option<bool>,
+}
+
+impl NewGame {
+    /// Whether this game's map gets an underground.
+    pub fn wants_underground(&self) -> bool {
+        self.size.has_underground() && self.underground.unwrap_or(true)
+    }
 }
 
 /// Why a command was refused. A refused command changes nothing.
@@ -85,6 +106,8 @@ pub enum GameError {
     Spell(crate::mapspells::SpellError),
     /// A war machine cannot be bought.
     Machine(&'static str),
+    /// A shipyard or a boat cannot be built.
+    Shipyard(&'static str),
 }
 
 impl std::fmt::Display for GameError {
@@ -105,6 +128,7 @@ impl std::fmt::Display for GameError {
             GameError::NoChest => f.write_str("no chest to open"),
             GameError::Spell(e) => write!(f, "cannot cast: {e}"),
             GameError::Machine(why) => write!(f, "cannot buy the machine: {why}"),
+            GameError::Shipyard(why) => write!(f, "cannot build: {why}"),
             GameError::Trade(e) => f.write_str(match e {
                 realm_town::TradeError::NoMarket => "you need a market to trade",
                 realm_town::TradeError::SameResource => "choose two different resources",
@@ -209,7 +233,7 @@ pub struct GameSession {
 pub const WALKS_KEPT: usize = 256;
 
 /// One hero's move as it happened: the tiles it stood on, from where it started. Two tiles
-/// in a row that are not neighbours were a jump (a portal).
+/// in a row that are not neighbours were a jump (a portal or a Deepway).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Walk {
     pub hero: HeroId,
@@ -226,7 +250,8 @@ impl GameSession {
         let size = setup.size.tiles();
         let players = u8::try_from(setup.players.len()).map_err(|_| GameError::Setup("too many players".into()))?;
         let relics: Vec<(ArtifactId, u8)> = content.artifacts.iter().map(|a| (a.id.clone(), a.rarity)).collect();
-        let generated = generate_with_relics(MapParams { width: size, height: size, players, seed: setup.seed }, &pool, &relics)
+        let params = MapParams { width: size, height: size, players, seed: setup.seed };
+        let generated = generate_custom(params, setup.water, setup.wants_underground(), &pool, &relics)
             .map_err(|e| GameError::Setup(e.to_string()))?;
 
         let mut seated = Vec::new();
@@ -592,6 +617,7 @@ impl GameSession {
             Some(Some(f)) if *f != town_faction => return Err(GameError::Build(realm_town::BuildError::Unknown)),
             _ => {}
         }
+        self.site_check(town, building)?;
         let rules = Rules::new(&self.content);
         let t = self.towns.get_mut(town.0 as usize).ok_or(GameError::UnknownTown)?;
         let left = realm_town::build(t, building, &stock, &rules).map_err(GameError::Build)?;
@@ -751,6 +777,7 @@ impl GameSession {
                         realm_town::start_of_week(t, &rules);
                     }
                     self.week_growth(&before);
+                    self.week_swarm();
                     self.refresh_sites();
                     // Guilds offer new spells each week; heroes in town learn them at once.
                     for town in 0..self.towns.len() {
@@ -1222,7 +1249,7 @@ mod tests {
     fn at_level(controllers: [Controller; 2], level: Difficulty) -> GameSession {
         let content = Content::load_embedded().expect("content");
         let factions: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
-        let setup = NewGame {
+        let setup = NewGame { water: Default::default(), underground: None,
             players: vec![
                 PlayerSetup { name: "Red".into(), faction: factions[0].clone(), controller: controllers[0] },
                 PlayerSetup { name: "Blue".into(), faction: factions[1].clone(), controller: controllers[1] },

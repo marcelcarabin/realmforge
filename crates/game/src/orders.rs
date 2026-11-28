@@ -7,7 +7,7 @@
 //! lapses as soon as anything else in the game changes.
 
 use crate::session::GameSession;
-use realm_adventure::{AdventureEvent, Visibility, World};
+use realm_adventure::{AdventureEvent, MapObject, Visibility, World};
 use realm_core::{Controller, Hero, HeroId, Tile};
 use realm_town::Town;
 use std::collections::BTreeSet;
@@ -44,12 +44,15 @@ pub(crate) struct BeforeMove {
 
 /// Whether the hero can still afford a step onto some neighbouring tile.
 pub fn can_still_move(world: &World, hero: &Hero) -> bool {
+    let afloat = world.map.is_water(hero.position);
     hero.position
         .neighbors()
         .into_iter()
         .filter(|&t| world.map.contains(t))
-        .filter_map(|t| world.map.step_cost(hero.position, t))
-        .any(|cost| cost <= hero.movement)
+        // Water takes a hero ashore only onto an empty boat.
+        .filter(|&t| afloat || !world.map.is_water(t) || world.objects.get(&t) == Some(&MapObject::Boat))
+        .filter_map(|t| world.map.travel_step(hero.position, t))
+        .any(|step| step.needed() <= hero.movement)
 }
 
 impl GameSession {
@@ -172,7 +175,7 @@ mod tests {
     fn game() -> GameSession {
         let content = Content::load_embedded().expect("content");
         let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
-        let setup = NewGame {
+        let setup = NewGame { water: Default::default(), underground: None,
             players: vec![
                 PlayerSetup { name: "Red".into(), faction: f[0].clone(), controller: Controller::Human },
                 PlayerSetup { name: "Blue".into(), faction: f[1].clone(), controller: Controller::Computer },

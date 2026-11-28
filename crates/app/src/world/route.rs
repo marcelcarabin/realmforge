@@ -5,34 +5,25 @@ use realm_core::Tile;
 
 /// For each step of a path from `from`: whether a hero with `movement` points gets there today.
 pub fn today_steps(map: &Map, from: Tile, tiles: &[Tile], movement: i32) -> Vec<bool> {
-    let (mut at, mut left, mut reachable) = (from, movement, true);
-    tiles
-        .iter()
-        .map(|&next| {
-            match map.step_cost(at, next) {
-                Some(cost) if reachable && cost <= left => left -= cost,
-                _ => reachable = false,
-            }
-            at = next;
-            reachable
-        })
-        .collect()
+    let reached = map.steps_today(from, tiles, movement);
+    (0..tiles.len()).map(|i| i < reached).collect()
 }
 
 /// For each step of a path from `from`: the day it is walked on, 0 being today. A hero starts
-/// with `movement` points and gets `daily` more each morning. A jump between tiles that are
-/// not neighbours (a portal) costs nothing.
+/// with `movement` points and gets `daily` more each morning; boarding or landing takes the
+/// rest of its day. A jump between tiles that are not neighbours (a portal or a Deepway) costs nothing.
 pub fn step_days(map: &Map, from: Tile, tiles: &[Tile], movement: i32, daily: i32) -> Vec<u32> {
     let (mut at, mut left, mut day) = (from, movement, 0);
     tiles
         .iter()
         .map(|&next| {
-            let cost = map.step_cost(at, next).unwrap_or(0);
-            if cost > left {
-                day += 1;
-                left = daily.max(cost);
+            if let Some(step) = map.travel_step(at, next) {
+                if step.needed() > left {
+                    day += 1;
+                    left = daily.max(step.needed());
+                }
+                left = step.left_after(left);
             }
-            left -= cost;
             at = next;
             day
         })
@@ -58,7 +49,9 @@ pub fn summary(map: &Map, from: Tile, tiles: &[Tile], movement: i32, daily: i32)
         if day > 0 {
             break;
         }
-        today += map.step_cost(at, next).unwrap_or(0);
+        if let Some(step) = map.travel_step(at, next) {
+            today = movement - step.left_after(movement - today);
+        }
         at = next;
     }
     Summary { today, left: movement - today, days: days.last().map_or(1, |d| d + 1) }
@@ -114,6 +107,22 @@ mod tests {
         assert_eq!(label(s), "3 days");
         let s = summary(&map, Tile::new(0, 0), &row(2), 900, 1500);
         assert_eq!(label(s), "-200 \u{b7} 700 left");
+    }
+
+    #[test]
+    fn boarding_and_landing_use_up_the_day() {
+        let mut map = Map::filled(8, 2, Terrain::Grass);
+        for x in 2..5 {
+            map.set_terrain(Tile::new(x, 0), Terrain::Water);
+        }
+        // A step, board, two sails, land.
+        let from = Tile::new(0, 0);
+        assert_eq!(today_steps(&map, from, &row(5), 900), [true, true, false, false, false]);
+        assert_eq!(step_days(&map, from, &row(5), 900, 1500), [0, 0, 1, 1, 1]);
+        let s = summary(&map, from, &row(2), 900, 1500);
+        assert_eq!(s, Summary { today: 900, left: 0, days: 1 });
+        // The two sails leave plenty to land with, and landing takes it all.
+        assert_eq!(step_days(&map, from, &row(6), 900, 1500), [0, 0, 1, 1, 1, 2]);
     }
 
     #[test]

@@ -17,7 +17,7 @@ fn game(controllers: [Controller; 2], seed: u64) -> GameSession {
             controller,
         })
         .collect();
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players,
         size: MapSize::Small,
         seed,

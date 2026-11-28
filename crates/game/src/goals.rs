@@ -88,7 +88,7 @@ pub struct Standing {
 
 /// The unowned town nearest the middle of the map, or failing that any town.
 pub(crate) fn central_town(session: &GameSession) -> Option<TownId> {
-    let centre = Tile::new(session.world.map.width as i32 / 2, session.world.map.height as i32 / 2);
+    let centre = Tile::new(session.world.map.width as i32 / 2, session.world.map.floor_height() as i32 / 2);
     let distance = |t: &realm_town::Town| (t.position.x - centre.x).pow(2) + (t.position.y - centre.y).pow(2);
     let free = session.towns.iter().filter(|t| t.owner.is_none()).min_by_key(|t| distance(t));
     free.or_else(|| session.towns.iter().min_by_key(|t| distance(t))).map(|t| t.id)
@@ -123,11 +123,13 @@ impl GameSession {
     /// Raises an unowned town near the middle of the map, on open ground every hero can
     /// reach, garrisoned with two weeks of its creatures. Everyone knows where it stands.
     fn found_capital(&mut self) -> Option<TownId> {
-        let (w, h) = (self.world.map.width as i32, self.world.map.height as i32);
+        // The capital stands on the surface.
+        let (w, h) = (self.world.map.width as i32, self.world.map.floor_height() as i32);
         let centre = Tile::new(w / 2, h / 2);
-        // Without guards in the way, every hero must be able to walk to its gate.
+        // Without guards in the way, every hero must be able to walk to its gate: boats do
+        // not count.
         let mut open = self.world.clone();
-        open.objects.retain(|_, o| !matches!(o, MapObject::Guard { .. }));
+        open.objects.retain(|_, o| !matches!(o, MapObject::Guard { .. } | MapObject::Boat));
         let heroes: Vec<_> = self.world.heroes.iter().map(|h| (h.id, h.position)).collect();
         let world = &self.world;
         let clear = |t: Tile| world.map.passable(t) && !world.objects.contains_key(&t) && world.hero_at(t).is_none();

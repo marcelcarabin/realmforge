@@ -47,7 +47,16 @@ impl Visibility {
 
     /// Uncovers a rounded disc around `center`.
     pub fn reveal(&mut self, center: Tile, radius: i32) {
+        self.reveal_rows(center, radius, i32::MIN..i32::MAX);
+    }
+
+    /// Like [`Visibility::reveal`], but only within `rows`: sight does not pass from one
+    /// layer of the map to another.
+    pub fn reveal_rows(&mut self, center: Tile, radius: i32, rows: std::ops::Range<i32>) {
         for dy in -radius..=radius {
+            if !rows.contains(&(center.y + dy)) {
+                continue;
+            }
             for dx in -radius..=radius {
                 if dx * dx + dy * dy > radius * radius + radius {
                     continue;

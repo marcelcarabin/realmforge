@@ -66,6 +66,8 @@ pub enum Asking {
 #[derive(Default)]
 pub struct AdventureState {
     pub camera: Camera,
+    /// The layer of the map shown: the surface or the underground.
+    pub layer: u8,
     drag: Drag,
     /// The press began on the minimap.
     scrubbing: bool,
@@ -112,8 +114,46 @@ impl AdventureState {
         self.selected = Some(hero);
         self.plan = None;
         if let Some(h) = session.world.hero(hero) {
-            self.camera.center_on(h.position);
+            self.look_at(session, h.position);
         }
+    }
+
+    /// Centres the view on `tile`, on whichever layer it lies.
+    pub fn look_at(&mut self, session: &GameSession, tile: Tile) {
+        self.layer = session.world.map.layer_of(tile);
+        self.camera.center_on(tile);
+    }
+
+    /// Whether `tile` is part of the layer shown.
+    fn shows(&self, session: &GameSession, tile: Tile) -> bool {
+        let map = &session.world.map;
+        map.contains(tile) && map.layer_rows(self.layer).contains(&tile.y)
+    }
+
+    /// Turns from the surface to the underground or back, keeping to the same spot unless
+    /// the chosen hero is on that layer.
+    pub fn switch_layer(&mut self, session: &GameSession) {
+        let map = &session.world.map;
+        if map.layers() < 2 {
+            return;
+        }
+        let to = 1 - self.layer.min(1);
+        let hero = self.selected.and_then(|id| session.world.hero(id));
+        if let Some(hero) = hero.filter(|h| map.layer_of(h.position) == to) {
+            self.look_at(session, hero.position);
+        } else {
+            let from = map.layer_rows(self.layer).start;
+            self.camera.y += (map.layer_rows(to).start - from) as f32;
+            self.layer = to;
+        }
+    }
+
+    /// Keeps the camera over the layer shown.
+    fn clamp_camera(&mut self, session: &GameSession, view: Rect, scale: f32) {
+        let map = &session.world.map;
+        self.layer = self.layer.min(map.layers() - 1);
+        let px = self.camera.tile_px(scale);
+        self.camera.clamp_over_rows(view, px, map.width, map.layer_rows(self.layer), covered(scale));
     }
 
     /// Opens on the realm overview, as the current player: for the self-check screenshots.
@@ -158,7 +198,7 @@ impl AdventureState {
                     self.camera.zoom_by(2);
                 }
             } else if let Some(town) = session.towns.iter().find(|t| t.owner == Some(me)) {
-                self.camera.center_on(town.position);
+                self.look_at(session, town.position);
             }
         }
         let owned = |id| session.world.hero(id).is_some_and(|h| h.owner == me);
@@ -236,7 +276,7 @@ fn take_walks(session: &mut GameSession, state: &mut AdventureState, settings: &
         let alive = session.world.hero(walk.hero).is_some();
         if walk.owner == me || (computer && settings.watch_rivals && seen && alive) {
             if walk.owner != me && !state.replay.active() {
-                state.camera.center_on(walk.tiles[0]);
+                state.look_at(session, walk.tiles[0]);
             }
             state.watching |= walk.owner != me;
             state.replay.push(walk, step);
@@ -247,6 +287,8 @@ fn take_walks(session: &mut GameSession, state: &mut AdventureState, settings: &
 /// One frame of the walks played back: the map with the heroes on their way, and nothing to
 /// press but a click or a key to see the end at once.
 fn play_walks(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
+    // Whose own walk is playing: the view must end up where it leads.
+    let own = state.replay.current().filter(|w| w.owner == session.world.current_player).map(|w| w.hero);
     let skip = ui.click || [KeyCode::Space, KeyCode::Escape, KeyCode::Enter].into_iter().any(is_key_pressed);
     ui.click = false;
     if skip {
@@ -254,15 +296,20 @@ fn play_walks(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
     } else if state.replay.update(get_frame_time().min(0.1)) {
         // A rival's next hero sets out: the map turns to it.
         if let Some(w) = state.replay.current().filter(|w| w.owner != session.world.current_player) {
-            state.camera.center_on(w.tiles[0]);
+            state.look_at(session, w.tiles[0]);
         }
     }
     let me = session.world.current_player;
     let marching = state.replay.current().map(|w| (w.hero, w.owner));
     if let Some(shown) = marching.and_then(|(hero, _)| state.replay.shown(hero)) {
         if session.world.visible(me, shown.tile()) {
-            keep_in_view(&mut state.camera, shown.tile());
+            keep_in_view(session, state, shown.tile());
         }
+    }
+    // A walk that ends by going through a Deepway is over before it is seen on the far side.
+    let ended = own.filter(|_| !state.replay.active()).and_then(|id| session.world.hero(id));
+    if let Some(hero) = ended.filter(|h| session.world.map.layer_of(h.position) != state.layer) {
+        state.look_at(session, hero.position);
     }
     if !state.replay.active() && std::mem::take(&mut state.watching) {
         // Back to the player's own hero once the rivals have marched.
@@ -271,8 +318,7 @@ fn play_walks(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
         }
     }
     let view = map_view(ui.scale);
-    let (width, height) = (session.world.map.width, session.world.map.height);
-    state.camera.clamp_over(view, state.camera.tile_px(ui.scale), width, height, covered(ui.scale));
+    state.clamp_camera(session, view, ui.scale);
     still_map(ui, session, state);
     if let Some((hero, owner)) = marching.filter(|&(_, owner)| owner != me) {
         let ruler = session.world.player(owner).map_or_else(String::new, |p| p.name.clone());
@@ -360,6 +406,12 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
             AdventureEvent::WellspringDry { .. } => {
                 *app.notice = Some("This hero has already drunk here this week.".into());
             }
+            AdventureEvent::Embarked { .. } => {
+                *app.notice = Some("Aboard. Boarding takes the rest of the day.".into());
+            }
+            AdventureEvent::Disembarked { .. } => {
+                *app.notice = Some("Ashore, the boat left behind. Landing takes the rest of the day.".into());
+            }
             AdventureEvent::RelicFound { .. } => cue(Sfx::Gold),
             AdventureEvent::ObservatoryUsed { .. } | AdventureEvent::WellspringDrawn { .. } => cue(Sfx::Spell),
             other => {
@@ -380,7 +432,7 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
     state.replan(session);
     // A walk played back keeps its hero in view itself.
     if let Some(at) = position.filter(|_| app.settings.animation_speed.step_seconds().is_none()) {
-        keep_in_view(&mut state.camera, at);
+        keep_in_view(session, state, at);
     }
 
     // A battle waits for the next frame: the walk to it is played back first, and the
@@ -404,8 +456,14 @@ fn meets(session: &GameSession, hero: HeroId, tile: Tile) -> bool {
     session.world.hero_at(tile).is_some_and(|other| session.meet(hero, other.id).is_ok())
 }
 
-/// Recentres only when the hero has walked near the edge of what is shown.
-fn keep_in_view(camera: &mut Camera, at: Tile) {
+/// Recentres only when the hero has walked near the edge of what is shown, or on to the
+/// other layer.
+fn keep_in_view(session: &GameSession, state: &mut AdventureState, at: Tile) {
+    if session.world.map.layer_of(at) != state.layer {
+        state.look_at(session, at);
+        return;
+    }
+    let camera = &mut state.camera;
     let px = camera.tile_px(layout_scale());
     let view = map_view(layout_scale());
     let r = camera.tile_rect(at, view, px);
@@ -446,8 +504,9 @@ fn minimap_box() -> Rect {
     snap(Rect::new(0.0, screen_height() - h - 2.0 * margin, w + 2.0 * margin, h + 2.0 * margin))
 }
 
+/// The chart of one layer.
 fn minimap_of(session: &GameSession) -> Minimap {
-    let (width, height) = (session.world.map.width, session.world.map.height);
+    let (width, height) = (session.world.map.width, session.world.map.floor_height());
     MAP_ASPECT.with(|a| a.set(width.max(1) as f32 / height.max(1) as f32));
     let b = minimap_box();
     let inset = MINIMAP_MARGIN * layout_scale();
@@ -504,8 +563,36 @@ fn sound_button(ui: &Ui, view: Rect) -> Rect {
     snap(Rect::new(zoom_out.x, zoom_out.bottom() + ui.s(12.0), zoom_out.w, zoom_out.h))
 }
 
-/// Pressing or dragging on the minimap moves the camera there.
-fn minimap_input(ui: &mut Ui, state: &mut AdventureState, map: Minimap) {
+/// The button that turns between the surface and the underground, under the mute button.
+fn layer_button(ui: &Ui, view: Rect) -> Rect {
+    let sound = sound_button(ui, view);
+    let wide = ui.s(84.0);
+    snap(Rect::new(sound.right() - wide, sound.bottom() + ui.s(12.0), wide, sound.h))
+}
+
+/// The layer button and its key, B. Only maps with an underground have them.
+fn layer_input(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, view: Rect) {
+    if session.world.map.layers() < 2 {
+        return;
+    }
+    if ui.take_click(layer_button(ui, view)) || is_key_pressed(KeyCode::B) {
+        cue(Sfx::Page);
+        state.switch_layer(session);
+    }
+}
+
+/// Names the layer the button turns to.
+fn draw_layer_button(ui: &mut Ui, session: &GameSession, state: &AdventureState, view: Rect) {
+    if session.world.map.layers() < 2 {
+        return;
+    }
+    let label = if state.layer == realm_adventure::SURFACE { "Below" } else { "Surface" };
+    ui.button(layer_button(ui, view), label, true);
+}
+
+/// Pressing or dragging on the minimap moves the camera there; `top` is the grid row the
+/// charted layer begins at.
+fn minimap_input(ui: &mut Ui, state: &mut AdventureState, map: Minimap, top: i32) {
     if ui.take_click(map.rect) {
         state.scrubbing = true;
     }
@@ -513,7 +600,7 @@ fn minimap_input(ui: &mut Ui, state: &mut AdventureState, map: Minimap) {
     ui.take_click(minimap_box());
     if state.scrubbing {
         let at = map.to_map(mouse_position().into());
-        (state.camera.x, state.camera.y) = (at.x, at.y);
+        (state.camera.x, state.camera.y) = (at.x, at.y + top as f32);
         state.scrubbing = is_mouse_button_down(MouseButton::Left);
     }
 }
@@ -618,14 +705,16 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
     let world = &session.world;
     let me = world.current_player;
     let (columns, rows) = state.camera.visible_tiles(view, px, world.map.width, world.map.height);
-    // Two tiles beyond the view, for pictures that reach over their neighbours.
+    // Two tiles beyond the view, for pictures that reach over their neighbours; never into
+    // the other layer.
+    let layer = world.map.layer_rows(state.layer);
     let columns = columns.start - 2..columns.end + 2;
-    let rows = rows.start - 1..rows.end + 2;
+    let rows = (rows.start - 1).max(layer.start)..(rows.end + 2).min(layer.end);
     let tiles = || {
         let columns = columns.clone();
         rows.clone().flat_map(move |y| columns.clone().map(move |x| Tile::new(x, y)))
     };
-    let seen = |t: Tile| world.map.contains(t) && world.visible(me, t);
+    let seen = |t: Tile| world.map.contains(t) && layer.contains(&t.y) && world.visible(me, t);
     let camera = state.camera;
     let rect = |tile| camera.tile_rect(tile, view, px);
     let time = get_time() as f32;
@@ -640,7 +729,9 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
         let today = route::today_steps(&world.map, hero.position, &path.tiles, hero.movement);
         let mut from = hero.position;
         for (i, (&tile, today)) in path.tiles.iter().zip(today).enumerate() {
-            if i + 1 < path.tiles.len() {
+            // No prints under the flag, on the other layer, or across a Deepway.
+            let onward = (tile.x - from.x).abs().max((tile.y - from.y).abs()) == 1;
+            if i + 1 < path.tiles.len() && onward && layer.contains(&tile.y) {
                 let heading = vec2((tile.x - from.x) as f32, (tile.y - from.y) as f32);
                 map_draw::footsteps(rect(tile), heading, today);
             }
@@ -720,6 +811,8 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
                     faction: paint::hero_faction(&session.content, &hero.def),
                     owner: hero.owner,
                     selected: state.selected == Some(hero.id),
+                    // Judged where it is drawn, which during a played-back walk is on the way.
+                    afloat: world.map.is_water(state.replay.shown(hero.id).map_or(hero.position, Shown::tile)),
                     phase: hero.id.0 as f32 * 1.7,
                 };
                 map_draw::hero(ui, *r, token, time);
@@ -733,21 +826,27 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
             map_draw::guard_count(ui, r, &super::guard_size::plaque(count, exact));
         }
     }
-    // The day's light over the whole map, below the mist and the panels.
-    super::ambience::tint_map(view, world.date);
+    // The day's light over the whole map, below the mist and the panels. It does not reach
+    // underground.
+    if state.layer == realm_adventure::SURFACE {
+        super::ambience::tint_map(view, world.date);
+    }
 }
 
 /// The mist over the unexplored, and the flag at the end of the planned walk.
 fn draw_veil(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
     let world = &session.world;
-    state.fog.draw(world, state.camera.origin(view, px), px);
+    state.fog.draw(world, state.layer, state.camera.origin(view, px), px);
     let selected = state.selected.and_then(|id| world.hero(id));
     if let Some(((to, path), hero)) = state.plan.as_ref().zip(selected) {
         let today = route::today_steps(&world.map, hero.position, &path.tiles, hero.movement);
-        let r = state.camera.tile_rect(*to, view, px);
-        map_draw::destination(r, today.last().copied().unwrap_or(false), get_time() as f32);
+        if state.shows(session, *to) {
+            let r = state.camera.tile_rect(*to, view, px);
+            map_draw::destination(r, today.last().copied().unwrap_or(false), get_time() as f32);
+        }
         let camera = state.camera;
-        hero_orders::route_marks(ui, hero, path, session, view, |t| camera.tile_rect(t, view, px));
+        let shows = |t| state.shows(session, t);
+        hero_orders::route_marks(ui, hero, path, *to, session, view, |t| shows(t).then(|| camera.tile_rect(t, view, px)));
     }
 }
 
@@ -780,6 +879,11 @@ fn describe(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> Vec<S
             vec![format!("Shrine of {attribute:?}"), format!("+{amount} {attribute:?}, once per hero")]
         }
         MapObject::Portal { .. } => vec!["Portal".to_string()],
+        MapObject::Deepway { to } => {
+            let way = if world.map.layer_of(*to) == realm_adventure::UNDERGROUND { "Leads below" } else { "Leads to the surface" };
+            vec!["Deepway".to_string(), way.to_string()]
+        }
+        MapObject::Boat => vec!["Boat".to_string(), "Walk onto it from the shore to board".to_string()],
         other => {
             let mut lines = sites::describe(session, other, selected);
             // A scenario's guardian looks like any guard: say which it is.
@@ -799,7 +903,7 @@ fn map_inspect(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rec
     super::inspect::offer(ui, view, || {
         let tile = state.camera.tile_at(ui.mouse, view, px);
         let world = &session.world;
-        if !world.map.contains(tile) || !world.visible(world.current_player, tile) {
+        if !state.shows(session, tile) || !world.visible(world.current_player, tile) {
             return None;
         }
         let selected = state.selected.and_then(|id| world.hero(id));
@@ -812,7 +916,7 @@ fn map_tooltip(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rec
         return;
     }
     let tile = state.camera.tile_at(ui.mouse, view, px);
-    if session.world.map.contains(tile) && session.world.visible(session.world.current_player, tile) {
+    if state.shows(session, tile) && session.world.visible(session.world.current_player, tile) {
         let selected = state.selected.and_then(|id| session.world.hero(id));
         ui.tooltip(&describe(session, tile, selected), view);
     }
@@ -843,9 +947,10 @@ fn draw_surround(ui: &mut Ui, session: &GameSession, state: &mut AdventureState,
     let well = Rect::new(map.rect.x - rim, map.rect.y - rim, map.rect.w + 2.0 * rim, map.rect.h + 2.0 * rim);
     style::drop_shadow(well, ui.s(6.0), ui.s(8.0), 0.55);
     draw_rectangle(well.x, well.y, well.w, well.h, fog::MIST);
-    state.overview.draw(session, map, ui.s(3.4));
+    state.overview.draw(session, state.layer, map, ui.s(3.4));
     // What the camera shows, in a bright outline over a dark one.
-    let centre = vec2(state.camera.x, state.camera.y);
+    let top = session.world.map.layer_rows(state.layer).start;
+    let centre = vec2(state.camera.x, state.camera.y - top as f32);
     let shown = map.view_box(centre, view.size() / px);
     draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(5.0), style::faded(style::OUTLINE, 0.75));
     draw_rectangle_lines(shown.x, shown.y, shown.w, shown.h, ui.s(2.4), CREAM);
@@ -856,11 +961,12 @@ fn draw_surround(ui: &mut Ui, session: &GameSession, state: &mut AdventureState,
 /// The latest happenings; the controls are in a tooltip on "Keys" at the right.
 fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     ui.panel(r);
-    const HINTS: [&str; 4] = [
+    const HINTS: [&str; 5] = [
         "Click a tile to plan, again to march",
         "Drag, arrows or edges scroll; wheel zooms",
         "Tab next hero, Z sleep, U undo a walk",
         "E ends the turn, S saves, R realm, M mute",
+        "B turns between the surface and below",
     ];
     let middle = r.y + r.h / 2.0;
     ui.heading("Chronicle", r.x + ui.s(18.0), middle + ui.s(7.0), BODY - 3.0, ui.s(104.0));
@@ -904,7 +1010,7 @@ fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) 
         Some(RealmAction::Close) => {}
         Some(RealmAction::Show(tile, hero)) => match hero {
             Some(id) => state.select(session, id),
-            None => state.camera.center_on(tile),
+            None => state.look_at(session, tile),
         },
         None => return,
     }
@@ -1228,19 +1334,22 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         return;
     }
     let view = map_view(ui.scale);
-    minimap_input(ui, state, minimap_of(session));
+    let top = session.world.map.layer_rows(state.layer).start;
+    minimap_input(ui, state, minimap_of(session), top);
     zoom_input(ui, state, view);
+    layer_input(ui, session, state, view);
     let scroll = app.settings.scroll_speed.factor();
     let clicked = map_input(ui, state, view, state.camera.tile_px(ui.scale), scroll);
     let px = state.camera.tile_px(ui.scale);
-    let (width, height) = (session.world.map.width, session.world.map.height);
-    state.camera.clamp_over(view, px, width, height, covered(ui.scale));
+    state.clamp_camera(session, view, ui.scale);
+    let clicked = clicked.filter(|&tile| state.shows(session, tile));
     draw_map(ui, session, state, view, px);
     draw_veil(ui, session, state, view, px);
     draw_surround(ui, session, state, view, px);
     map_tooltip(ui, session, state, view, px);
     map_inspect(ui, session, state, view, px);
     draw_zoom_buttons(ui, view);
+    draw_layer_button(ui, session, state, view);
     let action = compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
 
     let (save_held, save_tapped) = state.save_key.update(is_key_down(KeyCode::S), get_frame_time());
@@ -1396,5 +1505,48 @@ fn game_menu(app: &mut Game, state: &mut AdventureState, ui: &mut Ui, mut menu: 
     state.game_menu = if back || is_key_pressed(KeyCode::Escape) { None } else { Some(menu) };
     if state.game_menu.is_none() {
         cue(Sfx::Page);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::flow::tests::session;
+    use realm_adventure::{SURFACE, UNDERGROUND};
+    use realm_core::Controller;
+
+    #[test]
+    fn the_view_turns_between_layers_and_follows_the_chosen_hero() {
+        let mut s = session(&[Controller::Human, Controller::Computer]);
+        s.world.map.add_underground();
+        let hero = s.world.heroes[0].clone();
+        let mut state = AdventureState::default();
+        state.select(&s, hero.id);
+        assert_eq!(state.layer, SURFACE);
+
+        // With the hero above, turning keeps to the same spot below.
+        state.switch_layer(&s);
+        assert_eq!(state.layer, UNDERGROUND);
+        let below = s.world.map.on_layer(hero.position, UNDERGROUND);
+        assert!(state.shows(&s, below) && !state.shows(&s, hero.position));
+        assert_eq!(state.camera.y, below.y as f32 + 0.5);
+
+        // Turning back finds the hero again, wherever the view had wandered.
+        state.camera.x += 9.0;
+        state.switch_layer(&s);
+        assert_eq!((state.layer, state.camera.x), (SURFACE, hero.position.x as f32 + 0.5));
+
+        // Choosing a hero who is below shows the underground.
+        s.world.heroes[0].position = below;
+        state.select(&s, hero.id);
+        assert_eq!(state.layer, UNDERGROUND);
+    }
+
+    #[test]
+    fn a_map_without_an_underground_has_one_view() {
+        let s = session(&[Controller::Human, Controller::Computer]);
+        let mut state = AdventureState::default();
+        state.switch_layer(&s);
+        assert_eq!(state.layer, SURFACE);
     }
 }

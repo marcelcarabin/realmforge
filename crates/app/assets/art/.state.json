@@ -229,6 +229,16 @@
   ],
   "source": "4:True:isnet-general-use:abbc4e0c9bfbb336109694c176acf04630e39400"
  },
+ "building/emberkin.shipyard": {
+  "file": "building/emberkin.shipyard.png",
+  "width": 512,
+  "height": 390,
+  "anchor": [
+   282.0,
+   380.0
+  ],
+  "source": "4:True:isnet-general-use:28b660d59e6c5661f368bda46885357c08ac583a"
+ },
  "building/emberkin.tavern": {
   "file": "building/emberkin.tavern.png",
   "width": 512,
@@ -378,6 +388,16 @@
    501.0
   ],
   "source": "4:True:isnet-general-use:499380b15d2094b3c8bf5397fd7d37294c7d0158"
+ },
+ "building/thornfolk.shipyard": {
+  "file": "building/thornfolk.shipyard.png",
+  "width": 512,
+  "height": 424,
+  "anchor": [
+   254.0,
+   414.0
+  ],
+  "source": "4:True:isnet-general-use:233db5fa3b5ed2de69f95fc1269ebbe7b24e35d5"
  },
  "building/thornfolk.tavern": {
   "file": "building/thornfolk.tavern.png",
@@ -529,6 +549,16 @@
   ],
   "source": "4:True:isnet-general-use:514e28d6a3fbefd63cd2cfa47a7eb05c1b5d0141"
  },
+ "building/tidewardens.shipyard": {
+  "file": "building/tidewardens.shipyard.png",
+  "width": 512,
+  "height": 359,
+  "anchor": [
+   227.5,
+   348.0
+  ],
+  "source": "4:True:isnet-general-use:84b9600754b19a432e06d16810d5060f86b07c18"
+ },
  "building/tidewardens.tavern": {
   "file": "building/tidewardens.tavern.png",
   "width": 512,
@@ -538,6 +568,16 @@
    430.0
   ],
   "source": "4:True:isnet-general-use:a4f3276750153987663eb1426caf51fe9933d11d"
+ },
+ "object/boat": {
+  "file": "object/boat.png",
+  "width": 415,
+  "height": 512,
+  "anchor": [
+   269.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:837db04d46f05922837a224faa39da77e4c731ff"
  },
  "object/charm_font": {
   "file": "object/charm_font.png",
@@ -568,6 +608,26 @@
    428.0
   ],
   "source": "4:True:isnet-general-use:c5aaf929d96892db7acd271121ae3a7b2464587e"
+ },
+ "object/deepway": {
+  "file": "object/deepway.png",
+  "width": 438,
+  "height": 512,
+  "anchor": [
+   256.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:5dd05db52441220e9f990bf97d1b4009a311eb7c"
+ },
+ "object/glowcap": {
+  "file": "object/glowcap.png",
+  "width": 498,
+  "height": 512,
+  "anchor": [
+   247.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:569c9db5dd420d24879be23a6482bf7dca4ee6e9"
  },
  "object/hermit": {
   "file": "object/hermit.png",
@@ -829,6 +889,16 @@
   ],
   "source": "4:True:isnet-general-use:bb2a88f6f5ddf1d321d009697ff047834c072753"
  },
+ "object/stalagmite": {
+  "file": "object/stalagmite.png",
+  "width": 408,
+  "height": 512,
+  "anchor": [
+   191.5,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:c3a40170218cd692a672b647b7f0383e52c94628"
+ },
  "object/town.emberkin": {
   "file": "object/town.emberkin.png",
   "width": 512,
@@ -1029,6 +1099,26 @@
   ],
   "source": "4:False:-:4baf1c1b45286de4376ae410b3e6c5a69b39c81a"
  },
+ "texture/cavefloor": {
+  "file": "texture/cavefloor.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:8298eac69a0b1d2df394671c233bd74400550991"
+ },
+ "texture/caverock": {
+  "file": "texture/caverock.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:9538efe961f283f5f2bfc940f21657bbfd0a1bfd"
+ },
  "texture/forest": {
   "file": "texture/forest.jpg",
   "width": 512,
@@ -1038,6 +1128,16 @@
    512.0
   ],
   "source": "4:False:-:7248a56b368f717a5f61a110cea85b22a7937195"
+ },
+ "texture/fungus": {
+  "file": "texture/fungus.jpg",
+  "width": 512,
+  "height": 512,
+  "anchor": [
+   256.0,
+   512.0
+  ],
+  "source": "4:False:-:4a35ac8f4c8bc864296728ba55218e7c45e13c35"
  },
  "texture/grass": {
   "file": "texture/grass.jpg",

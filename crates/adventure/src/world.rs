@@ -72,6 +72,22 @@ impl World {
         self.players.iter_mut().find(|p| p.id == id)
     }
 
+    /// Whether the hero is aboard a boat. Only a boat can take a hero onto water, so this
+    /// is simply whether they stand on it.
+    pub fn afloat(&self, id: HeroId) -> bool {
+        self.hero(id).is_some_and(|h| self.map.is_water(h.position))
+    }
+
+    /// Leaves an empty boat on `at`, as when a hero is spirited off a ship. Returns false,
+    /// changing nothing, unless `at` is empty water.
+    pub fn leave_boat(&mut self, at: Tile) -> bool {
+        let empty = self.map.is_water(at) && !self.objects.contains_key(&at);
+        if empty {
+            self.objects.insert(at, MapObject::Boat);
+        }
+        empty
+    }
+
     /// Places a hero (for example one just recruited) and reveals around it. Movement is
     /// left as given. Returns false, changing nothing, if the id is taken, the owner is
     /// unknown, or the tile is impassable, guarded or already holds a hero.
@@ -113,11 +129,12 @@ impl World {
     }
 
     pub fn reveal(&mut self, player: PlayerId, at: Tile, radius: i32) {
+        let rows = self.map.layer_rows(self.map.layer_of(at));
         if let Some(fog) = self
             .player_index(player)
             .and_then(|i| self.visibility.get_mut(i))
         {
-            fog.reveal(at, radius);
+            fog.reveal_rows(at, radius, rows);
         }
     }
 

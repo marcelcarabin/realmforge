@@ -24,7 +24,8 @@ impl Theme {
             Some(Terrain::Forest | Terrain::Swamp) => Theme::Forest,
             Some(Terrain::Sand | Terrain::Water) => Theme::Shore,
             Some(Terrain::Snow) => Theme::Snow,
-            Some(Terrain::Mountain) => Theme::Volcanic,
+            // Underground fights borrow the dark ash ground.
+            Some(Terrain::Mountain | Terrain::CaveFloor | Terrain::Fungus | Terrain::Rock) => Theme::Volcanic,
             None => match defender.map(|f| f.0.as_str()) {
                 Some("emberkin") => Theme::Volcanic,
                 Some("tidewardens") => Theme::Shore,

@@ -8,7 +8,7 @@ use realm_game::{GameSession, MapSize, NewGame, PlayerSetup};
 fn game() -> GameSession {
     let content = Content::load_embedded().expect("content");
     let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players: vec![
             PlayerSetup { name: "You".into(), faction: f[0].clone(), controller: Controller::Human },
             PlayerSetup { name: "Rival".into(), faction: f[1].clone(), controller: Controller::Computer },
@@ -47,6 +47,8 @@ fn move_enter_town_build_recruit_and_fight() {
     // March on the nearest guard over the following days and fight it on screen-like steps.
     let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
     let pos = s.world.hero(hero).unwrap().position;
+    // Island guards are across the water.
+    guards.retain(|&g| realm_adventure::path(&s.world, pos, g, hero).is_some());
     guards.sort_by_key(|g| (g.x - pos.x).abs().max((g.y - pos.y).abs()));
     let target = guards[0];
     let mut fought = false;

@@ -161,7 +161,7 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
             controller: Controller::Computer,
         })
         .collect();
-    let setup = NewGame {
+    let setup = NewGame { water: Default::default(), underground: None,
         players,
         size: spec.size,
         seed: spec.seed,

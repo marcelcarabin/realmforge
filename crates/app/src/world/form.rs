@@ -1,6 +1,7 @@
 //! The New Game choices, before they become a game.
 
 use realm_core::{Controller, FactionId};
+use realm_adventure::Water;
 use realm_game::{Difficulty, Goal, MapSize, NewGame, PlayerSetup};
 
 pub const MIN_SEATS: usize = 2;
@@ -23,6 +24,10 @@ pub struct NewGameForm {
     pub size: MapSize,
     pub difficulty: Difficulty,
     pub goal: Goal,
+    /// How much of the map is water.
+    pub water: Water,
+    /// Whether a medium or large map gets an underground.
+    pub underground: bool,
     /// Digits only; empty means a random seed.
     pub seed: String,
 }
@@ -37,6 +42,8 @@ impl Default for NewGameForm {
             size: MapSize::Small,
             difficulty: Difficulty::Normal,
             goal: Goal::Conquest,
+            water: Water::Normal,
+            underground: true,
             seed: String::new(),
         }
     }
@@ -84,7 +91,7 @@ impl NewGameForm {
                 controller: seat.controller,
             })
             .collect();
-        Ok(NewGame { players, size: self.size, seed, difficulty: self.difficulty, goal: self.goal })
+        Ok(NewGame { water: self.water, underground: Some(self.underground), players, size: self.size, seed, difficulty: self.difficulty, goal: self.goal })
     }
 }
 

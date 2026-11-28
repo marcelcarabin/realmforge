@@ -141,7 +141,7 @@ pub fn overview(ui: &mut Ui, session: &GameSession) -> Option<RealmAction> {
     ui.title_centered("The Realm", ui.rect(left, top + 20.0, W, 44.0), 34.0, GOLD);
     ui.text_centered(&session.goal_about(), ui.rect(left, top + 62.0, W, 24.0), SMALL, CREAM);
     let week = match session.week_event() {
-        Some(e) => format!("This week: {} - {}  Click an entry to look at it.", e.name(), e.effect(&session.week_event_people())),
+        Some(e) => format!("This week: {} - {}  Click an entry to look at it.", e.name(), e.effect(&session.week_event_subject())),
         None => "Click an entry to look at it.".to_string(),
     };
     ui.text_centered(&week, ui.rect(left, top + 88.0, W, 24.0), TINY, TAN);

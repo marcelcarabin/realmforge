@@ -10,6 +10,8 @@ realm-content = { path = "../content" }
 realm-town = { path = "../town" }
 realm-combat = { path = "../combat" }
 realm-adventure = { path = "../adventure" }
+rand.workspace = true
+rand_chacha.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

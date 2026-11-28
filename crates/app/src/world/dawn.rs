@@ -36,7 +36,7 @@ pub fn week_news(ui: &mut Ui, session: &GameSession) -> bool {
     ui.text_centered(event.flavour(), ui.rect(left, top + 104.0, W, 26.0), SMALL, TAN);
     let well = ui.rect(left + 40.0, top + 142.0, W - 80.0, 64.0);
     ui.row(well);
-    ui.text_centered(&event.effect(&session.week_event_people()), well, BODY, CREAM);
+    ui.text_centered(&event.effect(&session.week_event_subject()), well, BODY, CREAM);
     ui.text_centered("It lasts until the week is out.", ui.rect(left, top + 210.0, W, 24.0), TINY, style::faded(TAN, 0.8));
     continued(ui, ui.rect(left + W / 2.0 - 130.0, top + H - 62.0, 260.0, 42.0))
 }
@@ -132,7 +132,7 @@ pub fn summary(ui: &mut Ui, session: &GameSession, hide: &mut bool) -> Option<bo
 pub fn status(ui: &Ui, session: &GameSession, view: Rect) {
     let me = session.world.current_player;
     let goal = session.goal_line(me);
-    let event = session.week_event().map(|e| (e.name(), e.effect(&session.week_event_people())));
+    let event = session.week_event().map(|e| (e.name(), e.effect(&session.week_event_subject())));
     let lines: Vec<(String, Color, f32)> = match &event {
         Some((name, _)) => vec![(name.clone(), GOLD, SMALL), (goal, TAN, TINY)],
         None => vec![(goal, TAN, TINY)],

@@ -39,6 +39,155 @@ fn flood(g: &GeneratedMap, from: Tile) -> HashSet<Tile> {
     seen
 }
 
+/// Tiles a hero could get to from `from` with a boat wherever one is wanted.
+fn flood_by_sea(g: &GeneratedMap, from: Tile) -> HashSet<Tile> {
+    let mut seen = HashSet::from([from]);
+    let mut queue = VecDeque::from([from]);
+    while let Some(at) = queue.pop_front() {
+        for n in at.neighbors() {
+            let open = matches!(
+                g.objects.get(&n),
+                None | Some(MapObject::Guard { .. } | MapObject::Boat)
+            );
+            let ground = g.map.passable(n) || g.map.is_water(n);
+            if ground && open && seen.insert(n) {
+                queue.push_back(n);
+            }
+        }
+    }
+    seen
+}
+
+/// The connected stretch of water holding `from`.
+fn water_body(g: &GeneratedMap, from: Tile) -> HashSet<Tile> {
+    let mut seen = HashSet::from([from]);
+    let mut queue = VecDeque::from([from]);
+    while let Some(at) = queue.pop_front() {
+        for n in at.neighbors() {
+            if g.map.is_water(n) && seen.insert(n) {
+                queue.push_back(n);
+            }
+        }
+    }
+    seen
+}
+
+/// Objects no hero can walk up to: they lie across water.
+fn island_prizes(g: &GeneratedMap) -> Vec<(Tile, &MapObject)> {
+    let land = flood(g, g.start_tiles[0]);
+    let mut prizes: Vec<(Tile, &MapObject)> = g
+        .objects
+        .iter()
+        .filter(|(at, o)| {
+            **o != MapObject::Boat && !at.neighbors().iter().any(|n| land.contains(n))
+        })
+        .map(|(&at, o)| (at, o))
+        .collect();
+    prizes.sort_by_key(|&(at, _)| at);
+    prizes
+}
+
+/// Whether a hero on the mainland can put to sea on the water `body`: a boat lies moored
+/// there, or a town stands near enough to build one.
+fn can_sail(g: &GeneratedMap, body: &HashSet<Tile>) -> bool {
+    body.iter()
+        .any(|t| g.objects.get(t) == Some(&MapObject::Boat))
+        || g.town_tiles
+            .iter()
+            .any(|&town| body.iter().any(|&t| dist(t, town) <= 2))
+}
+
+#[test]
+fn maps_have_seas_with_guarded_islands_reached_only_by_boat() {
+    for (size, players) in [(36, 2), (72, 2), (72, 4), (108, 4), (108, 8)] {
+        for seed in 0..6 {
+            let g = gen(size, players, seed);
+            let name = format!("{size} / {players}p / seed {seed}");
+            let prizes = island_prizes(&g);
+            assert!(
+                prizes
+                    .iter()
+                    .any(|(_, o)| matches!(o, MapObject::Guard { .. })),
+                "{name}: no guarded island"
+            );
+            assert!(
+                prizes
+                    .iter()
+                    .any(|(_, o)| matches!(o, MapObject::Chest { .. } | MapObject::Mine { .. })),
+                "{name}: nothing worth sailing to"
+            );
+            let by_sea = flood_by_sea(&g, g.start_tiles[0]);
+            for (at, object) in prizes {
+                let beside = at.neighbors().into_iter().find(|n| by_sea.contains(n));
+                assert!(beside.is_some(), "{name}: {object:?} at {at:?} sealed off");
+                let mut checked: HashSet<Tile> = HashSet::new();
+                let sea = by_sea
+                    .iter()
+                    .filter(|&&t| g.map.is_water(t) && dist(t, at) <= 8)
+                    .find(|&&t| {
+                        if checked.contains(&t) {
+                            return false;
+                        }
+                        let body = water_body(&g, t);
+                        let good = body.len() >= 40 && can_sail(&g, &body);
+                        checked.extend(body);
+                        good
+                    });
+                assert!(
+                    sea.is_some(),
+                    "{name}: no way to sail to {object:?} at {at:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn moored_boats_lie_on_water_beside_the_mainland() {
+    for seed in 0..6 {
+        let g = gen(72, 4, seed);
+        let land = flood(&g, g.start_tiles[0]);
+        let boats: Vec<Tile> = g
+            .objects
+            .iter()
+            .filter(|(_, o)| **o == MapObject::Boat)
+            .map(|(&t, _)| t)
+            .collect();
+        assert!(!boats.is_empty(), "seed {seed}");
+        for at in boats {
+            assert!(g.map.is_water(at));
+            assert!(
+                at.neighbors().iter().any(|n| land.contains(n)),
+                "seed {seed}: {at:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn duels_put_every_town_on_a_coast_and_never_just_one() {
+    let mut coastal_maps = 0;
+    for seed in 0..20 {
+        for size in [36, 72] {
+            let g = gen(size, 2, seed);
+            let coastal = g
+                .town_tiles
+                .iter()
+                .filter(|&&town| {
+                    (-2..=2).any(|dy| {
+                        (-2..=2).any(|dx| g.map.is_water(Tile::new(town.x + dx, town.y + dy)))
+                    })
+                })
+                .count();
+            coastal_maps += usize::from(coastal == 2);
+        }
+    }
+    assert!(
+        coastal_maps >= 32,
+        "only {coastal_maps} of 40 duels have two coastal towns"
+    );
+}
+
 fn check(g: &GeneratedMap, players: usize) {
     assert_eq!(g.start_tiles.len(), players);
     assert_eq!(g.town_tiles.len(), players);
@@ -72,11 +221,16 @@ fn check(g: &GeneratedMap, players: usize) {
             .values()
             .any(|o| matches!(o, MapObject::Mine { kind: k, .. } if *k == kind)));
     }
+    let by_sea = flood_by_sea(g, g.start_tiles[0]);
     let mut guards = 0;
     for (&at, object) in &g.objects {
-        assert!(g.map.passable(at), "object on impassable ground at {at:?}");
+        if *object == MapObject::Boat {
+            assert!(g.map.is_water(at), "boat out of water at {at:?}");
+        } else {
+            assert!(g.map.passable(at), "object on impassable ground at {at:?}");
+        }
         assert!(
-            at.neighbors().iter().any(|n| land.contains(n)),
+            at.neighbors().iter().any(|n| by_sea.contains(n)),
             "{object:?} at {at:?} sealed off"
         );
         match object {

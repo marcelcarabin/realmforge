@@ -88,6 +88,14 @@ impl Camera {
         self.y = axis(self.y, view.h / px, height as f32, TOP_HEADROOM + EDGE_ROOM, covered / px + EDGE_ROOM);
     }
 
+    /// [`Camera::clamp_over`] for one layer of a map, whose tiles lie in the grid's `rows`.
+    pub fn clamp_over_rows(&mut self, view: Rect, px: f32, width: u32, rows: Range<i32>, covered: f32) {
+        let top = rows.start as f32;
+        self.y -= top;
+        self.clamp_over(view, px, width, rows.len() as u32, covered);
+        self.y += top;
+    }
+
     /// Columns and rows at least partly inside the viewport.
     pub fn visible_tiles(&self, view: Rect, px: f32, width: u32, height: u32) -> (Range<i32>, Range<i32>) {
         let axis = |centre: f32, shown: f32, size: u32| {

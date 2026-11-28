@@ -37,7 +37,7 @@ async fn main() {
     apply_sound_settings(&mut app);
     // Self-check hooks, used by the build checks; normal launches ignore them.
     //   REALMFORGE_DEMO=adventure|town|battle|aim|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
-    //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
+    //   REALMFORGE_DEMO=week|newweek|summary|capital|treasure|realm|newgame  weekly event (newweek: a Swarm), turn summary, goals
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
     //   REALMFORGE_DEMO=landmarks|inspect_landmarks|cave  mills, caves, the hermit, the font and
     //                                     a signpost around the first hero; their cards pinned;
@@ -45,6 +45,9 @@ async fn main() {
     //   REALMFORGE_DEMO=ledger|ledger_exact  the Whisper Ledger with one or two Rumor Halls
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
+    //   REALMFORGE_DEMO=underground|underground-gate  a medium map revealed, the hero below
+    //                                           ground, or on the surface planning a walk into a
+    //                                           Deepway
     //   REALMFORGE_DEMO=inspect|inspect_map|inspect_build|inspect_battle  right-click cards pinned
     //   REALMFORGE_INSPECT_AT=x,y              hold the right button at window point x,y
     //   REALMFORGE_POINTER_AT=x,y              rest the pointer at window point x,y, no button held
@@ -54,7 +57,11 @@ async fn main() {
     //   REALMFORGE_DEMO=mapspells-cast  the same hero after casting far sight and a tailwind
     //   REALMFORGE_DEMO=machines|machines-auto  a battle with all three war machines and
     //                                           morale and luck; -auto lets the computer play
+    //   REALMFORGE_DEMO=battlefx  the computer plays a battle with spells, shooters and war
+    //                             machines, so its effects and blows play out on screen
     //   REALMFORGE_DEMO=forge  a town with a Forge Yard and a hero to equip
+    //   REALMFORGE_DEMO=shipyard|sail-shore|sail  a shipyard in town; a hero beside its new boat;
+    //                                           the hero at sea with a course set for an island
     //   REALMFORGE_DEMO=siege|siege1|siege2|breach  a siege of a level 3 (1, 2) town; breach plays on
     //                                               until the wall is broken
     //   REALMFORGE_DEMO=settings|settings-game|gamemenu  the settings over the title screen or
@@ -304,6 +311,12 @@ mod demo {
         let weak = s.content.units.iter().min_by_key(|u| (u.tier, u.id.clone())).map(|u| u.id.clone()).ok_or(GameError::UnknownHero)?;
         let middling = s.content.units.iter().find(|u| u.tier == 4).map(|u| u.id.clone()).ok_or(GameError::UnknownHero)?;
         s.world.objects.retain(|t, o| matches!(o, MapObject::Town(_)) || (t.x - at.x).abs() > 9 || (t.y - at.y).abs() > 6);
+        // Dry land for all of them, whatever sea the seed put here.
+        for t in (-4..=4).flat_map(|dy| (-6..=6).map(move |dx| Tile::new(at.x + dx, at.y + dy))) {
+            if s.world.map.is_water(t) {
+                s.world.map.set_terrain(t, realm_adventure::Terrain::Grass);
+            }
+        }
         let sites = [
             ((-5, -2), MapObject::Watermill { visited: Vec::new() }),
             ((-1, -3), MapObject::Windmill { seed: 4, visited: Vec::new() }),
@@ -373,6 +386,49 @@ mod demo {
         Ok(())
     }
 
+    /// Gives our town a shipyard. For `sail-shore` and `sail` it launches a boat and brings
+    /// the first hero beside it; for `sail` the hero then boards and puts out to sea.
+    fn sail(s: &mut GameSession, which: &str) -> Result<Screen, GameError> {
+        let me = PlayerId(0);
+        let (town, gate) = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| (t.id, t.position)).ok_or(GameError::UnknownTown)?;
+        s.world.players[0].resources.gold += 5_000;
+        s.world.players[0].resources.timber += 20;
+        // The whole sea in view.
+        s.world.reveal(me, gate, 16);
+        s.build(town, &realm_core::BuildingId::new("common.shipyard"))?;
+        if which == "shipyard" {
+            return Ok(Screen::Town(town));
+        }
+        let boat = s.build_boat(town)?;
+        let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+        let shore = boat
+            .neighbors()
+            .into_iter()
+            .find(|&t| s.world.map.passable(t) && !s.world.objects.contains_key(&t) && s.world.hero_at(t).is_none())
+            .ok_or(GameError::NoPath)?;
+        if let Some(h) = s.world.hero_mut(hero) {
+            h.position = shore;
+        }
+        if which == "sail" {
+            s.move_hero(hero, boat)?;
+            while {
+                s.end_turn()?;
+                s.world.current_player != me
+            } {}
+            // A little way out, towards the island.
+            let course = crate::world::island_course(s).ok_or(GameError::NoPath)?;
+            let at = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
+            let path = realm_adventure::path(&s.world, at, course, hero).ok_or(GameError::NoPath)?;
+            let out = path.tiles.iter().take(2).take_while(|&&t| s.world.map.is_water(t)).last().copied();
+            if let Some(out) = out {
+                s.move_hero(hero, out)?;
+            }
+            // Straight to the map, past the morning's news.
+            s.dismiss_summary(false);
+        }
+        Ok(Screen::Adventure)
+    }
+
     /// Fortifies the rival's town to `level`, garrisons it and marches the first hero in.
     /// With `breach`, the computer plays both sides until the wall is broken.
     fn siege(s: &mut GameSession, level: u8, breach: bool) -> Result<(), GameError> {
@@ -438,6 +494,44 @@ mod demo {
         Ok(())
     }
 
+    /// The whole map revealed, and the first hero a few steps from the Deepway nearest home:
+    /// below ground, or else on the surface.
+    fn go_below(s: &mut GameSession, below: bool) -> Result<(), GameError> {
+        let me = PlayerId(0);
+        let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| (h.id, h.position)).ok_or(GameError::UnknownHero)?;
+        let (hero, home) = hero;
+        let (up, down) = s
+            .world
+            .objects
+            .iter()
+            .filter_map(|(&at, o)| match o {
+                MapObject::Deepway { to } if s.world.map.layer_of(at) == realm_adventure::SURFACE => Some((at, *to)),
+                _ => None,
+            })
+            .min_by_key(|(at, _)| ((at.x - home.x).abs().max((at.y - home.y).abs()), *at))
+            .ok_or(GameError::NoPath)?;
+        let mouth = if below { down } else { up };
+        let spot = (2..6)
+            .flat_map(|d| [(d, 0), (-d, 0), (0, d), (0, -d), (d, d), (-d, d), (d, -d), (-d, -d)])
+            .map(|(dx, dy)| Tile::new(mouth.x + dx, mouth.y + dy))
+            .find(|&t| {
+                s.world.map.passable(t)
+                    && s.world.map.layer_of(t) == s.world.map.layer_of(mouth)
+                    && !s.world.objects.contains_key(&t)
+                    && s.world.hero_at(t).is_none()
+            })
+            .ok_or(GameError::NoPath)?;
+        if let Some(h) = s.world.hero_mut(hero) {
+            h.position = spot;
+        }
+        let (w, h) = (s.world.map.width as i32, s.world.map.floor_height() as i32);
+        for layer in 0..s.world.map.layers() {
+            let middle = s.world.map.on_layer(Tile::new(w / 2, h / 2), layer);
+            s.world.reveal(me, middle, w.max(h));
+        }
+        Ok(())
+    }
+
     /// Gives the hero every war machine, treasures for morale and luck, and shooters for the
     /// quiver wagon to keep supplied.
     fn equip_for_war(s: &mut GameSession, hero: realm_core::HeroId) {
@@ -489,12 +583,12 @@ mod demo {
             return scenario(app, content, rest);
         }
         let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
-        let setup = NewGame {
+        let setup = NewGame { water: Default::default(), underground: None,
             players: vec![
                 PlayerSetup { name: "You".into(), faction: f[0].clone(), controller: Controller::Human },
                 PlayerSetup { name: "Rival".into(), faction: f[1].clone(), controller: Controller::Computer },
             ],
-            size: MapSize::Small,
+            size: if which.starts_with("underground") { MapSize::Medium } else { MapSize::Small },
             seed: 2026,
             difficulty: Default::default(),
             goal: match which {
@@ -517,13 +611,24 @@ mod demo {
                     h.chest = Some(1000);
                 }
             }
-            "battle" | "aim" | "brief" | "quick" | "inspect_battle" | "machines" | "machines-auto" => {
+            "battle" | "aim" | "brief" | "quick" | "inspect_battle" | "machines" | "machines-auto" | "battlefx" => {
                 let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
-                if which.starts_with("machines") {
+                if which.starts_with("machines") || which == "battlefx" {
                     equip_for_war(&mut s, hero);
+                }
+                if which == "battlefx" {
+                    // Spells of fire, water, thorns and growth, so every kind of effect shows.
+                    if let Some(h) = s.world.hero_mut(hero) {
+                        h.spells = ["ember_spark", "undertow", "thorn_snare", "tidal_salve", "cinder_surge"]
+                            .into_iter()
+                            .map(realm_core::SpellId::new)
+                            .collect();
+                    }
                 }
                 let pos = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
                 let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
+                // Island guards are across the water.
+                guards.retain(|&g| realm_adventure::path(&s.world, pos, g, hero).is_some());
                 // Ties broken by place, so the same guard is chosen every run.
                 guards.sort_by_key(|g| ((g.x - pos.x).abs().max((g.y - pos.y).abs()), g.x, g.y));
                 for _ in 0..15 {
@@ -531,7 +636,7 @@ mod demo {
                     if s.battle.is_some() {
                         app.screen = if which == "brief" { Screen::Adventure } else { Screen::Battle };
                         app.quick_battle = which == "quick";
-                        if which == "machines-auto" {
+                        if which == "machines-auto" || which == "battlefx" {
                             if let Some(pending) = s.battle.as_mut() {
                                 pending.human = [false, false];
                             }
@@ -674,13 +779,21 @@ mod demo {
                 app.settings.watch_rivals = true;
                 app.settings.animation_speed = crate::settings::AnimationSpeed::Normal;
             }
+            "underground" | "underground-gate" => go_below(&mut s, which == "underground")?,
+            "shipyard" | "sail-shore" | "sail" => app.screen = sail(&mut s, which)?,
             "open" => {
                 // The whole map in view, to judge how it reads.
                 let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
                 s.world.reveal(me, Tile::new(w / 2, h / 2), w.max(h));
             }
-            "week" => {
-                // Play on into week two: its event is announced.
+            "week" | "newweek" => {
+                // Play on into week two: its event is announced. `newweek` picks a seed whose
+                // week two is a Swarm, so the announcement names a creature.
+                if which == "newweek" {
+                    if let Some(seed) = (0..10_000u64).find(|&x| matches!(s.rolled_event(x, 2), realm_game::WeekEvent::Swarm(_))) {
+                        s.scenario.seed = seed;
+                    }
+                }
                 while s.world.date.day < 8 || s.world.current_player != me {
                     if s.world.current_player == me {
                         s.end_turn()?;
@@ -690,6 +803,10 @@ mod demo {
                     if s.battle.is_some() {
                         s.auto_resolve()?;
                     }
+                }
+                if which == "newweek" {
+                    // The rival's marches are not the point of this shot.
+                    s.walks.clear();
                 }
             }
             "ledger" | "ledger_exact" => {

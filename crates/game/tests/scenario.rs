@@ -2,8 +2,7 @@
 
 use realm_adventure::{daily_movement, MapObject};
 use realm_content::Content;
-use realm_core::{Artifact, BuildingId, Controller, FactionId, PlayerId, ResourceKind, Tile};
-use realm_game::events::roll_event;
+use realm_core::{Artifact, BuildingId, Controller, PlayerId, ResourceKind, Tile};
 use realm_game::goals::{HOLD_DAYS, SURVIVAL_DAY, TREASURES};
 use realm_game::{GameSession, Goal, MapSize, NewGame, PlayerSetup, WeekEvent};
 
@@ -16,7 +15,7 @@ fn setup(goal: Goal, seed: u64) -> NewGame {
         .enumerate()
         .map(|(i, f)| PlayerSetup { name: format!("P{i}"), faction: f.id.clone(), controller: Controller::Human })
         .collect();
-    NewGame { players, size: MapSize::Small, seed, difficulty: Default::default(), goal }
+    NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed, difficulty: Default::default(), goal }
 }
 
 fn game(goal: Goal) -> GameSession {
@@ -35,14 +34,9 @@ fn gold(s: &GameSession, p: u8) -> i64 {
     s.world.player(PlayerId(p)).unwrap().resources.gold
 }
 
-fn factions(s: &GameSession) -> Vec<FactionId> {
-    s.content.factions.iter().map(|f| f.id.clone()).collect()
-}
-
 /// A seed whose week `week` rolls an event `wanted` accepts.
 fn seed_for(s: &GameSession, week: u32, wanted: impl Fn(&WeekEvent) -> bool) -> u64 {
-    let f = factions(s);
-    (0..10_000).find(|&seed| wanted(&roll_event(seed, week, &f))).expect("some seed rolls it")
+    (0..10_000).find(|&seed| wanted(&s.rolled_event(seed, week))).expect("some seed rolls it")
 }
 
 /// Gives player 0 a gold mine.
@@ -68,7 +62,7 @@ fn the_first_week_has_no_event_and_later_weeks_do() {
     to_week_end(&mut s);
     next_day(&mut s);
     assert_eq!(s.world.date.week(), 2);
-    let rolled = roll_event(s.scenario.seed, 2, &factions(&s));
+    let rolled = s.rolled_event(s.scenario.seed, 2);
     assert_eq!(s.week_event(), Some(&rolled));
     assert_eq!(s.week_news(), Some(&rolled), "the human is told");
     s.dismiss_week_news();
@@ -80,10 +74,9 @@ fn the_first_week_has_no_event_and_later_weeks_do() {
 #[test]
 fn gold_rush_doubles_gold_mines_and_ends_with_the_week() {
     let probe = game(Goal::Conquest);
-    let f = factions(&probe);
     // Week 2 a gold rush, week 3 quiet.
     let seed = (0..100_000u64)
-        .find(|&x| roll_event(x, 2, &f) == WeekEvent::GlintingVein && roll_event(x, 3, &f) == WeekEvent::Quiet)
+        .find(|&x| probe.rolled_event(x, 2) == WeekEvent::GlintingVein && probe.rolled_event(x, 3) == WeekEvent::Quiet)
         .unwrap();
     let mut s = game(Goal::Conquest);
     s.scenario.seed = seed;

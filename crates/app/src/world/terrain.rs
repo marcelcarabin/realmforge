@@ -12,6 +12,7 @@ use macroquad::prelude::*;
 use realm_adventure::{Map, Terrain};
 use realm_core::Tile;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 /// Grid cells along one side of a tile.
@@ -90,10 +91,17 @@ pub fn rank(terrain: Terrain) -> u8 {
         Terrain::Hills => 5,
         Terrain::Mountain => 6,
         Terrain::Snow => 7,
+        // Underground kinds only ever meet each other.
+        Terrain::CaveFloor => 8,
+        Terrain::Fungus => 9,
+        Terrain::Rock => 10,
     }
 }
 
-const BY_RANK: [Terrain; 8] = [
+/// How many kinds of ground there are.
+const KINDS: usize = BY_RANK.len();
+
+const BY_RANK: [Terrain; 11] = [
     Terrain::Water,
     Terrain::Swamp,
     Terrain::Sand,
@@ -102,6 +110,9 @@ const BY_RANK: [Terrain; 8] = [
     Terrain::Hills,
     Terrain::Mountain,
     Terrain::Snow,
+    Terrain::CaveFloor,
+    Terrain::Fungus,
+    Terrain::Rock,
 ];
 
 /// The colour a terrain shows from far away: the minimap, and the ground where its texture
@@ -117,32 +128,36 @@ pub fn color(terrain: Terrain) -> Color {
         Terrain::Swamp => rgb(70, 76, 56),
         Terrain::Water => rgb(40, 98, 128),
         Terrain::Mountain => rgb(108, 100, 92),
+        Terrain::CaveFloor => rgb(104, 90, 78),
+        Terrain::Fungus => rgb(54, 104, 104),
+        Terrain::Rock => rgb(34, 28, 30),
     }
 }
 
-/// The kind at a tile, taking the nearest tile's for positions off the map.
-fn kind_near(map: &Map, x: i32, y: i32) -> Terrain {
+/// The kind at a tile, taking the nearest tile's for positions off the layer whose grid
+/// rows are `rows`.
+fn kind_near(map: &Map, rows: &Range<i32>, x: i32, y: i32) -> Terrain {
     let tile = Tile::new(
         x.clamp(0, map.width as i32 - 1),
-        y.clamp(0, map.height as i32 - 1),
+        y.clamp(rows.start, rows.end - 1),
     );
     map.terrain(tile).unwrap_or(Terrain::Grass)
 }
 
 /// Each kind's share of the ground at map point `at`, indexed by rank and summing to one:
 /// tile centres are pure, and kinds hand over to each other between them.
-fn blend(map: &Map, at: Vec2) -> [f32; 8] {
+fn blend(map: &Map, rows: &Range<i32>, at: Vec2) -> [f32; KINDS] {
     let from = at - vec2(0.5, 0.5);
     let cell = from.floor();
     let (tx, ty) = (from.x - cell.x, from.y - cell.y);
-    let mut shares = [0.0f32; 8];
+    let mut shares = [0.0f32; KINDS];
     for (dx, dy, share) in [
         (0, 0, (1.0 - tx) * (1.0 - ty)),
         (1, 0, tx * (1.0 - ty)),
         (0, 1, (1.0 - tx) * ty),
         (1, 1, tx * ty),
     ] {
-        let kind = kind_near(map, cell.x as i32 + dx, cell.y as i32 + dy);
+        let kind = kind_near(map, rows, cell.x as i32 + dx, cell.y as i32 + dy);
         shares[usize::from(rank(kind))] += share;
     }
     let sharp = shares.map(|share| share.powi(SHARPNESS));
@@ -152,7 +167,7 @@ fn blend(map: &Map, at: Vec2) -> [f32; 8] {
 
 /// The opacity for painting the layer of rank `level` over those below it, so that all of
 /// them together show the blend `shares`.
-fn opacity(shares: &[f32; 8], level: usize) -> f32 {
+fn opacity(shares: &[f32; KINDS], level: usize) -> f32 {
     let so_far: f32 = shares[..=level].iter().sum();
     if so_far > 0.0 { shares[level] / so_far } else { 0.0 }
 }
@@ -206,7 +221,7 @@ struct Ground {
     /// Map position of every grid point.
     at: [Vec2; POINTS],
     /// Each grid point's blend of kinds, sampled a little off its place for ragged borders.
-    shares: [[f32; 8]; POINTS],
+    shares: [[f32; KINDS]; POINTS],
     /// The slow changes of light, see [`daylight`].
     light: [Color; POINTS],
     /// How strongly each grid point is verge and road, if a road comes near.
@@ -219,9 +234,10 @@ impl Ground {
             let (x, y) = grid(i);
             vec2(tile.x as f32 + x as f32 / CELLS as f32, tile.y as f32 + y as f32 / CELLS as f32)
         });
+        let rows = map.layer_rows(map.layer_of(tile));
         Ground {
             at,
-            shares: std::array::from_fn(|i| blend(map, warped(at[i], 0.26))),
+            shares: std::array::from_fn(|i| blend(map, &rows, warped(at[i], 0.26))),
             light: std::array::from_fn(|i| daylight(at[i])),
             road: road_cover(map, tile, &at),
         }
@@ -289,6 +305,8 @@ fn paint_of(kind: Terrain) -> Paint {
         Terrain::Hills => rgb(0.62, 0.65, 0.60),
         Terrain::Sand => rgb(0.80, 0.78, 0.76),
         Terrain::Snow => rgb(0.92, 0.93, 0.95),
+        // Solid rock sits well back, so that the open floor reads at a glance.
+        Terrain::Rock => rgb(0.50, 0.48, 0.55),
         _ => WHITE,
     };
     // The mountain painting is squared paving, which reads as a road: bare rock is
@@ -296,7 +314,12 @@ fn paint_of(kind: Terrain) -> Paint {
     let texture = (kind != Terrain::Mountain).then(|| terrain_key(kind));
     // The bog's painting has round pools that line up into a grid when repeated: it is
     // laid thinly, so that the mottling underneath breaks the pattern.
-    let strength = if kind == Terrain::Swamp { 0.55 } else { 1.0 };
+    // The bedrock's painting repeats just as plainly.
+    let strength = match kind {
+        Terrain::Swamp => 0.55,
+        Terrain::Rock => 0.40,
+        _ => 1.0,
+    };
     Paint { texture, tint, strength }
 }
 
@@ -380,6 +403,30 @@ fn grain(art: &Art, patches: &[&Patch], alphas: &[[f32; POINTS]]) {
     }
 }
 
+/// The foot of a cavern wall: shade on the floor just short of the rock and a thin lit
+/// edge where the rock begins, so that what can be walked is plain at any zoom.
+fn ledges(patches: &[Patch]) {
+    let rock = usize::from(rank(Terrain::Rock));
+    let walled: Vec<&Patch> = patches
+        .iter()
+        .filter(|p| p.ground.shares.iter().any(|s| s[rock] > 0.02 && s[rock] < 0.98))
+        .collect();
+    for patch in &walled {
+        patch.paint(None, 1, |i| {
+            let share = patch.ground.shares[i][rock];
+            let shade = if share < 0.5 { smoothstep(0.02, 0.45, share) } else { 0.0 };
+            Color::new(0.0, 0.0, 0.0, shade * 0.62)
+        });
+    }
+    for patch in &walled {
+        patch.paint(None, 1, |i| {
+            let share = patch.ground.shares[i][rock];
+            let lit = (1.0 - (share - 0.62).abs() / 0.2).max(0.0);
+            Color::new(0.86, 0.66, 0.46, lit * 0.38)
+        });
+    }
+}
+
 /// Moving glints on open water, and a broken line of surf along its shores.
 fn shimmer(patches: &[&Patch], time: f32) {
     for patch in patches {
@@ -415,7 +462,7 @@ pub fn ground(art: &Art, cache: &mut GroundCache, map: &Map, tiles: &[(Tile, Rec
     // nothing ever shows through between the layers.
     let floors: Vec<usize> = patches
         .iter()
-        .map(|p| (0..8).find(|&k| p.ground.shares.iter().any(|s| s[k] > 0.004)).unwrap_or(0))
+        .map(|p| (0..KINDS).find(|&k| p.ground.shares.iter().any(|s| s[k] > 0.004)).unwrap_or(0))
         .collect();
     for (level, kind) in BY_RANK.into_iter().enumerate() {
         let mut shown = Vec::new();
@@ -437,6 +484,9 @@ pub fn ground(art: &Art, cache: &mut GroundCache, map: &Map, tiles: &[(Tile, Rec
         }
         if kind == Terrain::Water {
             shimmer(&shown, time);
+        }
+        if kind == Terrain::Rock {
+            ledges(&patches);
         }
     }
     roads(art, &patches);
@@ -520,17 +570,18 @@ mod tests {
         let mut map = Map::filled(2, 1, Terrain::Water);
         map.set_terrain(Tile::new(1, 0), Terrain::Grass);
         let (water, grass) = (usize::from(rank(Terrain::Water)), usize::from(rank(Terrain::Grass)));
-        assert_eq!(blend(&map, vec2(0.5, 0.5))[water], 1.0);
-        assert_eq!(blend(&map, vec2(1.5, 0.5))[grass], 1.0);
-        let between = blend(&map, vec2(1.0, 0.5));
+        assert_eq!(blend(&map, &(0..1), vec2(0.5, 0.5))[water], 1.0);
+        assert_eq!(blend(&map, &(0..1), vec2(1.5, 0.5))[grass], 1.0);
+        let between = blend(&map, &(0..1), vec2(1.0, 0.5));
         assert_eq!((between[water], between[grass]), (0.5, 0.5));
     }
 
     #[test]
     fn painting_the_layers_in_order_gives_back_the_blend() {
-        let shares = [0.2, 0.0, 0.5, 0.0, 0.3, 0.0, 0.0, 0.0];
-        let mut seen = [0.0f32; 8];
-        for level in 0..8 {
+        let mut shares = [0.0f32; KINDS];
+        (shares[0], shares[2], shares[4]) = (0.2, 0.5, 0.3);
+        let mut seen = [0.0f32; KINDS];
+        for level in 0..KINDS {
             let a = opacity(&shares, level);
             seen.iter_mut().for_each(|s| *s *= 1.0 - a);
             seen[level] += a;

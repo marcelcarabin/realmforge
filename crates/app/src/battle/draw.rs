@@ -1,5 +1,7 @@
 //! Renders the battle screen. Reads state only; all input is handled elsewhere.
 
+use super::missile::{self, missile_of, Missile};
+use super::particles;
 use super::siege;
 use super::walls;
 use super::anim::{Tone, FLOAT_SECONDS};
@@ -8,7 +10,7 @@ use super::hud;
 use super::ink::{Face, Pen};
 use super::input::Mode;
 use super::layout::HexLayout;
-use super::paint::{disc, faded, fan, rgb, soft_ellipse};
+use super::paint::{faded, fan, rgb};
 use super::skin;
 use super::text::spell_name;
 use super::theme::Theme;
@@ -262,6 +264,8 @@ fn pose(view: &View, stack: &BattleStack) -> Option<TokenPose> {
             }
         }
     }
+    // A dying stack sinks as it fades.
+    front.y += view.animator.sinking(stack.id) * layout.radius * 0.5;
     let rear = stack.stats.has(Ability::Large).then(|| {
         let step = layout.hex_width();
         match stack.side {
@@ -390,6 +394,7 @@ fn status_marks(stack: &BattleStack, pose: &TokenPose) {
     }
 }
 
+/// A shot in the air, drawn as the creature's missile.
 fn projectile(view: &View) {
     let Some(playing) = view.animator.current() else {
         return;
@@ -407,32 +412,33 @@ fn projectile(view: &View) {
         ) else {
             return;
         };
-        let r = layout.radius;
-        let t = playing.progress();
-        // A glowing shot on a shallow arc, with a fading tail.
-        let along = |t: f32| {
-            let arc = (t * std::f32::consts::PI).sin() * r * 0.9;
-            a.lerp(b, t) - vec2(0.0, r * 0.7 + arc)
+        let kind = view
+            .battle
+            .stack(attacker)
+            .map_or(Missile::Arrow, |s| missile_of(&s.stats));
+        missile::draw(kind, a, b, playing.progress(), layout.radius);
+    }
+}
+
+/// The effects of spells on the stacks they land on.
+fn spell_effects(view: &View) {
+    let layout = &view.screen.hex;
+    for burst in view.animator.bursts() {
+        let Some(spell) = view
+            .battle
+            .spells(burst.side)
+            .iter()
+            .find(|s| s.id == burst.spell)
+        else {
+            continue;
         };
-        for i in (1..9).rev() {
-            let back = (t - i as f32 * 0.028).max(0.0);
-            let share = 1.0 - i as f32 / 9.0;
-            let p = along(back);
-            soft_ellipse(
-                p,
-                Vec2::splat(r * 0.24 * share),
-                0.2,
-                Color::new(1.0, 0.62, 0.2, 0.7 * share),
-            );
-        }
-        let head = along(t);
-        soft_ellipse(
-            head,
-            Vec2::splat(r * 0.46),
-            0.15,
-            Color::new(1.0, 0.75, 0.3, 0.75),
+        particles::draw(
+            particles::style_of(spell),
+            layout,
+            burst.at,
+            burst.seed,
+            burst.progress(),
         );
-        disc(head, r * 0.13, WHITE, skin::GOLD_PALE);
     }
 }
 
@@ -509,6 +515,7 @@ pub fn battlefield(view: &View) {
     highlights(view);
     aim(view);
     standing(view);
+    spell_effects(view);
     aim_line(view);
     floats(view);
     hud::chrome(view);

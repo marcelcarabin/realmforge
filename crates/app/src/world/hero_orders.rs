@@ -8,6 +8,7 @@ use super::widgets::{Ui, TINY};
 use crate::audio::{cue, Sfx};
 use crate::style::{self, CREAM};
 use macroquad::prelude::*;
+use realm_adventure::MapObject;
 use realm_adventure::{daily_movement, Path};
 use realm_core::{Hero, Tile};
 use realm_game::GameSession;
@@ -57,23 +58,30 @@ const TODAY: Color = Color::new(0.80, 1.0, 0.36, 1.0);
 
 /// The numbers on a planned walk: where each day's walking ends, and over the destination
 /// what the walk costs today and what is left (or how many days it takes).
-/// `view` is the map's part of the window: the destination's numbers stay inside it.
-pub fn route_marks(ui: &Ui, hero: &Hero, path: &Path, session: &GameSession, view: Rect, rect: impl Fn(Tile) -> Rect) {
+/// `view` is the map's part of the window: the destination's numbers stay inside it. `to`
+/// is the tile aimed at, and `rect` places a tile, if the layer shown holds it.
+pub fn route_marks(ui: &Ui, hero: &Hero, path: &Path, to: Tile, session: &GameSession, view: Rect, rect: impl Fn(Tile) -> Option<Rect>) {
     let map = &session.world.map;
     let daily = daily_movement(hero);
     let days = route::step_days(map, hero.position, &path.tiles, hero.movement, daily);
-    // A day's walk ends on the step before the next day's first.
+    let end = path.tiles.last().copied();
+    // A day's walk ends on the step before the next day's first. Beside the destination its
+    // plate would sit under the destination's own, which says the days already.
     for (i, pair) in days.windows(2).enumerate() {
-        if pair[0] == pair[1] {
+        let near_end = end.is_some_and(|e| (e.x - path.tiles[i].x).abs() <= 1 && (e.y - path.tiles[i].y).abs() <= 1);
+        if pair[0] == pair[1] || near_end {
             continue;
         }
-        let (r, day) = (rect(path.tiles[i]), pair[0]);
+        let Some(r) = rect(path.tiles[i]) else { continue };
+        let day = pair[0];
         let ink = if day == 0 { TODAY } else { CREAM };
         plate(ui, r.center(), &format!("Day {}", day + 1), ink);
     }
-    let Some(&to) = path.tiles.last() else { return };
+    if path.tiles.is_empty() {
+        return;
+    }
     let s = route::summary(map, hero.position, &path.tiles, hero.movement, daily);
-    let r = rect(to);
+    let Some(r) = rect(to) else { return };
     let ink = if s.days <= 1 { TODAY } else { CREAM };
     let y = (r.y - ui.s(12.0)).max(view.y + ui.s(16.0));
     plate(ui, vec2(r.center().x, y), &route::label(s), ink);
@@ -142,10 +150,63 @@ pub fn order(session: &mut GameSession, state: &mut AdventureState, action: Pane
     }
 }
 
+/// The nearest treasure the first hero can only get to by boat.
+pub fn island_course(session: &GameSession) -> Option<Tile> {
+    let me = session.world.current_player;
+    let hero = session.world.heroes.iter().find(|h| h.owner == me)?;
+    let costs = realm_adventure::travel_costs(&session.world, hero.id);
+    let mut walking = session.world.clone();
+    walking.objects.retain(|_, o| *o != MapObject::Boat);
+    if let Some(h) = walking.hero_mut(hero.id) {
+        h.position = session.towns.iter().find(|t| t.owner == Some(me))?.position;
+    }
+    let ashore = realm_adventure::travel_costs(&walking, hero.id);
+    session
+        .world
+        .objects
+        .iter()
+        .filter(|(_, o)| matches!(o, MapObject::Chest { .. } | MapObject::Pile { .. } | MapObject::Mine { .. }))
+        .filter(|(at, _)| !ashore.contains_key(at))
+        .filter_map(|(&at, _)| Some((*costs.get(&at)?, at)))
+        .min()
+        .map(|(_, at)| at)
+}
+
+/// The Deepway mouth nearest the first hero, on the same layer.
+fn nearest_deepway(session: &GameSession) -> Option<Tile> {
+    let map = &session.world.map;
+    let at = session.world.heroes.iter().find(|h| h.owner == session.world.current_player)?.position;
+    session
+        .world
+        .objects
+        .iter()
+        .filter(|(&t, o)| matches!(o, MapObject::Deepway { .. }) && map.layer_of(t) == map.layer_of(at))
+        .map(|(&t, _)| t)
+        .min_by_key(|t| ((t.x - at.x).abs().max((t.y - at.y).abs()), *t))
+}
+
+/// The boat nearest the first hero.
+fn nearest_boat(session: &GameSession) -> Option<Tile> {
+    let me = session.world.current_player;
+    let hero = session.world.heroes.iter().find(|h| h.owner == me)?;
+    let at = hero.position;
+    session
+        .world
+        .objects
+        .iter()
+        .filter(|(_, o)| **o == MapObject::Boat)
+        .map(|(&t, _)| t)
+        .min_by_key(|t| ((t.x - at.x).abs().max((t.y - at.y).abs()), *t))
+}
+
 /// For the `REALMFORGE_DEMO=route` and `walk` self-checks: somewhere two days' (or one
-/// day's) walk from the first hero.
+/// day's) walk from the first hero. For the sailing ones, the boat or the island.
 pub fn demo_route(session: &GameSession) -> Option<Tile> {
     let days = match std::env::var("REALMFORGE_DEMO").ok()?.as_str() {
+        "sail" => return island_course(session),
+        "sail-shore" => return nearest_boat(session),
+        // Into the Deepway beside the hero.
+        "underground-gate" => return nearest_deepway(session),
         "route" => 2,
         "walk" => 1,
         _ => return None,

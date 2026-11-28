@@ -4,6 +4,7 @@
 //!
 //! Plots are given as shares of the picture, so the town keeps its composition at any size.
 
+use super::shipyard;
 use super::backdrop;
 use super::cards;
 use super::inspect::{self, Card};
@@ -33,7 +34,7 @@ const fn plot(key: &'static str, x: f32, y: f32, w: f32, h: f32) -> Plot {
 }
 
 /// Every plot, back to front: nearer plots are lower and drawn over those behind.
-pub const PLOTS: [Plot; 15] = [
+pub const PLOTS: [Plot; 16] = [
     plot("dwelling_4", 0.108, 0.545, 0.205, 0.390),
     plot("dwelling_7", 0.884, 0.550, 0.225, 0.480),
     plot("mage", 0.280, 0.575, 0.190, 0.460),
@@ -43,6 +44,8 @@ pub const PLOTS: [Plot; 15] = [
     plot("dwelling_6", 0.868, 0.762, 0.255, 0.345),
     // In front of the great sanctum's left wing, between it and the keep.
     plot("rumor_hall", 0.745, 0.765, 0.105, 0.215),
+    // Its mirror, left of the keep.
+    plot("shipyard", 0.255, 0.770, 0.130, 0.200),
     plot("forge", 0.470, 0.800, 0.150, 0.190),
     plot("market", 0.690, 0.836, 0.230, 0.255),
     plot("tavern", 0.362, 0.848, 0.160, 0.222),
@@ -65,6 +68,7 @@ pub fn plot_key(effect: &BuildingEffect) -> Option<String> {
         BuildingEffect::ForgeYard => "forge".into(),
         BuildingEffect::DwellingUpgrade { .. } => return None,
         BuildingEffect::Ledger => "rumor_hall".into(),
+        BuildingEffect::Shipyard => "shipyard".into(),
     })
 }
 
@@ -119,7 +123,12 @@ fn placed<'a>(session: &'a GameSession, town: &'a Town) -> Vec<Placed<'a>> {
                 && !town.built_today;
             let here = built.or_else(|| {
                 ghost
-                    .then(|| content.buildings.iter().find(|b| on(b, plot.key) && can_build(town, &b.id, &stock, &rules).is_ok()))
+                    .then(|| {
+                        content.buildings.iter().find(|b| {
+                            // A shipyard is only ever offered to a town by the water.
+                            on(b, plot.key) && shipyard::offered(session, town, b) && can_build(town, &b.id, &stock, &rules).is_ok()
+                        })
+                    })
                     .flatten()
             });
             let tier = match here.map(|b| b.effect) {
@@ -277,6 +286,7 @@ fn hint(content: &Content, faction: &FactionId, placed: &Placed) -> String {
         BuildingEffect::ForgeYard => "Click to buy war machines".to_string(),
         BuildingEffect::Fort { .. } | BuildingEffect::Fortification { .. } => "Click for the defences".to_string(),
         BuildingEffect::Ledger => "Click for the Whisper Ledger".to_string(),
+        BuildingEffect::Shipyard => "Click to build a boat".to_string(),
         BuildingEffect::DwellingUpgrade { .. } => String::new(),
     }
 }
@@ -341,6 +351,8 @@ fn action(session: &GameSession, town: &Town, placed: &Placed) -> Option<Action>
             Action::Card(Box::new(defences_card(session, town, building)))
         }
         BuildingEffect::Ledger => Action::Ledger,
+        // The build list holds the "Build boat" button.
+        BuildingEffect::Shipyard => Action::Build,
         BuildingEffect::DwellingUpgrade { .. } => return None,
     })
 }
@@ -466,6 +478,24 @@ mod tests {
     fn the_keep_is_the_largest() {
         let keep = PLOTS.iter().find(|p| p.key == "keep").unwrap();
         assert!(PLOTS.iter().all(|p| p.w * p.h <= keep.w * keep.h));
+    }
+
+    #[test]
+    fn only_a_town_by_the_water_shows_a_shipyard_to_build() {
+        use realm_adventure::Terrain;
+        use realm_core::{Controller, Tile};
+        let mut s = crate::world::flow::tests::session(&[Controller::Human, Controller::Human]);
+        let (id, at) = s.towns.iter().find(|t| t.owner == Some(s.world.current_player)).map(|t| (t.id, t.position)).unwrap();
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                s.world.map.set_terrain(Tile::new(at.x + dx, at.y + dy), Terrain::Grass);
+            }
+        }
+        s.world.players[0].resources.timber = 100;
+        let shows = |s: &GameSession| placed(s, s.town(id).unwrap()).iter().any(|p| p.plot.key == "shipyard");
+        assert!(!shows(&s), "inland");
+        s.world.map.set_terrain(Tile::new(at.x + 2, at.y), Terrain::Water);
+        assert!(shows(&s), "by the water");
     }
 
     #[test]

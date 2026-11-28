@@ -13,7 +13,7 @@ fn game_at(controllers: [Controller; 2], difficulty: Difficulty) -> GameSession 
         .enumerate()
         .map(|(i, (&controller, f))| PlayerSetup { name: format!("P{i}"), faction: f.id.clone(), controller })
         .collect();
-    GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 11, difficulty, goal: Default::default() }).expect("starts")
+    GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 11, difficulty, goal: Default::default(), underground: Default::default(), water: Default::default() }).expect("starts")
 }
 
 fn human() -> GameSession {

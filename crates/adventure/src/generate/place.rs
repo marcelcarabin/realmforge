@@ -1,5 +1,8 @@
 //! Putting objects on the landscape and checking the result is playable.
 
+mod deep;
+
+use super::sea::Sea;
 use super::terrain::{
     all_tiles, chebyshev, land_route, landscape, lay_roads, random_tile, square, town_sites,
 };
@@ -101,10 +104,12 @@ pub(super) fn attempt(
     params: MapParams,
     pool: &[UnitId],
     relics: &[(ArtifactId, u8)],
+    underground: bool,
+    water: super::Water,
     rng: &mut ChaCha8Rng,
 ) -> Option<GeneratedMap> {
     let towns = town_sites(params.width, params.height, params.players, rng);
-    let mut map = landscape(params.width, params.height, &towns, rng);
+    let (mut map, seas) = landscape(params.width, params.height, &towns, water, rng);
     let starts: Vec<Tile> = towns.iter().map(|t| Tile::new(t.x, t.y + 1)).collect();
     let routes = match towns.as_slice() {
         [only] => {
@@ -119,6 +124,7 @@ pub(super) fn attempt(
         objects: HashMap::new(),
         towns,
         starts,
+        seas,
         pool,
         rng,
     };
@@ -130,6 +136,8 @@ pub(super) fn attempt(
     builder.near_mines()?;
     builder.far_mines(params.players)?;
     builder.chokepoint_guards(&routes)?;
+    builder.islands()?;
+    builder.moorings()?;
     let area = (params.width * params.height) as usize;
     builder.treasures(area)?;
     builder.portals(area);
@@ -138,8 +146,12 @@ pub(super) fn attempt(
     if !builder.playable() {
         return None;
     }
-    // Laid last, once the map stands, so that a seed's other objects stay where they are.
+    // Laid once the surface stands, so that a seed's earlier objects stay where they are, and
+    // before the underground is dug, so that they all lie under the open sky.
     builder.landmarks(area);
+    if underground {
+        builder.underground(relics)?;
+    }
     Some(GeneratedMap {
         map: builder.map,
         objects: builder.objects,
@@ -153,6 +165,7 @@ struct Builder<'a> {
     objects: HashMap<Tile, MapObject>,
     towns: Vec<Tile>,
     starts: Vec<Tile>,
+    seas: Vec<Sea>,
     pool: &'a [UnitId],
     rng: &'a mut ChaCha8Rng,
 }
@@ -186,9 +199,15 @@ impl Builder<'_> {
         (0..self.towns.len()).min_by_key(|&i| chebyshev(at, self.towns[i]))
     }
 
-    /// Open, road-free land with a clear ring of two tiles to any other object.
+    fn on_island(&self, at: Tile) -> bool {
+        self.seas.iter().any(|s| s.on_island(at))
+    }
+
+    /// Open, road-free land off the islands, with a clear ring of two tiles to any other
+    /// object.
     fn is_free(&self, at: Tile) -> bool {
         self.map.passable(at)
+            && !self.on_island(at)
             && !self.map.has_road(at)
             && self.starts.iter().all(|&s| chebyshev(at, s) > 1)
             && !self.crowded(at, None)
@@ -365,6 +384,79 @@ impl Builder<'_> {
             .filter(|o| matches!(o, MapObject::Guard { .. }))
             .count();
         (guards >= self.towns.len()).then_some(())
+    }
+
+    /// A guarded hoard on every island. The home seas' islands all hold the same; the
+    /// others hold a mine.
+    fn islands(&mut self) -> Option<()> {
+        let kinds = ResourceKind::ALL;
+        let home_kind = kinds[self.rng.gen_range(1..kinds.len())];
+        let home_guard = self.guard_of(&RARE_MINE_WATCH);
+        let home_pile = self.new_pile(home_kind);
+        let home_gold = 250 * self.rng.gen_range(5..=7);
+        for sea in self.seas.clone() {
+            if sea.home {
+                let chest = MapObject::Chest { gold: home_gold };
+                self.hoard(sea, chest, home_pile.clone(), home_guard.clone())?;
+            } else {
+                let kind = [
+                    ResourceKind::Gold,
+                    ResourceKind::Aether,
+                    ResourceKind::Glimmer,
+                    ResourceKind::Brimsalt,
+                ][self.rng.gen_range(0..4)];
+                let guard = self.guard_of(&GOLD_MINE_WATCH);
+                let chest = MapObject::Chest {
+                    gold: 250 * self.rng.gen_range(6..=10),
+                };
+                self.hoard(sea, MapObject::Mine { kind, owner: None }, chest, guard)?;
+            }
+        }
+        Some(())
+    }
+
+    /// Lays `prize` in the middle of the sea's island, `guard` beside it and `extra`
+    /// somewhere else on the island.
+    fn hoard(
+        &mut self,
+        sea: Sea,
+        prize: MapObject,
+        extra: MapObject,
+        guard: MapObject,
+    ) -> Option<()> {
+        let middle = sea.center;
+        self.objects.insert(middle, prize);
+        let spots: Vec<Tile> = middle
+            .neighbors()
+            .into_iter()
+            .filter(|&t| sea.on_island(t) && self.map.passable(t))
+            .collect();
+        let post = *spots.choose(self.rng)?;
+        self.objects.insert(post, guard);
+        let rest: Vec<Tile> = square(middle, sea.radius)
+            .filter(|&t| sea.on_island(t) && chebyshev(t, post) > 1 && t != middle)
+            .collect();
+        let spare = *rest.choose(self.rng)?;
+        self.objects.insert(spare, extra);
+        Some(())
+    }
+
+    /// An abandoned boat on the mainland shore of every open sea.
+    fn moorings(&mut self) -> Option<()> {
+        let first = *self.starts.first()?;
+        let mainland = self.flood(first, false);
+        for sea in self.seas.clone().into_iter().filter(|s| !s.home) {
+            let shore: Vec<Tile> = square(sea.center, sea.radius + 1)
+                .filter(|&t| {
+                    self.map.is_water(t)
+                        && t.neighbors().iter().any(|n| mainland.contains(n))
+                        && !t.neighbors().iter().any(|n| self.objects.contains_key(n))
+                })
+                .collect();
+            let at = *shore.choose(self.rng)?;
+            self.objects.insert(at, MapObject::Boat);
+        }
+        Some(())
     }
 
     /// Piles, chests and shrines. Fails if not even one of each fits.
@@ -702,7 +794,27 @@ impl Builder<'_> {
         seen
     }
 
-    /// All starts connected by land, nothing sealed off, starting mines free to take.
+    /// Tiles a hero could get to from `from` with a boat wherever one is wanted.
+    fn flood_by_sea(&self, from: Tile) -> HashSet<Tile> {
+        let mut seen = HashSet::from([from]);
+        let mut queue = VecDeque::from([from]);
+        while let Some(at) = queue.pop_front() {
+            for n in at.neighbors() {
+                let open = matches!(
+                    self.objects.get(&n),
+                    None | Some(MapObject::Guard { .. } | MapObject::Boat)
+                );
+                let ground = self.map.passable(n) || self.map.is_water(n);
+                if open && ground && seen.insert(n) {
+                    queue.push_back(n);
+                }
+            }
+        }
+        seen
+    }
+
+    /// All starts connected by land, nothing sealed off (the islands excepted, which lie
+    /// across the water), starting mines free to take.
     fn playable(&self) -> bool {
         let Some(&first) = self.starts.first() else {
             return false;
@@ -710,8 +822,11 @@ impl Builder<'_> {
         let touches =
             |land: &HashSet<Tile>, at: Tile| at.neighbors().iter().any(|n| land.contains(n));
         let land = self.flood(first, false);
+        let by_sea = self.flood_by_sea(first);
         let connected = self.starts.iter().all(|s| land.contains(s))
-            && self.objects.keys().all(|&at| touches(&land, at))
+            && self.objects.keys().all(|&at| {
+                touches(&land, at) || (self.on_island(at) && touches(&by_sea, at))
+            })
             // Towns must also be connected by terrain alone.
             && self.towns.iter().all(|&t| land_route(&self.map, first, t).is_some() || t == first);
         connected

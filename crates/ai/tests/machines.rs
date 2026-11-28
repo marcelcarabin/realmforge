@@ -14,7 +14,7 @@ fn forge_game(gold: i64) -> (GameSession, HeroId) {
         .take(2)
         .map(|f| PlayerSetup { name: f.name.clone(), faction: f.id.clone(), controller: Controller::Computer })
         .collect();
-    let setup = NewGame { players, size: MapSize::Small, seed: 11, difficulty: Default::default(), goal: Default::default() };
+    let setup = NewGame { water: Default::default(), underground: None, players, size: MapSize::Small, seed: 11, difficulty: Default::default(), goal: Default::default() };
     let mut s = GameSession::new_game(content, &setup).expect("game starts");
     let town = s.towns.iter().find(|t| t.owner == Some(PlayerId(0))).expect("town").id;
     let gate = s.town(town).expect("town").position;
@@ -22,7 +22,10 @@ fn forge_game(gold: i64) -> (GameSession, HeroId) {
         s.towns[town.0 as usize].built.push(BuildingId::new(b));
     }
     let hero = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).expect("hero").id;
-    s.world.hero_mut(hero).expect("hero").position = gate;
+    let h = s.world.hero_mut(hero).expect("hero");
+    h.position = gate;
+    // Spent for the day, so that it is still at home when the town is run.
+    h.movement = 0;
     s.world.players[0].resources.gold = gold;
     (s, hero)
 }

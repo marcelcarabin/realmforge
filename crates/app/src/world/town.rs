@@ -1,6 +1,7 @@
 //! The town screen: the view of the town and its armies, with construction, recruiting and
 //! hiring beside it. The layout follows the window's shape.
 
+use super::shipyard;
 use super::cards::{self, Count};
 use super::inspect;
 use super::format::{building_name, cost_text, error_text, max_recruit, resource_name};
@@ -61,6 +62,7 @@ impl TownState {
 
 enum Command {
     Build(BuildingId),
+    BuildBoat,
     Recruit(UnitId, u32),
     Hire,
     BuyMachine(HeroId, MachineKind),
@@ -290,6 +292,7 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
     };
     let result = match command {
         Command::Build(building) => session.build(town, &building).map(|()| None),
+        Command::BuildBoat => session.build_boat(town).map(|_| Some("A new boat floats by the town.".to_string())),
         Command::Recruit(unit, count) => session.recruit(town, &unit, count).map(|()| {
             state.town.counts.remove(&unit);
             None
@@ -608,6 +611,7 @@ pub(super) fn effect_lines(session: &GameSession, town: TownId, building: &Build
             let names: Vec<_> = spells.iter().map(|s| s.name.as_str()).collect();
             vec![format!("Teaches {}", names.join(" and "))]
         }
+        BuildingEffect::Shipyard => shipyard::words(),
         BuildingEffect::Market => vec!["Trade one resource for another; more markets, better rates".to_string()],
         BuildingEffect::ForgeYard => {
             let mut lines = vec!["Sells war machines to a hero in town:".to_string()];
@@ -664,6 +668,8 @@ fn building_card(
     ui.text_fit(&building.name, x, r.y + ui.s(19.0), TINY, name_colour, width);
     let mut pressed = false;
     match state {
+        // A built shipyard has its "Build boat" button there instead.
+        Standing::Built if building.effect == BuildingEffect::Shipyard => {}
         Standing::Built => {
             // A fort says what it is worth.
             let fort = match building.effect {
@@ -681,13 +687,15 @@ fn building_card(
             }
         }
         Standing::Ready | Standing::Waiting(_) => {
-            cost_row(ui, &building.cost, stock, x - ui.s(1.0), r.y + ui.s(34.0));
+            // A long list makes short cards: the price moves up and the button shrinks.
+            let (price, button_h, under) = if r.h < ui.s(72.0) { (30.0, 20.0, 2.0) } else { (34.0, 24.0, 4.0) };
+            cost_row(ui, &building.cost, stock, x - ui.s(1.0), r.y + ui.s(price));
             let ready = *state == Standing::Ready;
             let label = match state {
                 Standing::Waiting(label) => label,
                 _ => "Build",
             };
-            let button = snap(Rect::new(r.right() - ui.s(92.0), r.bottom() - ui.s(28.0), ui.s(86.0), ui.s(24.0)));
+            let button = snap(Rect::new(r.right() - ui.s(92.0), r.bottom() - ui.s(button_h + under), ui.s(86.0), ui.s(button_h)));
             pressed = ui.soft_button(button, label, ready);
         }
         Standing::Locked(missing) => {
@@ -713,7 +721,8 @@ fn building_card(
 
 fn build_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Option<Command> {
     let content = &session.content;
-    let offered = offered_buildings(content, town);
+    let mut offered = offered_buildings(content, town);
+    offered.retain(|b| shipyard::offered(session, town, b));
     let lines = offered.len().div_ceil(2).max(1);
     let pitch = (area.h / lines as f32).min(84.0);
     let card_w = (area.w - 6.0) / 2.0;
@@ -728,6 +737,9 @@ fn build_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Op
         let state = standing(town, building, &check);
         if building_card(ui, content, town, building, &state, &stock, r) {
             command = Some(Command::Build(building.id.clone()));
+        }
+        if shipyard::boat_button(ui, session, town, building, r) {
+            command = Some(Command::BuildBoat);
         }
         inspect::offer(ui, r, || {
             let mut card = cards::building(session, town, building, effect_lines(session, town.id, building));

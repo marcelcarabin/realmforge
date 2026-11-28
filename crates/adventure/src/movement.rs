@@ -2,6 +2,7 @@
 
 use crate::fog::hero_sight;
 use crate::landmarks::Lesson;
+use crate::map::TravelStep;
 use crate::object::{guard_covering, AttributeKind, MapObject};
 use crate::path::Path;
 use crate::world::World;
@@ -70,6 +71,16 @@ pub enum AdventureEvent {
     EnterTown {
         hero: HeroId,
         town: TownId,
+    },
+    /// The hero boarded the boat on `tile`. Boarding takes the rest of the day.
+    Embarked {
+        hero: HeroId,
+        tile: Tile,
+    },
+    /// The hero went ashore, leaving the boat on `boat`. Landing takes the rest of the day.
+    Disembarked {
+        hero: HeroId,
+        boat: Tile,
     },
     Teleported {
         hero: HeroId,
@@ -181,6 +192,10 @@ impl World {
         let mut events = Vec::new();
         let target = path.tiles.last().copied();
         for &next in &path.tiles {
+            // A path through a Deepway names its far mouth too: the hero is there already.
+            if self.hero(hero).is_some_and(|h| h.position == next) {
+                continue;
+            }
             if !self.step(hero, next, target, &mut events) {
                 break;
             }
@@ -205,7 +220,11 @@ impl World {
             hero: id,
             tile: next,
         };
-        let Some(cost) = self.map.step_cost(from, next) else {
+        let Some(travel) = self
+            .map
+            .travel_step(from, next)
+            .filter(|_| self.berth_free(from, next))
+        else {
             events.push(blocked);
             return false;
         };
@@ -214,7 +233,7 @@ impl World {
             events.push(blocked);
             return false;
         }
-        if cost > movement {
+        if travel.needed() > movement {
             events.push(AdventureEvent::OutOfMovement { hero: id });
             return false;
         }
@@ -229,18 +248,18 @@ impl World {
             .get(&next)
             .is_some_and(|o| o.neutral().is_some())
         {
-            self.spend(id, cost);
+            self.spend(id, travel);
             events.push(battle(next, Foe::Guard));
             return false;
         }
         if let Some((enemy, _)) = other {
-            self.spend(id, cost);
+            self.spend(id, travel);
             events.push(battle(next, Foe::Hero(enemy)));
             return false;
         }
         let guard = guard_covering(&self.map, &self.objects, next, target);
         if let Some(guard) = guard {
-            self.spend(id, cost);
+            self.spend(id, travel);
             if !self.objects.contains_key(&next) {
                 self.place(id, from, next, events);
             }
@@ -248,14 +267,42 @@ impl World {
             return false;
         }
 
-        self.spend(id, cost);
+        self.spend(id, travel);
         self.place(id, from, next, events);
-        !self.interact(id, owner, next, events)
+        !self.interact(id, owner, next, events) && !travel.ends_day
     }
 
-    fn spend(&mut self, id: HeroId, cost: i32) {
+    /// Water is entered only by boarding the boat there (from land) or, aboard one, where
+    /// no other boat lies.
+    fn berth_free(&self, from: Tile, to: Tile) -> bool {
+        if !self.map.is_water(to) {
+            return true;
+        }
+        let boat = self.objects.get(&to) == Some(&MapObject::Boat);
+        boat != self.map.is_water(from)
+    }
+
+    fn spend(&mut self, id: HeroId, travel: TravelStep) {
         if let Some(hero) = self.hero_mut(id) {
-            hero.movement -= cost;
+            hero.movement = travel.left_after(hero.movement);
+        }
+    }
+
+    /// Takes the boarded boat off the map, or leaves it behind on landing.
+    fn change_boats(&mut self, id: HeroId, from: Tile, to: Tile, events: &mut Vec<AdventureEvent>) {
+        match (self.map.is_water(from), self.map.is_water(to)) {
+            (false, true) => {
+                self.objects.remove(&to);
+                events.push(AdventureEvent::Embarked { hero: id, tile: to });
+            }
+            (true, false) => {
+                self.leave_boat(from);
+                events.push(AdventureEvent::Disembarked {
+                    hero: id,
+                    boat: from,
+                });
+            }
+            _ => {}
         }
     }
 
@@ -267,6 +314,7 @@ impl World {
         let (owner, sight) = (hero.owner, hero_sight(hero));
         self.reveal(owner, to, sight);
         events.push(AdventureEvent::Moved { hero: id, from, to });
+        self.change_boats(id, from, to, events);
     }
 
     /// Resolves the object the hero just stepped onto. Returns true if there was one.
@@ -319,7 +367,11 @@ impl World {
             MapObject::Shrine { attribute, amount } => {
                 events.push(self.visit_shrine(id, at, attribute, amount))
             }
-            MapObject::Portal { to } => self.teleport(id, at, to, events),
+            MapObject::Portal { to } => {
+                self.teleport(id, at, to, events);
+            }
+            // The walk goes on from the far mouth, unless something met on the way stops it.
+            MapObject::Deepway { to } => return !self.teleport(id, at, to, events),
             MapObject::Lair {
                 unit,
                 available,
@@ -393,8 +445,9 @@ impl World {
                 tile: at,
                 line,
             }),
-            // Guards are fought before they can be stepped on.
-            MapObject::Guard { .. } => {}
+            // Guards are fought before they can be stepped on, and a boat is boarded,
+            // not visited.
+            MapObject::Guard { .. } | MapObject::Boat => {}
         }
         true
     }
@@ -457,14 +510,21 @@ impl World {
     }
 
     /// Moves a hero through a portal. A hero waiting at the exit blocks it (friend) or is
-    /// attacked (enemy); a guard watching the exit attacks on arrival.
-    fn teleport(&mut self, id: HeroId, from: Tile, to: Tile, events: &mut Vec<AdventureEvent>) {
+    /// attacked (enemy); a guard watching the exit attacks on arrival. Returns true if the
+    /// hero came through and nothing waited there.
+    fn teleport(
+        &mut self,
+        id: HeroId,
+        from: Tile,
+        to: Tile,
+        events: &mut Vec<AdventureEvent>,
+    ) -> bool {
         if !self.map.passable(to) {
             events.push(AdventureEvent::Blocked { hero: id, tile: to });
-            return;
+            return false;
         }
         let Some(owner) = self.hero(id).map(|h| h.owner) else {
-            return;
+            return false;
         };
         if let Some((other, theirs)) = self.hero_at(to).map(|h| (h.id, h.owner)) {
             events.push(if theirs == owner {
@@ -476,7 +536,7 @@ impl World {
                     foe: Foe::Hero(other),
                 }
             });
-            return;
+            return false;
         }
         let mut sight = crate::fog::HERO_SIGHT;
         if let Some(hero) = self.hero_mut(id) {
@@ -491,6 +551,8 @@ impl World {
                 tile: guard,
                 foe: Foe::Guard,
             });
+            return false;
         }
+        true
     }
 }
