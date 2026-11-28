@@ -63,9 +63,12 @@ pub fn route_marks(ui: &Ui, hero: &Hero, path: &Path, session: &GameSession, vie
     let map = &session.world.map;
     let daily = daily_movement(hero);
     let days = route::step_days(map, hero.position, &path.tiles, hero.movement, daily);
-    // A day's walk ends on the step before the next day's first.
+    let end = path.tiles.last().copied();
+    // A day's walk ends on the step before the next day's first. Beside the destination its
+    // plate would sit under the destination's own, which says the days already.
     for (i, pair) in days.windows(2).enumerate() {
-        if pair[0] == pair[1] {
+        let near_end = end.is_some_and(|e| (e.x - path.tiles[i].x).abs() <= 1 && (e.y - path.tiles[i].y).abs() <= 1);
+        if pair[0] == pair[1] || near_end {
             continue;
         }
         let (r, day) = (rect(path.tiles[i]), pair[0]);
