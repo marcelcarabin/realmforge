@@ -11,6 +11,7 @@ mod format;
 mod map_draw;
 mod market;
 mod menu;
+mod realm;
 mod minimap;
 mod paint;
 mod route;

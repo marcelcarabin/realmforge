@@ -5,6 +5,7 @@ use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
 use super::fog::{self, FogLayer};
+use super::realm::{self, RealmAction};
 use super::widgets::{layout_scale, snap, Ui, BODY, HEADING, TINY};
 use super::{flow, format, go, map_draw, paint, route, saves, spells, terrain, Game};
 use crate::style::{self, CREAM, TAN};
@@ -50,6 +51,8 @@ pub struct AdventureState {
     pub leaving: bool,
     /// The chosen hero's spellbook is open over the map.
     reading: bool,
+    /// The realm overview is open over the map.
+    surveying: bool,
 }
 
 impl AdventureState {
@@ -535,7 +538,7 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
         "Click a tile to plan, again to march",
         "Drag, arrow keys or edges to scroll",
         "Wheel to zoom, minimap to jump",
-        "E or Enter ends the turn, S saves",
+        "E ends the turn, S saves, R realm",
     ];
     let hints_w = HINTS.iter().map(|h| ui.width_of(h, TINY)).fold(0.0, f32::max);
     let page = Rect::new(
@@ -555,6 +558,28 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     for (i, hint) in HINTS.into_iter().enumerate() {
         ui.text(hint, page.right() + ui.s(14.0), line_y(i), TINY, style::faded(TAN, 0.85));
     }
+}
+
+/// The map at rest with the realm overview over it.
+fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
+    let pointer = ui.shield();
+    let view = map_view(ui.scale);
+    let px = state.camera.tile_px(ui.scale);
+    draw_map(ui, session, state, view, px);
+    draw_veil(session, state, view, px);
+    draw_surround(ui, session, state, view, px);
+    adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y));
+    ui.unshield(pointer);
+    match realm::overview(ui, session) {
+        Some(RealmAction::Close) => {}
+        Some(RealmAction::Show(tile, hero)) => match hero {
+            Some(id) => state.select(session, id),
+            None => state.camera.center_on(tile),
+        },
+        None => return,
+    }
+    state.surveying = false;
+    cue(Sfx::Page);
 }
 
 /// The map at rest with the chosen hero's spellbook over it. Nothing beneath answers, and
@@ -607,6 +632,10 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         read_spellbook(ui, session, state);
         return;
     }
+    if state.surveying {
+        survey_realm(ui, session, state);
+        return;
+    }
     let view = map_view(ui.scale);
     minimap_input(ui, state, minimap_of(session));
     let clicked = map_input(ui, state, view, state.camera.tile_px(ui.scale));
@@ -627,6 +656,8 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     let action = action.or_else(|| {
         if is_key_pressed(KeyCode::E) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
             Some(PanelAction::EndTurn)
+        } else if is_key_pressed(KeyCode::R) {
+            Some(PanelAction::Realm)
         } else if save_tapped {
             Some(PanelAction::Save)
         } else {
@@ -640,6 +671,10 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         Some(PanelAction::EndTurn) => end_turn(app, state),
         Some(PanelAction::Save) => save_game(app),
         Some(PanelAction::OpenTown(id)) => go(app, Screen::Town(id)),
+        Some(PanelAction::Realm) => {
+            state.surveying = true;
+            cue(Sfx::Page);
+        }
         Some(PanelAction::Spellbook) => {
             state.reading = true;
             cue(Sfx::Page);

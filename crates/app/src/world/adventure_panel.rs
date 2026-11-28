@@ -18,6 +18,7 @@ const LIST_ROWS: usize = 5;
 pub enum PanelAction {
     OpenTown(TownId),
     Spellbook,
+    Realm,
     Save,
     Menu,
     EndTurn,
@@ -101,11 +102,14 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     }
 
     let bottom = (area.h / ui.scale).round();
-    if ui.button(at(ui, area, left, bottom - 108.0, 151.0, 38.0), "Save (S)", true) {
+    if ui.button(at(ui, area, left, bottom - 108.0, 100.0, 38.0), "Save", true) {
         action = Some(PanelAction::Save);
     }
-    let menu_label = if state.leaving { "Really leave?" } else { "Menu" };
-    if ui.button(at(ui, area, right, bottom - 108.0, 151.0, 38.0), menu_label, true) {
+    if ui.button(at(ui, area, left + 106.0, bottom - 108.0, 100.0, 38.0), "Realm", true) {
+        action = Some(PanelAction::Realm);
+    }
+    let menu_label = if state.leaving { "Leave?" } else { "Menu" };
+    if ui.button(at(ui, area, left + 212.0, bottom - 108.0, 100.0, 38.0), menu_label, true) {
         action = Some(PanelAction::Menu);
     }
     let end = at(ui, area, left, bottom - 63.0, 312.0, 48.0);
