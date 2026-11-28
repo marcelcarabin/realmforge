@@ -26,6 +26,8 @@ pub const GUARD_CAP: u32 = 80;
 pub const WANDERING_STACKS: usize = 3;
 /// Creatures in each stack of a Wandering Host.
 pub const WANDERING_COUNT: RangeInclusive<u32> = 6..=12;
+/// Highest creature tier a Swarm week may breed.
+pub const SWARM_MAX_TIER: u8 = 3;
 /// Highest creature tier a Wandering Host draws from.
 pub const WANDERING_MAX_TIER: u8 = 3;
 /// Tiles a Wandering Host keeps from every town and hero.
@@ -246,7 +248,9 @@ impl GameSession {
     /// The event this game's table gives `week` for `seed`, as [`roll_event`] draws it.
     pub fn rolled_event(&self, seed: u64, week: u32) -> WeekEvent {
         let factions: Vec<FactionId> = self.content.factions.iter().map(|f| f.id.clone()).collect();
-        let units: Vec<UnitId> = self.content.units.iter().map(|u| u.id.clone()).collect();
+        // Only the common creatures swarm: a top-tier breed tripling in a week would decide games.
+        let units: Vec<UnitId> =
+            self.content.units.iter().filter(|u| u.tier <= SWARM_MAX_TIER).map(|u| u.id.clone()).collect();
         roll_event(seed, week, &self.content.weeks, &factions, &units)
     }
 
