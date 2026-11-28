@@ -1,7 +1,7 @@
 //! Walking one hero from prize to prize.
 
 use crate::threats::Threats;
-use crate::{settle_battle, sites, targets, towns};
+use crate::{settle_battle, sites, spells, targets, towns};
 use realm_adventure::MapObject;
 use realm_core::{HeroId, Tile};
 use realm_game::GameSession;
@@ -9,16 +9,22 @@ use realm_game::GameSession;
 /// Most walks one hero starts in one call; a backstop against going round in circles.
 const MAX_WALKS: u32 = 24;
 
-/// Spends the hero's movement. False if it ran into a battle a human must fight.
+/// Spends the hero's movement, first casting its way home if a town needs it, and taking a
+/// tailwind when its march runs short. False if it ran into a battle a human must fight.
 pub(crate) fn play_hero(session: &mut GameSession, hero: HeroId, threats: &Threats) -> bool {
+    if spells::rush_home(session, hero, threats) {
+        return true;
+    }
     for _ in 0..MAX_WALKS {
         let player = session.world.current_player;
         // The hero may have fallen in its last fight.
-        let Some(before) = session
-            .world
-            .hero(hero)
-            .filter(|h| h.owner == player && h.movement > 0)
-        else {
+        let Some(h) = session.world.hero(hero).filter(|h| h.owner == player) else {
+            break;
+        };
+        if h.movement == 0 && !spells::stride_on(session, hero, threats) {
+            break;
+        }
+        let Some(before) = session.world.hero(hero) else {
             break;
         };
         let before = (before.position, before.movement);
@@ -34,8 +40,8 @@ pub(crate) fn play_hero(session: &mut GameSession, hero: HeroId, threats: &Threa
         let Some(after) = session.world.hero(hero).map(|h| (h.position, h.movement)) else {
             break;
         };
-        // No movement spent: the next step is out of reach today.
-        if after == before {
+        // No movement spent: the next step is out of reach today, unless a tailwind helps.
+        if after == before && !spells::stride_on(session, hero, threats) {
             break;
         }
         if after.0 != before.0 {

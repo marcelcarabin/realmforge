@@ -39,6 +39,8 @@ async fn main() {
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
+    //   REALMFORGE_DEMO=mapspells|mapspells-pick  a hero with every map spell, its spellbook or town picker open
+    //   REALMFORGE_DEMO=mapspells-cast  the same hero after casting far sight and a tailwind
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -150,7 +152,7 @@ mod demo {
     use crate::app::{App, Screen};
     use realm_adventure::MapObject;
     use realm_content::Content;
-    use realm_core::{Controller, PlayerId, SkillKind, Tile};
+    use realm_core::{Controller, PlayerId, SkillKind, SpellId, Tile};
     use realm_game::{GameError, GameSession, MapSize, NewGame, PlayerSetup};
 
     /// Lays every kind of site around the first hero; `lair` and `post` stand it on one with
@@ -195,6 +197,41 @@ mod demo {
                 s.guard_offer = Some(realm_game::JoinOffer { hero, tile: guard, unit: weak, count: 6 });
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// The first hero knows a few battle spells and every map spell, with focus to spare, and
+    /// a second town of ours lies elsewhere for the road home to lead to.
+    fn map_spells(s: &mut GameSession, which: &str) -> Result<(), GameError> {
+        let me = PlayerId(0);
+        let spare = s.towns.iter().find(|t| t.owner.is_none()).or_else(|| s.towns.iter().find(|t| t.owner != Some(me))).map(|t| t.id);
+        if let Some(t) = spare {
+            s.towns[t.0 as usize].owner = Some(me);
+        }
+        let mut known: Vec<SpellId> = ["ember_spark", "bark_sheath", "swift_current", "thorn_snare"].map(SpellId::new).to_vec();
+        known.extend(s.content.spells.iter().filter(|x| x.on_map()).map(|x| x.id.clone()));
+        let hero = s.world.heroes.iter_mut().find(|h| h.owner == me).ok_or(GameError::UnknownHero)?;
+        hero.spells = known;
+        hero.attributes.lore = hero.attributes.lore.max(8);
+        hero.focus = hero.max_focus();
+        let id = hero.id;
+        // A step out of town, so that the road home has somewhere to lead.
+        let at = s.world.hero(id).map(|h| h.position).ok_or(GameError::UnknownHero)?;
+        let out = (2..8)
+            .flat_map(|d| [Tile::new(at.x + d, at.y + d), Tile::new(at.x - d, at.y + d), Tile::new(at.x + d, at.y - d), Tile::new(at.x - d, at.y - d)])
+            .find(|&t| s.world.map.passable(t) && !s.world.objects.contains_key(&t) && s.world.hero_at(t).is_none());
+        if let (Some(out), Some(h)) = (out, s.world.hero_mut(id)) {
+            h.position = out;
+        }
+        match which {
+            "mapspells-pick" => crate::world::open_spellbook(Some(SpellId::new("lantern_road"))),
+            "mapspells-cast" => {
+                s.cast_adventure_spell(id, &SpellId::new("kestrel_eye"), None)?;
+                s.cast_adventure_spell(id, &SpellId::new("tailwind_stride"), None)?;
+                crate::world::open_spellbook(None);
+            }
+            _ => crate::world::open_spellbook(None),
         }
         Ok(())
     }
@@ -282,6 +319,7 @@ mod demo {
                     }
                 }
             }
+            "mapspells" | "mapspells-pick" | "mapspells-cast" => map_spells(&mut s, which)?,
             "newgame" => app.screen = Screen::NewGame,
             "open" => {
                 // The whole map in view, to judge how it reads.

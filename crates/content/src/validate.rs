@@ -180,6 +180,9 @@ fn check_spell(spell: &SpellDef) -> Result<(), ContentError> {
     if spell.focus_cost <= 0 {
         return Err(invalid(format!("spell `{}` needs a positive focus cost", spell.id)));
     }
+    if spell.on_map() != spell.map_effect().is_some() {
+        return Err(invalid(format!("spell `{}`: a Map target goes with a Map effect, and only with one", spell.id)));
+    }
     Ok(())
 }
 

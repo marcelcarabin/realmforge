@@ -32,16 +32,24 @@ pub fn strengthened(spell: &SpellDef, percent: i32) -> SpellDef {
         SpellEffect::BuffDefense { amount, rounds } => SpellEffect::BuffDefense { amount: up(amount), rounds },
         SpellEffect::BuffSpeed { amount, rounds } => SpellEffect::BuffSpeed { amount: up(amount), rounds },
         SpellEffect::Stun => SpellEffect::Stun,
+        SpellEffect::Map(effect) => SpellEffect::Map(effect),
     };
     spell
 }
 
 impl GameSession {
-    /// The hero as it leads a battle: attributes with every bonus, its spells (its special
-    /// spell strengthened) and its favoured creatures' extra stats.
+    /// The hero as it leads a battle: attributes with every bonus, its battle spells (its
+    /// special spell strengthened; map spells stay behind) and its favoured creatures' extra
+    /// stats.
     pub(crate) fn hero_setup(&self, hero: &Hero) -> HeroSetup {
         let mut creature_bonus = Vec::new();
-        let mut spells: Vec<SpellDef> = hero.spells.iter().filter_map(|s| self.content.spell(s).cloned()).collect();
+        let mut spells: Vec<SpellDef> = hero
+            .spells
+            .iter()
+            .filter_map(|s| self.content.spell(s))
+            .filter(|s| !s.on_map())
+            .cloned()
+            .collect();
         match &hero.perk {
             Some(Perk::Creature { unit, attack, defense, speed }) => {
                 let upgraded = self.content.upgrade_of(unit).map(|u| u.id.clone());
@@ -202,6 +210,10 @@ mod tests {
         let setup = s.hero_setup(&hero);
         assert_eq!(setup.spells[0].effect, SpellEffect::Damage { base: 11, per_arcana: 3 });
         assert_eq!(&setup.spells[1], s.content.spell(&SpellId::new("cinder_surge")).unwrap(), "only the special spell");
+
+        // Map spells stay behind on the adventure map.
+        hero.spells.push(SpellId::new("tailwind_stride"));
+        assert_eq!(s.hero_setup(&hero).spells.len(), 2);
     }
 
     #[test]

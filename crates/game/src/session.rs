@@ -80,6 +80,8 @@ pub enum GameError {
     NoSkillChoice,
     /// The hero has no opened chest to settle.
     NoChest,
+    /// A spell could not be cast on the adventure map.
+    Spell(crate::mapspells::SpellError),
 }
 
 impl std::fmt::Display for GameError {
@@ -98,6 +100,7 @@ impl std::fmt::Display for GameError {
             GameError::Battle(e) => write!(f, "battle: {e}"),
             GameError::NoSkillChoice => f.write_str("no such skill to choose"),
             GameError::NoChest => f.write_str("no chest to open"),
+            GameError::Spell(e) => write!(f, "cannot cast: {e}"),
             GameError::Trade(e) => f.write_str(match e {
                 realm_town::TradeError::NoMarket => "you need a market to trade",
                 realm_town::TradeError::SameResource => "choose two different resources",
@@ -345,6 +348,7 @@ impl GameSession {
             skill_offers: Vec::new(),
             chest: None,
             perk: None,
+            cast_today: Vec::new(),
         };
         crate::specialty::grant(&mut hero, &def);
         self.difficulty.boost(&mut hero.attributes, human);
@@ -1504,6 +1508,15 @@ mod tests {
         assert!(!json.contains("skill_offers"));
         let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &json).unwrap();
         assert!(loaded.world.heroes.iter().all(|h| h.skills.is_empty()));
+    }
+
+    #[test]
+    fn old_saves_load_without_map_spell_casts() {
+        let s = two_player([Controller::Human, Controller::Computer]);
+        let json = s.save_json().unwrap().replace(",\"cast_today\":[]", "");
+        assert!(!json.contains("cast_today"));
+        let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &json).unwrap();
+        assert!(loaded.world.heroes.iter().all(|h| h.cast_today.is_empty()));
     }
 
     #[test]

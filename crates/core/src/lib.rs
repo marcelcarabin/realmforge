@@ -280,7 +280,29 @@ pub struct Specialty {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SpellTarget { Ally, Enemy, AllEnemies, AllAllies, Hex }
+pub enum SpellTarget {
+    Ally,
+    Enemy,
+    AllEnemies,
+    AllAllies,
+    Hex,
+    /// Cast by the hero on the adventure map, never in battle.
+    Map,
+}
+
+/// What a spell cast on the adventure map does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MapEffect {
+    /// Lifts the fog in a disc of `radius` tiles round the hero.
+    FarSight { radius: i32 },
+    /// Adds `base + per_arcana * arcana` movement points for today.
+    Stride { base: i32, per_arcana: i32 },
+    /// Finds every loose treasure within `radius` tiles and lifts the fog round each.
+    TreasureSense { radius: i32 },
+    /// Carries the hero to its owner's nearest free town, or with `chosen` to any free town
+    /// of its owner's choosing. Uses up the rest of the day's movement.
+    Homeward { chosen: bool },
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpellEffect {
@@ -294,6 +316,8 @@ pub enum SpellEffect {
     BuffSpeed { amount: i32, rounds: u8 },
     /// Target skips its next turn.
     Stun,
+    /// An adventure-map spell; its target is [`SpellTarget::Map`].
+    Map(MapEffect),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -306,6 +330,21 @@ pub struct SpellDef {
     pub target: SpellTarget,
     pub effect: SpellEffect,
     pub description: String,
+}
+
+impl SpellDef {
+    /// Whether the spell is cast on the adventure map rather than in battle.
+    pub fn on_map(&self) -> bool {
+        self.target == SpellTarget::Map
+    }
+
+    /// The map effect, for adventure-map spells.
+    pub fn map_effect(&self) -> Option<MapEffect> {
+        match self.effect {
+            SpellEffect::Map(effect) => Some(effect),
+            _ => None,
+        }
+    }
 }
 
 /// What an artifact or a skill adds to a hero.
@@ -467,6 +506,9 @@ pub struct Hero {
     /// The hero's specialty perk, copied from its definition so no lookups are needed.
     #[serde(default)]
     pub perk: Option<Perk>,
+    /// Adventure-map spells cast since the owner's turn began: each once a day.
+    #[serde(default)]
+    pub cast_today: Vec<SpellId>,
 }
 
 impl Hero {
@@ -611,6 +653,7 @@ mod tests {
             skill_offers: vec![],
             chest: None,
             perk: Some(Perk::Gold(100)),
+            cast_today: Vec::new(),
         };
         assert!(h.learn(SkillKind::Swordcraft));
         assert!(h.learn(SkillKind::Swordcraft));

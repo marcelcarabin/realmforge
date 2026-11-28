@@ -74,6 +74,15 @@ pub fn open_meeting(a: realm_core::HeroId, b: realm_core::HeroId) {
     STATE.with_borrow_mut(|state| state.adventure.meeting = Some(meeting::Meeting::new(a, b)));
 }
 
+/// Opens the first hero's spellbook on the adventure map, or with `picking` the town picker
+/// for that spell (for the self-check demos).
+pub fn open_spellbook(picking: Option<realm_core::SpellId>) {
+    STATE.with_borrow_mut(|state| {
+        state.adventure.reading = true;
+        state.adventure.picking = picking;
+    });
+}
+
 /// Opens the town's recruiting tab (for the self-check demos).
 pub fn open_recruiting(town: realm_core::TownId) {
     STATE.with_borrow_mut(|state| state.town = town::TownState::recruiting(town));

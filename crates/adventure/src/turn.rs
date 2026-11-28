@@ -53,7 +53,8 @@ impl World {
     }
 
     /// Passes play to the next undefeated player. Wrapping round the table starts a new day
-    /// and pays mine income. The incoming player's heroes get fresh movement.
+    /// and pays mine income. The incoming player's heroes get fresh movement, and may cast
+    /// each of their map spells once again.
     pub fn end_turn(
         &mut self,
         owner_of: impl Fn(TownId) -> Option<PlayerId>,
@@ -76,6 +77,7 @@ impl World {
         self.current_player = player;
         for hero in self.heroes.iter_mut().filter(|h| h.owner == player) {
             hero.movement = daily_movement(hero);
+            hero.cast_today.clear();
         }
         self.reveal_towns(owner_of);
         events.push(AdventureEvent::TurnStarted { player });

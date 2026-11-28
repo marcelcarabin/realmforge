@@ -369,5 +369,6 @@ fn the_guild_offer_turns_over_each_week_and_a_hero_in_town_keeps_learning() {
     }
     assert_eq!(s.guild_spells(town, 1).len(), 3);
     assert_eq!(s.guild_spells(town, 4).len(), 2);
-    assert!(all_first.is_subset(&known(&s, hero)));
+    let week_three: HashSet<SpellId> = s.guild_spells(town, 1).into_iter().collect();
+    assert!(week_three.is_subset(&known(&s, hero)), "each week's offer is learnt");
 }
