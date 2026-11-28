@@ -18,8 +18,12 @@ pub const HEADING: f32 = 30.0;
 
 /// How much the design frame is scaled to fit the window.
 pub fn layout_scale() -> f32 {
-    (screen_width() / DESIGN_W).min(screen_height() / DESIGN_H).max(0.1)
+    (screen_width() / DESIGN_W).min(screen_height() / DESIGN_H).max(0.1) * UI_SHRINK
 }
+
+/// Everything outside battles is drawn at this share of the size that would fill the
+/// window with the design frame: text and dialogs at a calmer size, with room around them.
+pub const UI_SHRINK: f32 = 0.85;
 
 /// `r` moved and sized to whole pixels.
 pub fn snap(r: Rect) -> Rect {

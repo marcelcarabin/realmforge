@@ -25,9 +25,9 @@ pub const PANEL_W: f32 = 344.0;
 pub const STRIP_H: f32 = 56.0;
 /// The strip and the side panel are drawn at this share of the layout scale, leaving the
 /// map more room.
-const COMPACT: f32 = 0.8;
+const COMPACT: f32 = 0.8 / super::widgets::UI_SHRINK;
 /// The strip is shrunk further still.
-const STRIP_COMPACT: f32 = 0.62;
+const STRIP_COMPACT: f32 = 0.62 / super::widgets::UI_SHRINK;
 /// The slim band along the bottom: the chronicle, with the controls in a tooltip.
 pub const LOG_H: f32 = 62.0;
 /// The minimap stands unframed in the lower left corner, at most this long on a side, and

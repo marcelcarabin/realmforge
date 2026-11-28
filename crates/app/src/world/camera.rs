@@ -42,7 +42,8 @@ impl Camera {
     /// Screen pixels per tile at the layout scale `scale`: a whole number, so that
     /// neighbouring tiles share their edges exactly.
     pub fn tile_px(&self, scale: f32) -> f32 {
-        (self.zoom * scale).round().max(8.0)
+        // The map keeps its size however small the interface is drawn.
+        (self.zoom * scale / super::widgets::UI_SHRINK).round().max(8.0)
     }
 
     /// Where the map's first tile starts on screen, on a whole pixel.
