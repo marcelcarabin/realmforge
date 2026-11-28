@@ -336,6 +336,20 @@ pub fn draw_anchored(sprite: &Sprite, foot_pos: Vec2, height_px: f32, flip_x: bo
     sprite.draw_part(sprite.whole(), dest, flip_x);
 }
 
+/// [`draw_anchored`] with a rim of `outline` `width` pixels wide around the picture's shape,
+/// so that a small thing stands out from busy ground.
+pub fn draw_anchored_outlined(sprite: &Sprite, foot_pos: Vec2, height_px: f32, outline: Color, width: f32) {
+    let dest = anchored_rect(sprite.size(), sprite.anchor, foot_pos, height_px, false);
+    // Eight copies in the outline colour, nudged around the picture, make its silhouette.
+    for step in 0..8 {
+        let angle = step as f32 * std::f32::consts::FRAC_PI_4;
+        let nudge = vec2(angle.cos(), angle.sin()) * width;
+        let rim = Rect::new(dest.x + nudge.x, dest.y + nudge.y, dest.w, dest.h);
+        sprite.draw_part_tinted(sprite.whole(), rim, false, outline);
+    }
+    sprite.draw_part(sprite.whole(), dest, false);
+}
+
 struct Entry {
     info: Info,
     /// Filled on first use; `None` inside means loading failed and is not retried.

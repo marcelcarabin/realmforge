@@ -197,6 +197,23 @@ fn token(ui: &Ui, key: &str, foot: Vec2, size: Vec2, px: f32) {
     paint::standing(ui, painted, key, foot, max, false);
 }
 
+/// A small treasure on the ground: larger than plain scenery, ringed in dark ink and lit from
+/// below, so that it stands out from grass and trees at any zoom.
+fn treasure(ui: &Ui, key: &str, foot: Vec2, size: Vec2, px: f32) {
+    let Some(painted) = ui.art.object(key) else {
+        token(ui, key, foot, size, px);
+        return;
+    };
+    let max = size * px;
+    let height = paint::fitted_height(painted.size(), max.x, max.y);
+    let wide = height * painted.width() / painted.height();
+    // A pool of warm light under it, then its shadow.
+    style::soft_ellipse(foot - vec2(0.0, 0.10 * px), wide * 0.70, wide * 0.30, Color::new(1.0, 0.86, 0.45, 0.30));
+    style::ground_shadow(foot - vec2(-0.03 * px, 0.06 * px), wide * 0.48);
+    let rim = (0.025 * px).clamp(1.0, 2.5);
+    crate::art::draw_anchored_outlined(painted, foot, height, Color::new(0.08, 0.05, 0.03, 0.85), rim);
+}
+
 /// A town: much larger than its tile, so that it reads as a landmark.
 pub fn town(ui: &Ui, r: Rect, faction: &FactionId, owner: Option<PlayerId>, time: f32) {
     let foot = vec2(r.center().x, r.bottom() + 0.10 * r.w);
@@ -261,13 +278,13 @@ pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
         }
         MapObject::Pile { kind, .. } => {
             let key = format!("pile.{}", paint::resource_key(*kind));
-            token(ui, &key, foot, vec2(0.66, 0.54), px);
+            treasure(ui, &key, foot, vec2(0.84, 0.70), px);
             let spark = (time * 1.3 + phase).sin();
             if spark > 0.9 {
                 glint(foot + vec2(0.14, -0.40) * px, 0.14 * px, (spark - 0.9) * 10.0);
             }
         }
-        MapObject::Chest { .. } => token(ui, "chest", foot, vec2(0.64, 0.58), px),
+        MapObject::Chest { .. } => treasure(ui, "chest", foot, vec2(0.80, 0.72), px),
         MapObject::Shrine { .. } => {
             let pulse = 0.5 + 0.5 * (time * 1.8 + phase).sin();
             let glow = Color::new(0.45, 0.85, 1.0, 0.18 + 0.14 * pulse);

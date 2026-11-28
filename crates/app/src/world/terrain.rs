@@ -284,9 +284,10 @@ struct Paint {
 fn paint_of(kind: Terrain) -> Paint {
     let rgb = |r, g, b| Color::new(r, g, b, 1.0);
     let tint = match kind {
-        Terrain::Grass => rgb(0.82, 0.83, 0.82),
-        Terrain::Hills => rgb(0.74, 0.76, 0.74),
-        Terrain::Sand => rgb(0.88, 0.87, 0.86),
+        // Deep, quiet greens: treasure and buildings must read against the grass.
+        Terrain::Grass => rgb(0.52, 0.60, 0.80),
+        Terrain::Hills => rgb(0.62, 0.65, 0.60),
+        Terrain::Sand => rgb(0.80, 0.78, 0.76),
         Terrain::Snow => rgb(0.92, 0.93, 0.95),
         _ => WHITE,
     };
