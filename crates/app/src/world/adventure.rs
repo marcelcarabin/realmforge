@@ -532,7 +532,7 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
         "Click a tile to plan, again to march",
         "Drag, arrow keys or edges to scroll",
         "Wheel to zoom, minimap to jump",
-        "Enter ends the turn, S saves",
+        "E or Enter ends the turn, S saves",
     ];
     let hints_w = HINTS.iter().map(|h| ui.width_of(h, TINY)).fold(0.0, f32::max);
     let page = Rect::new(
@@ -622,7 +622,7 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     }
 
     let action = action.or_else(|| {
-        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+        if is_key_pressed(KeyCode::E) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
             Some(PanelAction::EndTurn)
         } else if save_tapped {
             Some(PanelAction::Save)

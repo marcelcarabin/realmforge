@@ -109,7 +109,7 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
         action = Some(PanelAction::Menu);
     }
     let end = at(ui, area, left, bottom - 63.0, 312.0, 48.0);
-    if ui.button(end, "End Turn  (Enter)", true) {
+    if ui.button(end, "End Turn  (E)", true) {
         action = Some(PanelAction::EndTurn);
     }
     style::gold_edge(end, ui.line(1.6));
