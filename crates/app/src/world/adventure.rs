@@ -678,24 +678,25 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
         "E ends the turn, S saves, R realm, M mute",
     ];
     let middle = r.y + r.h / 2.0;
-    ui.heading("Chronicle", r.x + ui.s(18.0), middle + ui.s(8.0), BODY - 2.0, ui.s(104.0));
+    ui.heading("Chronicle", r.x + ui.s(18.0), middle + ui.s(7.0), BODY - 3.0, ui.s(104.0));
     let keys_w = ui.width_of("Keys (?)", TINY) + ui.s(20.0);
     let keys = Rect::new(r.right() - keys_w - ui.s(12.0), middle - ui.s(12.0), keys_w, ui.s(24.0));
     let page = Rect::new(r.x + ui.s(122.0), r.y + ui.s(7.0), keys.x - r.x - ui.s(122.0 + 12.0), r.h - ui.s(14.0));
     ui.row(page);
-    let step = (page.h - ui.s(6.0)) / LOG_LINES as f32;
+    // The newest entry on its own line; older ones share the line below, fainter.
     let lines = &session.log[session.log.len().saturating_sub(LOG_LINES)..];
-    for (i, line) in lines.iter().enumerate() {
-        // Older entries fade.
-        let ink = if i + 1 == lines.len() { CREAM } else { TAN };
-        let y = page.y + ui.s(3.0) + step * (i as f32 + 0.78);
-        ui.text_fit(line, page.x + ui.s(10.0), y, TINY, ink, page.w - ui.s(20.0));
+    let width = page.w - ui.s(24.0);
+    if let Some((newest, older)) = lines.split_last() {
+        ui.text_fit(newest, page.x + ui.s(12.0), page.y + ui.s(21.0), super::SMALL, CREAM, width);
+        let earlier: Vec<&str> = older.iter().rev().map(String::as_str).collect();
+        ui.text_fit(&earlier.join("   ·   "), page.x + ui.s(12.0), page.y + ui.s(40.0), TINY, style::faded(TAN, 0.8), width);
     }
     let hovered = ui.hovered(keys);
     ui.text_centered("Keys (?)", keys, TINY, if hovered { CREAM } else { style::faded(TAN, 0.85) });
     if hovered {
         let lines: Vec<String> = HINTS.iter().map(|h| (*h).to_string()).collect();
-        ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
+        // Above the band and clear of the side panel, which is drawn after it.
+        ui.tooltip(&lines, Rect::new(r.x, 0.0, r.w, r.y - ui.s(6.0)));
     }
 }
 
