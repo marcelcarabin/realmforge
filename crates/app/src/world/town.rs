@@ -729,6 +729,9 @@ fn recruit_list(
         }
     };
     let pitch = (area.h / 7.0).min(108.0);
+    // Rows squeezed below their usual height leave out the stats line (the portrait's
+    // tooltip still has it) and lift the price into its place.
+    let lift = if pitch < 100.0 { 18.0 } else { 0.0 };
     // Below the creatures on offer: those still waiting for a dwelling.
     let missing = unbuilt_dwellings(&session.content, town);
     for (i, (unit, dwelling)) in missing.iter().enumerate().take(rows - pool.len().min(rows)) {
@@ -751,7 +754,7 @@ fn recruit_list(
         paint::unit(ui, &unit.id, portrait);
         style::round_ring(portrait, ui.s(7.0), ui.line(2.0), style::GOLD, style::BRASS_DARK);
         if ui.hovered(portrait) {
-            let mut lines = vec![unit.name.clone()];
+            let mut lines = vec![unit.name.clone(), stats_text(unit)];
             if let Some(base) = session.content.base_of(&unit.id).and_then(|b| session.content.unit(b)) {
                 lines.push(format!("Upgraded {}", base.name));
             }
@@ -770,7 +773,9 @@ fn recruit_list(
         let name_w = edge - name.x - ui.width_of(&waiting_text, TINY) - ui.s(10.0);
         ui.heading(&unit.name, name.x, name.y, BODY - 1.0, name_w);
         ui.text_right(&waiting_text, edge, name.y, TINY, CREAM);
-        ui.text_fit(&stats_text(unit), name.x, ui.s(y + 40.0), TINY, TAN, edge - name.x);
+        if lift == 0.0 {
+            ui.text_fit(&stats_text(unit), name.x, ui.s(y + 40.0), TINY, TAN, edge - name.x);
+        }
 
         let most = max_recruit(waiting, &unit.cost, &stock);
         let count = state.counts.entry(unit.id.clone()).or_insert(0);
@@ -781,8 +786,8 @@ fn recruit_list(
             0 => ("Each", unit.cost),
             n => ("Total", unit.cost.scaled(i64::from(n))),
         };
-        ui.text(label, name.x, ui.s(y + 58.0), TINY, TAN);
-        cost_row(ui, &price, &stock, name.x + ui.s(42.0), ui.s(y + 53.0));
+        ui.text(label, name.x, ui.s(y + 58.0 - lift), TINY, TAN);
+        cost_row(ui, &price, &stock, name.x + ui.s(42.0), ui.s(y + 53.0 - lift));
 
         let span = right - left;
         let cell = |ui: &Ui, from: f32, w: f32| ui.rect(left + from, y + h - 31.0, w, 26.0);

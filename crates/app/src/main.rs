@@ -37,7 +37,7 @@ async fn main() {
     //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
     //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
-    //   REALMFORGE_DEMO=meet|upgrades|recruits  hero meetings and town upgrades
+    //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
@@ -339,20 +339,31 @@ mod demo {
                 }
                 crate::world::open_meeting(first.0, second);
             }
-            "upgrades" | "recruits" => {
+            "upgrades" | "recruits" | "crowded" => {
                 let town = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| t.id).ok_or(GameError::UnknownTown)?;
                 let faction = s.current_player().faction.clone();
                 let first_unit = s.content.units_of(&faction).next().map(|u| u.id.clone());
+                let every_unit: Vec<_> = s.content.units_of(&faction).map(|u| u.id.clone()).collect();
                 let t = &mut s.towns[town.0 as usize];
                 for b in ["dwelling_3", "upgrade_1", "upgrade_2"] {
                     t.built.push(realm_core::BuildingId::new(format!("{faction}.{b}")));
+                }
+                if which == "crowded" {
+                    // Every dwelling and upgrade: the busiest the recruiting list gets.
+                    for b in (1..=7).flat_map(|n| [format!("dwelling_{n}"), format!("upgrade_{n}")]) {
+                        let id = realm_core::BuildingId::new(format!("{faction}.{b}"));
+                        if !t.built.contains(&id) {
+                            t.built.push(id);
+                        }
+                    }
+                    t.available = every_unit.into_iter().map(|u| (u, 5)).collect();
                 }
                 if let Some(unit) = first_unit {
                     t.garrison.add(&unit, 12);
                 }
                 s.world.players[0].resources.gold += 20_000;
                 app.screen = Screen::Town(town);
-                if which == "recruits" {
+                if which != "upgrades" {
                     crate::world::open_recruiting(town);
                 }
             }
