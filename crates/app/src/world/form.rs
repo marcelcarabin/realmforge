@@ -12,7 +12,8 @@ const SEED_DIGITS: usize = 19;
 #[derive(Clone, Copy, Debug)]
 pub struct Seat {
     pub controller: Controller,
-    /// Index into the content's faction list.
+    /// Index into the content's faction list; one past its end (or more) means a faction
+    /// drawn at random when the game starts.
     pub faction: usize,
 }
 
@@ -76,9 +77,10 @@ impl NewGameForm {
             .seats
             .iter()
             .zip(SEAT_NAMES)
-            .map(|(seat, name)| PlayerSetup {
+            .enumerate()
+            .map(|(i, (seat, name))| PlayerSetup {
                 name: name.into(),
-                faction: factions[seat.faction % factions.len()].clone(),
+                faction: factions[pick_faction(seat.faction, factions.len(), seed, i)].clone(),
                 controller: seat.controller,
             })
             .collect();
@@ -86,8 +88,29 @@ impl NewGameForm {
     }
 }
 
+/// The faction index for a seat: its choice, or for "Random" one drawn from the game's seed
+/// (so a typed seed brings the same factions again).
+fn pick_faction(choice: usize, count: usize, seed: u64, seat: usize) -> usize {
+    if choice < count {
+        return choice;
+    }
+    let mut h = seed ^ (seat as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h = (h ^ (h >> 31)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 29;
+    (h % count as u64) as usize
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn random_seats_draw_a_faction_from_the_seed() {
+        assert_eq!(super::pick_faction(1, 3, 5, 0), 1);
+        let drawn: Vec<usize> = (0..40).map(|s| super::pick_faction(3, 3, s, 0)).collect();
+        assert!(drawn.iter().all(|&f| f < 3));
+        assert!((0..3).all(|f| drawn.contains(&f)), "every faction comes up");
+        assert_eq!(super::pick_faction(3, 3, 9, 1), super::pick_faction(3, 3, 9, 1));
+    }
+
     use super::*;
 
     fn factions() -> Vec<FactionId> {

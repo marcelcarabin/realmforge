@@ -152,15 +152,26 @@ fn seat_row(ui: &mut Ui, content: Option<&Content>, seat: &mut Seat, i: usize) {
     }
     let Some(content) = content.filter(|c| !c.factions.is_empty()) else { return };
     let n = content.factions.len();
+    // The last place in the cycle is "Random".
+    let places = n + 1;
+    let at = seat.faction.min(n);
     if ui.button(ui.frame_rect(656.0, y, 40.0, 40.0), "<", true) {
-        seat.faction = (seat.faction + n - 1) % n;
+        seat.faction = (at + places - 1) % places;
     }
     if ui.button(ui.frame_rect(936.0, y, 40.0, 40.0), ">", true) {
-        seat.faction = (seat.faction + 1) % n;
+        seat.faction = (at + 1) % places;
     }
-    let faction = &content.factions[seat.faction % n];
     let r = ui.frame_rect(702.0, y, 228.0, 40.0);
     ui.row(r);
+    let Some(faction) = content.factions.get(at) else {
+        // Random: a gilt question mark where the town would be.
+        let mark = ui.frame_rect(706.0, y - 4.0, 52.0, 46.0);
+        ui.title_centered("?", mark, BODY + 6.0, GOLD);
+        ui.text_centered("Random", ui.frame_rect(756.0, y, 170.0, 40.0), BODY, CREAM);
+        let about = ui.frame_rect(370.0, y + 61.0, 880.0, 0.0);
+        ui.text_fit("A faction drawn by lot when the game begins.", about.x, about.y, TINY, TAN, about.w);
+        return;
+    };
     paint::town_icon(ui, &faction.id, ui.frame_rect(706.0, y - 4.0, 52.0, 46.0));
     ui.text_centered(&faction.name, ui.frame_rect(756.0, y, 170.0, 40.0), BODY, CREAM);
     // The creatures they will field, weakest first.
