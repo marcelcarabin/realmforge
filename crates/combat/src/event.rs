@@ -88,6 +88,10 @@ pub enum BattleEvent {
     Shaken {
         stack: StackId,
     },
+    /// Warding: a hostile spell failed on this stack and did nothing to it.
+    SpellResisted {
+        stack: StackId,
+    },
     /// Luck: the blow that follows (an `Attacked` by `stack`) does double damage.
     LuckyStrike {
         stack: StackId,

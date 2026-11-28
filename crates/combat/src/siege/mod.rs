@@ -17,6 +17,10 @@
 //! every tower shoots the most dangerous attacking stack. Towers and the catapult cannot be
 //! hurt. Attacking creatures may also batter a segment or the gate from an adjacent hex.
 //! An attacker's shot that crosses a standing segment or a tower does half damage.
+//! The catapult misses 20% of the time and one hit in five is heavy (2 damage); the
+//! attacking hero's Siegecraft lowers the misses, raises the heavy hits, adds a second stone
+//! each round at Master, and makes its creatures' battering hit harder (see
+//! [`realm_core::SIEGE_MISS_PERCENT`] and the tables beside it).
 //! All rolls use the battle's seeded generator.
 
 pub(crate) mod ai;
@@ -26,7 +30,9 @@ use crate::event::BattleEvent;
 use crate::field::{from_offset, to_offset, CLEARED_FOR_WALLS, HEIGHT};
 use crate::state::{Battle, BattleStack, Side, StackId};
 use rand::Rng;
-use realm_core::Hex;
+use realm_core::{
+    Hex, SkillKind, SIEGE_BATTER_BONUS, SIEGE_HEAVY_PERCENT, SIEGE_MISS_PERCENT, SIEGE_STONES,
+};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 
@@ -38,10 +44,6 @@ pub const GATE_ROW: i32 = 5;
 pub const MOAT_DEFENSE_PENALTY: i32 = 3;
 /// Highest fortification level; higher levels are treated as this one.
 pub const MAX_LEVEL: u8 = 3;
-/// Percent chance that the catapult misses.
-const CATAPULT_MISS: u32 = 20;
-/// Percent chance that a catapult hit does double damage.
-const CATAPULT_HEAVY: u32 = 20;
 
 /// What a segment of the wall line is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,7 +321,8 @@ impl Battle {
         if !touches(stack, from, target) {
             return Err(ActionError::NotAdjacent);
         }
-        let damage = batter_damage(stack);
+        let rank = usize::from(self.skill_rank(stack.side, SkillKind::Siegecraft).min(3));
+        let damage = batter_damage(stack) + SIEGE_BATTER_BONUS[rank];
         if from != stack.position {
             self.move_stack(id, from, events);
         }
@@ -350,13 +353,11 @@ impl Battle {
         }
     }
 
-    /// The catapult and the towers at the end of a round. May end the battle.
-    pub(crate) fn siege_volley(&mut self, events: &mut Vec<BattleEvent>) {
-        let Some(siege) = &self.siege else {
-            return;
-        };
-        // The catapult works on the wall, keeping at the weakest segment beside the gate.
-        let aim = siege
+    /// The segment the catapult aims at: the weakest standing wall beside the gate, the gate
+    /// only once every wall is down.
+    fn catapult_aim(&self) -> Option<usize> {
+        self.siege
+            .as_ref()?
             .segments
             .iter()
             .enumerate()
@@ -369,20 +370,36 @@ impl Battle {
                     *i,
                 )
             })
-            .map(|(i, _)| i);
+            .map(|(i, _)| i)
+    }
+
+    /// The catapult and the towers at the end of a round. May end the battle.
+    pub(crate) fn siege_volley(&mut self, events: &mut Vec<BattleEvent>) {
+        let Some(siege) = &self.siege else {
+            return;
+        };
+        // The catapult works on the wall, keeping at the weakest segment beside the gate.
+        let aim = self.catapult_aim();
         let towers = siege.towers.clone();
-        if let Some(segment) = aim {
-            let roll = self.rng.gen_range(0..100);
-            let damage = if roll < CATAPULT_MISS {
-                0
-            } else if roll >= 100 - CATAPULT_HEAVY {
-                2
-            } else {
-                1
-            };
-            let dealt = self.hit_segment(segment, damage);
-            events.push(BattleEvent::CatapultFired { segment, damage: dealt });
-            self.report_breach(segment, events);
+        let rank = usize::from(self.skill_rank(Side::Attacker, SkillKind::Siegecraft).min(3));
+        let (miss, heavy) = (SIEGE_MISS_PERCENT[rank], SIEGE_HEAVY_PERCENT[rank]);
+        if let Some(first) = aim {
+            for stone in 0..SIEGE_STONES[rank] {
+                // A second stone goes for whatever stands weakest after the first.
+                let segment = if stone == 0 { Some(first) } else { self.catapult_aim() };
+                let Some(segment) = segment else { break };
+                let roll = self.rng.gen_range(0..100);
+                let damage = if roll < miss {
+                    0
+                } else if roll >= 100 - heavy {
+                    2
+                } else {
+                    1
+                };
+                let dealt = self.hit_segment(segment, damage);
+                events.push(BattleEvent::CatapultFired { segment, damage: dealt });
+                self.report_breach(segment, events);
+            }
         }
         for (tower, t) in towers.iter().enumerate() {
             let target = self

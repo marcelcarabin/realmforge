@@ -12,6 +12,7 @@
 mod goals;
 mod heroes;
 mod sites;
+mod skills;
 mod spells;
 mod meetings;
 mod strength;
@@ -42,6 +43,7 @@ pub fn play_turn(session: &mut GameSession) -> AiStatus {
     if !settle_battle(session) {
         return AiStatus::NeedsHumanBattle;
     }
+    skills::settle_offers(session);
     let player = session.world.current_player;
     // Rivals do not move during this turn, so where they can strike next is known up front.
     let threats = Threats::new(session, player);

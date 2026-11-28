@@ -459,11 +459,12 @@ mod demo {
                 if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner == me) {
                     h.artifacts = picks;
                     h.level = 5;
-                    for k in [SkillKind::Swordcraft, SkillKind::Swordcraft, SkillKind::Pathfinding, SkillKind::Estates] {
+                    for k in [SkillKind::Swordcraft, SkillKind::Swordcraft, SkillKind::Siegecraft, SkillKind::Estates] {
                         h.learn(k);
                     }
                     if which == "levelup" {
-                        h.skill_offers.push(vec![SkillKind::Pathfinding, SkillKind::Mysticism]);
+                        h.skill_offers.push(vec![SkillKind::Siegecraft, SkillKind::Volley]);
+                        h.level_gains.push(Some(realm_core::Attribute::Might));
                     }
                 }
             }

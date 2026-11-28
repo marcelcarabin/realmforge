@@ -64,7 +64,7 @@ impl GameSession {
             }
             _ => {}
         }
-        HeroSetup { attributes: hero.effective_attributes(), focus: hero.focus, spells, creature_bonus }
+        HeroSetup { attributes: hero.effective_attributes(), focus: hero.focus, spells, creature_bonus, skills: hero.skills.clone() }
     }
 
     /// What a perk does, in words.

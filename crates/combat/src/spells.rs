@@ -8,6 +8,10 @@
 //! - `Stun`: the target loses its next turn.
 //! - `Map` spells belong to the adventure map and cannot be cast in battle.
 //!
+//! A hero's Warding gives each of its stacks a chance to shrug off every spell the enemy
+//! casts on it (see [`realm_core::WARDING_PERCENT`]); `Hex` spells the side casts itself are
+//! never resisted.
+//!
 //! `Spellproof` stacks cannot be targeted and are skipped by area spells. `Hex` spells hit
 //! friend and foe alike. If an area spell destroys both armies, the caster loses.
 
@@ -15,7 +19,8 @@ use crate::actions::{Action, ActionError, CastTarget};
 use crate::event::BattleEvent;
 use crate::field::{all_hexes, in_bounds};
 use crate::state::{Battle, BattleStack, Buff, BuffKind, Side, StackId};
-use realm_core::{Ability, SpellDef, SpellEffect, SpellId, SpellTarget};
+use rand::Rng;
+use realm_core::{Ability, SkillKind, SpellDef, SpellEffect, SpellId, SpellTarget, WARDING_PERCENT};
 
 /// Hit points dealt or restored by a `Damage` or `Heal` formula.
 pub(crate) fn spell_power(base: i32, per_arcana: i32, arcana: i32) -> u64 {
@@ -129,7 +134,12 @@ impl Battle {
             side,
             spell: spell.id.clone(),
         });
+        self.cast_log[side.index()].push(spell.id.clone());
         for victim in victims {
+            if self.stacks[victim.0].side != side && self.wards_off(victim) {
+                events.push(BattleEvent::SpellResisted { stack: victim });
+                continue;
+            }
             match spell.effect {
                 SpellEffect::Damage { base, per_arcana } => {
                     self.hurt(victim, spell_power(base, per_arcana, arcana), events);
@@ -169,6 +179,13 @@ impl Battle {
             }
         }
         Ok(())
+    }
+
+    /// Rolls the Warding of `victim`'s hero against a hostile spell: true if it fails.
+    fn wards_off(&mut self, victim: StackId) -> bool {
+        let rank = self.skill_rank(self.stacks[victim.0].side, SkillKind::Warding);
+        let chance = WARDING_PERCENT[usize::from(rank.min(3))];
+        chance > 0 && self.rng.gen_range(0..100) < chance
     }
 
     fn buff(&mut self, id: StackId, buff: Buff, events: &mut Vec<BattleEvent>) {

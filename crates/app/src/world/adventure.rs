@@ -912,7 +912,8 @@ fn choose_skill(ui: &mut Ui, session: &mut GameSession, state: &mut AdventureSta
     ui.unshield(pointer);
     let Some(h) = session.world.hero(hero) else { return };
     let name = session.hero_name(hero);
-    if let Some(kind) = levelup::choice(ui, h, &name) {
+    let class = session.hero_class(hero).title;
+    if let Some(kind) = levelup::choice(ui, h, &name, &class) {
         if session.choose_skill(hero, kind).is_ok() {
             state.select(session, hero);
             cue(Sfx::Spell);

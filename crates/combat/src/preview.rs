@@ -6,7 +6,7 @@
 
 use crate::damage::LONG_RANGE;
 use crate::state::{Battle, BattleStack, StackId};
-use realm_core::{Ability, Hex};
+use realm_core::{Ability, Hex, SkillKind, VOLLEY_FULL_RANGE_RANK};
 
 /// Why a shot would do half damage. Only one halving ever applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +76,9 @@ impl Battle {
             .flat_map(|a| target.footprint().map(move |b| a.distance(b)))
             .min()
             .unwrap_or(0);
-        if range > LONG_RANGE {
+        // Volley Drill at its top rank keeps long shots at full strength.
+        let full_range = self.skill_rank(shooter.side, SkillKind::Volley) >= VOLLEY_FULL_RANGE_RANK;
+        if range > LONG_RANGE && !full_range {
             Some(Weakened::Distance)
         } else if self.has_adjacent_enemy(shooter) {
             Some(Weakened::Pressed)

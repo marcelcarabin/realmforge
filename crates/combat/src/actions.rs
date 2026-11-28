@@ -272,6 +272,10 @@ impl Battle {
         events: &mut Vec<BattleEvent>,
     ) {
         let mut damage = self.roll_damage(attacker.0, target.0, half);
+        if kind == AttackKind::Shot {
+            let percent = self.volley_percent(self.stacks[attacker.0].side);
+            damage = crate::damage::with_percent(damage, percent);
+        }
         if self.lucky(attacker) {
             damage = damage.saturating_mul(2);
             events.push(BattleEvent::LuckyStrike { stack: attacker });

@@ -91,6 +91,7 @@ pub fn describe(event: &BattleEvent, battle: &Battle, names: &Names) -> String {
             format!("{}: {} change wears off", who(stack), buff_word(*kind))
         }
         BattleEvent::Stunned { stack } => format!("{} is stunned", who(stack)),
+        BattleEvent::SpellResisted { stack } => format!("{} wards off the spell", who(stack)),
         BattleEvent::TurnSkipped { stack } => format!("{} loses its turn", who(stack)),
         BattleEvent::Waited { stack } => format!("{} waits", who(stack)),
         BattleEvent::Defended { stack } => format!("{} takes a defensive stance", who(stack)),

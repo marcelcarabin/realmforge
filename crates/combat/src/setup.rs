@@ -9,7 +9,7 @@ use crate::state::{Battle, BattleStack, HeroState, Side, StackId};
 use crate::UnitLookup;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use realm_core::{Ability, Army, Attributes, MachineKind, SpellDef, UnitId};
+use realm_core::{Ability, Army, Attributes, MachineKind, Skill, SpellDef, UnitId};
 use std::collections::VecDeque;
 
 /// The hero leading one side.
@@ -21,6 +21,8 @@ pub struct HeroSetup {
     pub spells: Vec<SpellDef>,
     /// Extra stats for some of the side's creatures, from the hero's specialty.
     pub creature_bonus: Vec<CreatureBonus>,
+    /// The hero's skills; the battle reads Siegecraft, Volley and Warding.
+    pub skills: Vec<Skill>,
 }
 
 /// Added to the base stats of every stack of `unit` on the hero's side.
@@ -148,6 +150,7 @@ impl Battle {
                 focus: h.focus,
                 spells: h.spells,
                 has_cast: false,
+                skills: h.skills,
             });
         }
         // Machines come after every creature stack, so creature ids follow army slots.
@@ -184,6 +187,7 @@ impl Battle {
             fort: 0,
             siege: None,
             heroes,
+            cast_log: [Vec::new(), Vec::new()],
             round: 0,
             queue: VecDeque::new(),
             waiting: VecDeque::new(),

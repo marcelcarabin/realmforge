@@ -13,9 +13,13 @@
 //! crosses an intact wall is halved too, and the moat lowers defense (see `siege`).
 //!
 //! Defending adds `max(2, defense / 5)` defense until the round ends.
+//!
+//! A hero's Volley Drill adds a percentage to every shot of its side, after all of the
+//! above; a Master's shots are no longer halved by long range.
 
-use crate::state::{Battle, BattleStack};
+use crate::state::{Battle, BattleStack, Side};
 use rand::Rng;
+use realm_core::{SkillKind, VOLLEY_PERCENT};
 
 /// Shots beyond this many hexes do half damage.
 pub const LONG_RANGE: u32 = 10;
@@ -88,9 +92,17 @@ impl Battle {
     ) -> (u64, u64) {
         let half = shot && self.shot_is_weakened(attacker, target);
         let count = i64::from(attacker.count);
-        let at =
-            |die: i32| self.scale(count.saturating_mul(i64::from(die)), attacker, target, half);
+        let volley = if shot { self.volley_percent(attacker.side) } else { 0 };
+        let at = |die: i32| {
+            let hit = self.scale(count.saturating_mul(i64::from(die)), attacker, target, half);
+            with_percent(hit, volley)
+        };
         (at(attacker.stats.damage_min), at(attacker.stats.damage_max))
+    }
+
+    /// Percent more damage that `side`'s shots do, from its hero's Volley Drill.
+    pub(crate) fn volley_percent(&self, side: Side) -> i64 {
+        VOLLEY_PERCENT[usize::from(self.skill_rank(side, SkillKind::Volley).min(3))]
     }
 
     /// Rolls the damage of one blow.
@@ -107,6 +119,12 @@ impl Battle {
         let base = i64::try_from(base).unwrap_or(i64::MAX);
         self.scale(base, &self.stacks[attacker], &self.stacks[target], half)
     }
+}
+
+/// `damage` raised by `percent` percent.
+pub(crate) fn with_percent(damage: u64, percent: i64) -> u64 {
+    let factor = u64::try_from(100 + percent.max(0)).unwrap_or(100);
+    damage.saturating_mul(factor) / 100
 }
 
 impl BattleStack {
