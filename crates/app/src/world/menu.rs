@@ -1,5 +1,6 @@
 //! Title, new game, load, hot-seat handover and victory screens.
 
+use super::scenario_screen::{self, Intro, IntroAction};
 use super::form::{NewGameForm, Seat, MAX_SEATS, MIN_SEATS, SEAT_NAMES};
 use super::theme::{banner_pole, player_color};
 use super::widgets::{Ui, BODY, HEADING, SMALL, TINY};
@@ -7,7 +8,7 @@ use super::{backdrop, begin, flow, go, load_content, paint, saves, Game, State};
 use crate::app::{save_dir, Screen};
 use crate::style::{self, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
-use realm_content::Content;
+use realm_content::{load_scenarios, Content, ScenarioDef};
 use realm_core::{Controller, HeroDefId, PlayerId, ResourceKind};
 use realm_game::{Difficulty, GameSession, Goal, MapSize};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,24 @@ pub struct MenuState {
     first_save: usize,
     /// The settings are open over the title screen.
     pub settings: bool,
+    /// The New Game screen offers the scenarios rather than a random map.
+    scenario_tab: bool,
+    scenarios: Vec<ScenarioDef>,
+    /// A scenario's story is being told.
+    intro: Option<Intro>,
+}
+
+impl MenuState {
+    /// Turns the New Game screen to its scenarios, or to the story of the one with the id
+    /// `intro` (the first when no id matches).
+    pub fn open_scenarios(&mut self, intro: Option<&str>) {
+        self.scenario_tab = true;
+        let (Some(id), Ok(content)) = (intro, Content::load_embedded()) else { return };
+        let Ok(all) = load_scenarios(&content) else { return };
+        if let Some(def) = all.iter().find(|d| d.id == id).or_else(|| all.first()) {
+            self.intro = Intro::new(content, def, self.form.difficulty).ok();
+        }
+    }
 }
 
 /// The game's name across the sky, over a soft pool of shade.
@@ -93,6 +112,7 @@ pub fn main_menu(app: &mut Game, state: &mut State, ui: &mut Ui) {
     }
     if ui.button(next(ui), "New Game", true) {
         state.menu.seed_focused = false;
+        state.menu.intro = None;
         go(app, Screen::NewGame);
     }
     if ui.button(next(ui), "Load Game", true) {
@@ -214,14 +234,91 @@ fn seat_row(ui: &mut Ui, content: Option<&Content>, seat: &mut Seat, i: usize) {
     ui.text_fit(&faction.description, about.x, about.y, TINY, TAN, about.w);
 }
 
+/// The choice between a random map and a scenario, at the panel's top right.
+fn tabs(ui: &mut Ui, menu: &mut MenuState) {
+    for (scenario, text, x) in [(false, "Random map", 880.0), (true, "Scenario", 1064.0)] {
+        if ui.choice(ui.frame_rect(x, 160.0, 176.0, 40.0), text, menu.scenario_tab == scenario) {
+            menu.scenario_tab = scenario;
+            menu.seed_focused = false;
+        }
+    }
+}
+
+fn difficulty_choice(ui: &mut Ui, form: &mut NewGameForm, x: f32, y: f32) {
+    for (j, level) in Difficulty::ALL.into_iter().enumerate() {
+        let r = ui.frame_rect(x + j as f32 * 96.0, y, 88.0, 40.0);
+        if ui.choice(r, level.name(), form.difficulty == level) {
+            form.difficulty = level;
+        }
+    }
+}
+
+fn difficulty_about(level: Difficulty) -> &'static str {
+    match level {
+        Difficulty::Easy => "Easy: double starting treasury, more income and troops, smaller guards, weaker rivals.",
+        Difficulty::Normal => "Normal: the realm as balanced.",
+        Difficulty::Hard => "Hard: richer, tougher rivals and larger guards.",
+    }
+}
+
+/// The list of scenarios; choosing one builds it and turns to its story.
+fn scenario_tab(app: &mut Game, state: &mut State, ui: &mut Ui) {
+    if state.menu.scenarios.is_empty() {
+        match state.menu.content.as_ref().map(load_scenarios) {
+            Some(Ok(all)) => state.menu.scenarios = all,
+            Some(Err(e)) => *app.notice = Some(format!("Game content is broken: {e}")),
+            None => {}
+        }
+    }
+    let menu = &mut state.menu;
+    let at = ui.frame_rect(200.0, 190.0, 0.0, 0.0);
+    ui.heading("Scenarios", at.x, at.y, HEADING, ui.s(400.0));
+    let picked = scenario_screen::list(ui, menu.content.as_ref(), &menu.scenarios);
+    let at = ui.frame_rect(200.0, 670.0, 0.0, 0.0);
+    ui.heading("Difficulty", at.x, at.y, HEADING, ui.s(172.0));
+    difficulty_choice(ui, &mut menu.form, 390.0, 640.0);
+    let line = ui.frame_rect(200.0, 728.0, 1040.0, 0.0);
+    ui.text(difficulty_about(menu.form.difficulty), line.x, line.y, SMALL, TAN);
+    if ui.button(ui.frame_rect(600.0, 820.0, 240.0, 54.0), "Back", true) || is_key_pressed(KeyCode::Escape) {
+        go(app, Screen::MainMenu);
+        return;
+    }
+    let Some(def) = picked.and_then(|i| state.menu.scenarios.get(i)).cloned() else { return };
+    let Some(content) = load_content(app) else { return };
+    match Intro::new(content, &def, state.menu.form.difficulty) {
+        Ok(intro) => {
+            state.menu.intro = Some(intro);
+            crate::audio::cue(crate::audio::Sfx::Page);
+        }
+        Err(e) => *app.notice = Some(e.to_string()),
+    }
+}
+
 pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
     if state.menu.content.is_none() {
         state.menu.content = load_content(app);
     }
-    let menu = &mut state.menu;
     backdrop::draw(ui, 0.48);
+    if let Some(intro) = &state.menu.intro {
+        match scenario_screen::intro(ui, intro) {
+            Some(IntroAction::Back) => state.menu.intro = None,
+            Some(IntroAction::Begin) => {
+                if let Some(intro) = state.menu.intro.take() {
+                    begin(app, state, *intro.session, false);
+                }
+            }
+            None => {}
+        }
+        return;
+    }
     heading(ui, "New Game", 36.0, LOGO_SMALL);
     ui.panel(ui.frame_rect(160.0, 136.0, 1120.0, 660.0));
+    tabs(ui, &mut state.menu);
+    if state.menu.scenario_tab {
+        scenario_tab(app, state, ui);
+        return;
+    }
+    let menu = &mut state.menu;
 
     let label = |ui: &Ui, text: &str, y: f32| {
         let r = ui.frame_rect(200.0, y + 30.0, 0.0, 0.0);
@@ -253,12 +350,7 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
 
     let at = ui.frame_rect(790.0, 606.0, 0.0, 0.0);
     ui.heading("Difficulty", at.x, at.y, HEADING, ui.s(172.0));
-    for (j, level) in Difficulty::ALL.into_iter().enumerate() {
-        let r = ui.frame_rect(970.0 + j as f32 * 96.0, 576.0, 88.0, 40.0);
-        if ui.choice(r, level.name(), menu.form.difficulty == level) {
-            menu.form.difficulty = level;
-        }
-    }
+    difficulty_choice(ui, &mut menu.form, 970.0, 576.0);
 
     label(ui, "Seed", 630.0);
     let field = ui.frame_rect(370.0, 630.0, 376.0, 40.0);
@@ -295,13 +387,8 @@ pub fn new_game(app: &mut Game, state: &mut State, ui: &mut Ui) {
     }
     let line = ui.frame_rect(370.0, 748.0, 880.0, 0.0);
     ui.text_fit(&menu.form.goal.about(), line.x, line.y, SMALL, CREAM, line.w);
-    let about = match menu.form.difficulty {
-        Difficulty::Easy => "Easy: double starting treasury, more income and troops, smaller guards, weaker rivals.",
-        Difficulty::Normal => "Normal: the realm as balanced.",
-        Difficulty::Hard => "Hard: richer, tougher rivals and larger guards.",
-    };
     let line = ui.frame_rect(370.0, 773.0, 880.0, 0.0);
-    ui.text(about, line.x, line.y, SMALL, TAN);
+    ui.text(difficulty_about(menu.form.difficulty), line.x, line.y, SMALL, TAN);
 
     let back = ui.button(ui.frame_rect(440.0, 820.0, 240.0, 54.0), "Back", true);
     let start = ui.button(ui.frame_rect(760.0, 820.0, 240.0, 54.0), "Start", !factions.is_empty());

@@ -151,7 +151,7 @@ pub fn status(ui: &Ui, session: &GameSession, view: Rect) {
             tip.push(name.clone());
             tip.push(effect.clone());
         }
-        tip.push(session.goal().about());
+        tip.push(session.goal_about());
         ui.tooltip(&tip, Rect::new(0.0, 0.0, screen_width(), screen_height()));
     }
 }

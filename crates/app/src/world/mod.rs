@@ -26,6 +26,7 @@ mod minimap;
 mod paint;
 mod route;
 mod saves;
+mod scenario_screen;
 mod settings_screen;
 mod shipyard;
 mod sites;
@@ -188,10 +189,23 @@ pub fn pointer() -> Vec2 {
 pub fn open_settings(in_game: bool, menu: bool) {
     STATE.with_borrow_mut(|state| {
         if in_game || menu {
-            state.adventure.game_menu = Some(adventure::GameMenu { settings: in_game, leaving: false });
+            state.adventure.game_menu = Some(adventure::GameMenu { settings: in_game, asking: None });
         } else {
             state.menu.settings = true;
         }
+    });
+}
+
+/// Opens the New Game screen's scenarios, or with `intro` the story of the scenario of that
+/// id, the first if the id is empty (for the self-check demos).
+pub fn open_scenarios(intro: Option<&str>) {
+    STATE.with_borrow_mut(|state| state.menu.open_scenarios(intro));
+}
+
+/// Opens the in-game menu asking whether to restart (for the self-check demos).
+pub fn open_restart() {
+    STATE.with_borrow_mut(|state| {
+        state.adventure.game_menu = Some(adventure::GameMenu { settings: false, asking: Some(adventure::Asking::Restart) });
     });
 }
 

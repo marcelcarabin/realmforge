@@ -9,7 +9,7 @@ use realm_adventure::{daily_movement, generate_with_relics, AdventureEvent, Foe,
 use realm_combat::{choose_action, Battle, BattleEvent, Side, SideSetup};
 use realm_content::{BuildingEffect, Content};
 use realm_core::{
-    Army, Artifact, ArtifactId, BuildingId, Controller, FactionId, Hero, HeroId, Player, PlayerId, Resources,
+    Army, Artifact, ArtifactId, BuildingId, Controller, FactionId, Hero, HeroDef, HeroId, Player, PlayerId, Resources,
     SkillKind, Tile, TownId, UnitId, MAX_ARTIFACTS,
 };
 use realm_town::Town;
@@ -250,20 +250,9 @@ impl GameSession {
             });
         }
 
-        let mut session = GameSession {
-            world: World::new(generated.map, generated.objects, seated),
-            towns: Vec::new(),
-            battle: None,
-            log: Vec::new(),
-            next_hero: 0,
-            seed: setup.seed,
-            difficulty: setup.difficulty,
-            scenario: crate::scenario::Scenario { seed: setup.seed, ..Default::default() },
-            content,
-            orders: Default::default(),
-            guard_offer: None,
-            walks: Vec::new(),
-        };
+        let world = World::new(generated.map, generated.objects, seated);
+        let mut session = GameSession::blank(content, world, setup.seed, setup.difficulty);
+        session.scenario.origin = Some(crate::scenario::Origin::Random(setup.clone()));
         let guards = setup.difficulty.guard_percent();
         for object in session.world.objects.values_mut() {
             if let MapObject::Guard { count, .. } = object {
@@ -296,12 +285,35 @@ impl GameSession {
             let faction = setup.players[i].faction.clone();
             session.spawn_hero(player, &faction, *start, true)?;
         }
-        let towns = session.towns.clone();
-        session.world.reveal_towns(|id| owner_of(&towns, id));
         session.setup_goal(setup.goal);
-        session.open_chronicle();
-        session.log("Day 1. The realm awaits.");
+        session.begin_day_one("Day 1. The realm awaits.");
         Ok(session)
+    }
+
+    /// A session over `world` with no towns or heroes yet.
+    pub(crate) fn blank(content: Content, world: World, seed: u64, difficulty: Difficulty) -> GameSession {
+        GameSession {
+            world,
+            towns: Vec::new(),
+            battle: None,
+            log: Vec::new(),
+            next_hero: 0,
+            seed,
+            difficulty,
+            scenario: crate::scenario::Scenario { seed, ..Default::default() },
+            content,
+            orders: Default::default(),
+            guard_offer: None,
+            walks: Vec::new(),
+        }
+    }
+
+    /// The last of a new game's setup, once its towns, heroes and goal stand.
+    pub(crate) fn begin_day_one(&mut self, greeting: impl Into<String>) {
+        let towns = self.towns.clone();
+        self.world.reveal_towns(|id| owner_of(&towns, id));
+        self.open_chronicle();
+        self.log(greeting);
     }
 
     fn town_name(&self, faction: &FactionId, index: usize) -> String {
@@ -341,8 +353,7 @@ impl GameSession {
             .next_hero_def(faction)
             .ok_or_else(|| GameError::Setup(format!("no heroes for {faction}")))?
             .clone();
-        let human = self.world.player(owner).is_some_and(|p| p.controller == Controller::Human);
-        let army_percent = self.difficulty.army_percent(human);
+        let army_percent = self.army_percent_of(owner);
         let mut army = Army::default();
         let mut units: Vec<_> = self.content.units_of(faction).collect();
         units.sort_by_key(|u| u.tier);
@@ -352,6 +363,17 @@ impl GameSession {
         if let Some(u) = units.get(1).filter(|_| starter) {
             army.add(&u.id, scale_count(6, army_percent));
         }
+        self.place_hero(owner, def, tile, army)
+    }
+
+    fn army_percent_of(&self, owner: PlayerId) -> u32 {
+        let human = self.world.player(owner).is_some_and(|p| p.controller == Controller::Human);
+        self.difficulty.army_percent(human)
+    }
+
+    /// Places the hero `def` describes at `tile`, leading `army`.
+    pub(crate) fn place_hero(&mut self, owner: PlayerId, def: HeroDef, tile: Tile, army: Army) -> Result<HeroId, GameError> {
+        let human = self.world.player(owner).is_some_and(|p| p.controller == Controller::Human);
         let id = HeroId(self.next_hero);
         self.next_hero += 1;
         let mut hero = Hero {
@@ -928,6 +950,9 @@ impl GameSession {
         match pending.opponent {
             Opponent::Guard(tile) => {
                 if attacker_won {
+                    if let Some(owner) = self.world.hero(pending.attacker).map(|h| h.owner) {
+                        self.note_guard_slain(tile, owner);
+                    }
                     let tier = match self.world.objects.get(&tile) {
                         Some(MapObject::Guard { unit, .. }) => self.content.unit(unit).map_or(1, |u| u.tier),
                         _ => 1,

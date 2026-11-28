@@ -161,6 +161,10 @@ impl GameSession {
     /// without a battle: it fled, it joined a computer's hero, or it waits for a human's
     /// answer in [`GameSession::guard_offer`].
     pub(super) fn guard_reacts(&mut self, hero: HeroId, tile: Tile) -> bool {
+        // A scenario's guardian neither flees nor changes sides.
+        if self.guardian_at(tile).is_some() {
+            return false;
+        }
         let Some((unit, count)) = self.guard_on(tile) else { return false };
         let mut reaction = self.guard_reaction(hero, tile);
         let Some(owner) = self.world.hero(hero).map(|h| h.owner) else { return false };

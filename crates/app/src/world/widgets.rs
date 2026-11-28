@@ -450,6 +450,18 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Body text centred in `r` without a shadow, as ink lies on parchment.
+    pub fn ink_centered(&self, text: &str, r: Rect, size: f32, color: Color) {
+        self.centered(text, r, size, color, false);
+    }
+
+    /// Heading-face text centred in `r` without a shadow.
+    pub fn ink_title(&self, text: &str, r: Rect, size: f32, color: Color) {
+        let text = self.shortened(Face::Title, text, size, r.w);
+        let x = r.x + (r.w - self.measure(Face::Title, &text, size)) / 2.0;
+        self.put(Face::Title, &text, x, r.y + r.h / 2.0 + self.s(size) * 0.32, size, color);
+    }
+
     pub fn text_centered(&self, text: &str, r: Rect, size: f32, color: Color) {
         self.centered(text, r, size, color, true);
     }
