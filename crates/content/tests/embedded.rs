@@ -296,6 +296,7 @@ fn load(parts: &(String, String, String, String, String)) -> Result<Content, Con
         heroes: &parts.4,
         artifacts: include_str!("../data/artifacts.ron"),
         upgrades: include_str!("../data/upgrades.ron"),
+        weeks: include_str!("../data/weeks.ron"),
     })
 }
 

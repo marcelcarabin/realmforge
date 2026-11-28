@@ -751,6 +751,7 @@ impl GameSession {
                         realm_town::start_of_week(t, &rules);
                     }
                     self.week_growth(&before);
+                    self.week_swarm();
                     self.refresh_sites();
                     // Guilds offer new spells each week; heroes in town learn them at once.
                     for town in 0..self.towns.len() {

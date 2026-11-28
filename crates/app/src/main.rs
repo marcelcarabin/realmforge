@@ -37,7 +37,7 @@ async fn main() {
     apply_sound_settings(&mut app);
     // Self-check hooks, used by the build checks; normal launches ignore them.
     //   REALMFORGE_DEMO=adventure|town|battle|aim|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
-    //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
+    //   REALMFORGE_DEMO=week|newweek|summary|capital|treasure|realm|newgame  weekly event (newweek: a Swarm), turn summary, goals
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
     //   REALMFORGE_DEMO=ledger|ledger_exact  the Whisper Ledger with one or two Rumor Halls
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
@@ -633,8 +633,14 @@ mod demo {
                 let (w, h) = (s.world.map.width as i32, s.world.map.height as i32);
                 s.world.reveal(me, Tile::new(w / 2, h / 2), w.max(h));
             }
-            "week" => {
-                // Play on into week two: its event is announced.
+            "week" | "newweek" => {
+                // Play on into week two: its event is announced. `newweek` picks a seed whose
+                // week two is a Swarm, so the announcement names a creature.
+                if which == "newweek" {
+                    if let Some(seed) = (0..10_000u64).find(|&x| matches!(s.rolled_event(x, 2), realm_game::WeekEvent::Swarm(_))) {
+                        s.scenario.seed = seed;
+                    }
+                }
                 while s.world.date.day < 8 || s.world.current_player != me {
                     if s.world.current_player == me {
                         s.end_turn()?;
@@ -644,6 +650,10 @@ mod demo {
                     if s.battle.is_some() {
                         s.auto_resolve()?;
                     }
+                }
+                if which == "newweek" {
+                    // The rival's marches are not the point of this shot.
+                    s.walks.clear();
                 }
             }
             "ledger" | "ledger_exact" => {

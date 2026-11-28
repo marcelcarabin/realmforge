@@ -111,3 +111,11 @@ pub struct UpgradeDef {
     pub from: UnitId,
     pub unit: UnitStats,
 }
+
+/// One line of the weekly event table: how often the theme `kind` is drawn, relative to the
+/// others. The game maps each kind name to its event; unknown kinds are skipped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WeekRollDef {
+    pub kind: String,
+    pub weight: u32,
+}
