@@ -13,6 +13,7 @@ mod form;
 mod guard_size;
 mod hero_orders;
 mod inspect;
+mod ledger;
 mod levelup;
 mod format;
 mod map_draw;
@@ -69,6 +70,13 @@ struct Game<'a> {
 pub fn demo_realm(app: &App) {
     if let Some(session) = &app.session {
         STATE.with_borrow_mut(|state| state.adventure.survey_now(session));
+    }
+}
+
+/// Opens the adventure screen with the Whisper Ledger over it (self-check screenshots).
+pub fn demo_ledger(app: &App) {
+    if let Some(session) = &app.session {
+        STATE.with_borrow_mut(|state| state.adventure.ledger_now(session));
     }
 }
 

@@ -38,6 +38,7 @@ async fn main() {
     //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
     //   REALMFORGE_DEMO=week|summary|capital|treasure|realm|newgame  weekly event, turn summary, goals
     //   REALMFORGE_DEMO=sites|lair|post|join  map sites and guards
+    //   REALMFORGE_DEMO=ledger|ledger_exact  the Whisper Ledger with one or two Rumor Halls
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
     //   REALMFORGE_DEMO=inspect|inspect_map|inspect_build|inspect_battle  right-click cards pinned
@@ -473,6 +474,17 @@ mod demo {
                     }
                 }
             }
+            "ledger" | "ledger_exact" => {
+                // Rumor Halls in my towns, taking a rival's town if I hold fewer than needed.
+                let halls = if which == "ledger" { 1 } else { 2 };
+                let mut order: Vec<usize> = (0..s.towns.len()).collect();
+                order.sort_by_key(|&i| s.towns[i].owner != Some(me));
+                for &i in order.iter().take(halls) {
+                    s.towns[i].owner = Some(me);
+                    s.towns[i].built.push(realm_core::BuildingId::new("common.rumor_hall"));
+                }
+                s.world.players[0].resources.gold += 2_750;
+            }
             "summary" => {
                 // Build and recruit, then let the rival move: the next morning brings a summary.
                 let town = s.towns.iter().find(|t| t.owner == Some(me)).map(|t| t.id).ok_or(GameError::UnknownTown)?;
@@ -544,6 +556,9 @@ mod demo {
         app.session = Some(s);
         if which == "realm" {
             crate::world::demo_realm(app);
+        }
+        if which.starts_with("ledger") {
+            crate::world::demo_ledger(app);
         }
         if which.starts_with("inspect") {
             crate::world::demo_inspect(app, which);

@@ -7,6 +7,7 @@ use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
 use super::fog::{self, FogLayer};
+use super::ledger;
 use super::realm::{self, RealmAction};
 use super::widgets::{layout_scale, snap, Ui, BODY, HEADING, TINY};
 use super::{flow, format, go, hero_orders, map_draw, paint, route, saves, spells, terrain, Game};
@@ -69,6 +70,8 @@ pub struct AdventureState {
     pub picking: Option<realm_core::SpellId>,
     /// The realm overview is open over the map.
     surveying: bool,
+    /// The Whisper Ledger is open over the map.
+    ledgering: bool,
     /// The briefing for the pending battle: its forecast, worked out once.
     briefing: Option<realm_game::Forecast>,
     /// The player was reminded that heroes can still move; the next End Turn goes ahead.
@@ -94,6 +97,12 @@ impl AdventureState {
     pub fn survey_now(&mut self, session: &GameSession) {
         self.sync(session);
         self.surveying = true;
+    }
+
+    /// Opens on the Whisper Ledger, as the current player: for the self-check screenshots.
+    pub fn ledger_now(&mut self, session: &GameSession) {
+        self.sync(session);
+        self.ledgering = true;
     }
 
     /// Resets for a new viewer and drops anything that no longer exists.
@@ -722,8 +731,8 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     }
 }
 
-/// The map at rest with the realm overview over it.
-fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
+/// The map and its side panel, drawn still and unanswered: the backdrop of the overviews.
+fn map_at_rest(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
     let pointer = ui.shield();
     let view = map_view(ui.scale);
     let px = state.camera.tile_px(ui.scale);
@@ -732,6 +741,11 @@ fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) 
     draw_surround(ui, session, state, view, px);
     compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
     ui.unshield(pointer);
+}
+
+/// The map at rest with the realm overview over it.
+fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
+    map_at_rest(ui, session, state);
     match realm::overview(ui, session) {
         Some(RealmAction::Close) => {}
         Some(RealmAction::Show(tile, hero)) => match hero {
@@ -742,6 +756,19 @@ fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) 
     }
     state.surveying = false;
     cue(Sfx::Page);
+}
+
+/// The map at rest with the Whisper Ledger over it.
+fn survey_ledger(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
+    map_at_rest(ui, session, state);
+    let Some(ledger) = session.ledger(session.current_player().id) else {
+        state.ledgering = false;
+        return;
+    };
+    if ledger::overview(ui, &ledger) {
+        state.ledgering = false;
+        cue(Sfx::Page);
+    }
 }
 
 /// The map at rest with the chosen hero's spellbook over it. Nothing beneath answers, and
@@ -970,6 +997,10 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         survey_realm(ui, session, state);
         return;
     }
+    if state.ledgering {
+        survey_ledger(ui, session, state);
+        return;
+    }
     // A new week's event, then what happened since the last turn.
     if session.week_news().is_some() {
         still_map(ui, session, state);
@@ -1053,6 +1084,8 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
             Some(PanelAction::EndTurn)
         } else if is_key_pressed(KeyCode::R) {
             Some(PanelAction::Realm)
+        } else if is_key_pressed(KeyCode::L) && session.rumor_halls(session.current_player().id) > 0 {
+            Some(PanelAction::Ledger)
         } else if save_tapped {
             Some(PanelAction::Save)
         } else {
@@ -1087,6 +1120,10 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         Some(PanelAction::OpenTown(id)) => go(app, Screen::Town(id)),
         Some(PanelAction::Realm) => {
             state.surveying = true;
+            cue(Sfx::Page);
+        }
+        Some(PanelAction::Ledger) => {
+            state.ledgering = true;
             cue(Sfx::Page);
         }
         Some(PanelAction::Spellbook) => {

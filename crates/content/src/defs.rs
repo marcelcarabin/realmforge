@@ -53,6 +53,9 @@ pub enum BuildingEffect {
     Tavern,
     /// Sells war machines to heroes in the town.
     ForgeYard,
+    /// Gossip from every court: lets the owner read the rival ledger. Two or more halls
+    /// show exact figures instead of bands.
+    Ledger,
 }
 
 /// The better form of a creature, recruited once its dwelling's upgrade
