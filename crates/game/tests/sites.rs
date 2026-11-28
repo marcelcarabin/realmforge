@@ -2,7 +2,7 @@
 
 use realm_adventure::MapObject;
 use realm_content::Content;
-use realm_core::{ArtifactId, Controller, HeroId, PlayerId, ResourceKind, Tile, UnitId, MAX_ARTIFACTS};
+use realm_core::{ArtifactId, Controller, HeroId, PlayerId, ResourceKind, Tile, UnitId, PACK_SLOTS};
 use realm_game::{GameSession, JoinAnswer, MapSize, NewGame, PlayerSetup, Reaction, RELIC_SALE_GOLD};
 
 fn game(controllers: [Controller; 2], size: MapSize) -> GameSession {
@@ -151,19 +151,24 @@ fn a_relic_gives_its_artifact_or_is_sold_from_full_packs() {
     let id: ArtifactId = s.content.artifacts.iter().find(|a| a.rarity == 2).unwrap().id.clone();
     let tile = beside(&mut s, MapObject::Relic { artifact: id.clone() });
     s.move_hero(hero, tile).unwrap();
-    assert!(s.world.hero(hero).unwrap().artifacts.iter().any(|a| a.id == id));
+    assert!(s.world.hero(hero).unwrap().gear.has(&id));
     assert!(!s.world.objects.contains_key(&tile));
 
     let mut s = human();
     let hero = red(&s);
-    let others: Vec<_> = s.content.artifacts.iter().filter(|a| a.id != id).take(MAX_ARTIFACTS).cloned().collect();
-    s.world.hero_mut(hero).unwrap().artifacts =
-        others.iter().map(|a| realm_core::Artifact { id: a.id.clone(), bonus: a.bonus }).collect();
+    // Every slot filled and the backpack full: nothing more fits.
+    let kinds = realm_core::Slot::ALL.map(|s| s.kind()).into_iter().chain([realm_core::SlotKind::Head; PACK_SLOTS]);
+    let gear = &mut s.world.hero_mut(hero).unwrap().gear;
+    for (i, slot) in kinds.enumerate() {
+        let filler = realm_core::Artifact { id: ArtifactId::new(format!("filler{i}")), bonus: Default::default(), slot, set: None };
+        gear.receive(filler).unwrap();
+    }
+    let carried = gear.len();
     let tile = beside(&mut s, MapObject::Relic { artifact: id.clone() });
     let before = gold(&s);
     s.move_hero(hero, tile).unwrap();
     assert_eq!(gold(&s), before + 2 * RELIC_SALE_GOLD);
-    assert_eq!(s.world.hero(hero).unwrap().artifacts.len(), MAX_ARTIFACTS);
+    assert_eq!(s.world.hero(hero).unwrap().gear.len(), carried);
 }
 
 /// A guard of `count` weakest creatures beside the red hero, whose army is made `boost`

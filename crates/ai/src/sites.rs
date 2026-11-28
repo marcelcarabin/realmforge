@@ -66,7 +66,7 @@ pub(crate) fn value(session: &GameSession, hero: &Hero, main: bool, object: &Map
         MapObject::Relic { artifact } => {
             let rarity = session.content.artifact(artifact).map_or(1, |a| u64::from(a.rarity));
             // A hero with full packs only sells it.
-            if hero.artifacts.len() >= realm_core::MAX_ARTIFACTS {
+            if !session.content.item(artifact).is_some_and(|item| hero.gear.can_receive(&item)) {
                 rarity * 750
             } else {
                 rarity * RELIC_VALUE

@@ -2,6 +2,7 @@
 
 use super::adventure_panel::{self, PanelAction};
 use super::{choice, dawn, levelup};
+use super::hero_screen::HeroScreen;
 use super::sites::{self, SiteDialog};
 use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
@@ -107,6 +108,8 @@ pub struct AdventureState {
     site: Option<SiteDialog>,
     /// Two heroes trading troops and treasures.
     pub meeting: Option<super::meeting::Meeting>,
+    /// A hero's own screen, open over the map.
+    pub hero_screen: Option<HeroScreen>,
 }
 
 impl AdventureState {
@@ -175,6 +178,7 @@ impl AdventureState {
             // A meeting of this player's heroes stays open (one set up before the first frame).
             let mine = |id| session.world.hero(id).is_some_and(|h| h.owner == me);
             let meeting = self.meeting.filter(|m| m.heroes.iter().all(|&h| mine(h)));
+            let hero_screen = self.hero_screen.filter(|h| mine(h.hero));
             // So does a spellbook opened before the first frame.
             let (reading, picking) = (self.reading, self.picking.take());
             // Walks waiting to be shown, the autosave mark and the menu outlast the seat.
@@ -183,6 +187,7 @@ impl AdventureState {
                 viewer: Some(me),
                 camera: Camera { zoom: self.camera.zoom, ..self.camera },
                 meeting,
+                hero_screen,
                 reading,
                 picking,
                 replay,
@@ -961,10 +966,11 @@ fn draw_surround(ui: &mut Ui, session: &GameSession, state: &mut AdventureState,
 /// The latest happenings; the controls are in a tooltip on "Keys" at the right.
 fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     ui.panel(r);
-    const HINTS: [&str; 5] = [
+    const HINTS: [&str; 6] = [
         "Click a tile to plan, again to march",
         "Drag, arrows or edges scroll; wheel zooms",
         "Tab next hero, Z sleep, U undo a walk",
+        "H or the portrait opens the hero screen",
         "E ends the turn, S saves, R realm, M mute",
         "B turns between the surface and below",
     ];
@@ -1328,6 +1334,15 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         }
         return;
     }
+    if let Some(mut open) = state.hero_screen.filter(|_| session.is_human_turn()) {
+        still_map(ui, session, state);
+        let (close, notice) = super::hero_screen::draw(ui, session, &mut open);
+        state.hero_screen = (!close).then_some(open);
+        if notice.is_some() {
+            *app.notice = notice;
+        }
+        return;
+    }
     let waiting = session.world.heroes.iter().find(|h| h.owner == me && !h.skill_offers.is_empty()).map(|h| h.id);
     if let Some(hero) = waiting.filter(|_| session.is_human_turn()) {
         choose_skill(ui, session, state, hero);
@@ -1360,6 +1375,8 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     let action = action.or_else(|| {
         if is_key_pressed(KeyCode::E) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
             Some(PanelAction::EndTurn)
+        } else if is_key_pressed(KeyCode::H) {
+            Some(PanelAction::HeroScreen)
         } else if is_key_pressed(KeyCode::R) {
             Some(PanelAction::Realm)
         } else if is_key_pressed(KeyCode::L) && session.rumor_halls(session.current_player().id) > 0 {
@@ -1401,6 +1418,10 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         }
         Some(PanelAction::Ledger) => {
             state.ledgering = true;
+            cue(Sfx::Page);
+        }
+        Some(PanelAction::HeroScreen) => {
+            state.hero_screen = state.selected.map(HeroScreen::new);
             cue(Sfx::Page);
         }
         Some(PanelAction::Spellbook) => {

@@ -9,6 +9,7 @@
 //! The player keeps no state of its own and uses no randomness: every choice follows from the
 //! session, so the same game always plays out the same way. It sees through the fog of war.
 
+mod gear;
 mod goals;
 mod heroes;
 mod sites;
@@ -45,6 +46,7 @@ pub fn play_turn(session: &mut GameSession) -> AiStatus {
         return AiStatus::NeedsHumanBattle;
     }
     skills::settle_offers(session);
+    gear::dress_all(session);
     let player = session.world.current_player;
     // Rivals do not move during this turn, so where they can strike next is known up front.
     let threats = Threats::new(session, player);
@@ -55,6 +57,7 @@ pub fn play_turn(session: &mut GameSession) -> AiStatus {
             return AiStatus::NeedsHumanBattle;
         }
         meetings::pool_with_main(session);
+        gear::dress_all(session);
         towns::manage_all(session, &threats);
     }
     heroes::clear_gates(session);

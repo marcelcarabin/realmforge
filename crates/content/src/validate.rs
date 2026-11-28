@@ -3,7 +3,7 @@
 use crate::content::Content;
 use crate::defs::{BuildingDef, BuildingEffect};
 use crate::error::ContentError;
-use realm_core::{Ability, Perk, ResourceKind, SpellDef, UnitStats};
+use realm_core::{Ability, Bonus, Perk, Slot, ResourceKind, SpellDef, UnitStats};
 use std::collections::{HashMap, HashSet};
 
 /// Highest creature tier and dwelling tier.
@@ -27,6 +27,7 @@ impl Content {
                 return Err(invalid(format!("artifact `{}` has rarity {}, expected 1..=3", a.id, a.rarity)));
             }
         }
+        self.check_sets()?;
 
         for faction in &self.factions {
             let owner = format!("faction `{}`", faction.id);
@@ -133,6 +134,28 @@ impl Content {
                 if !needs_dwelling {
                     return Err(invalid(format!("building `{}` must require the tier {tier} dwelling", b.id)));
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every set an artifact names exists; each set has two or more pieces that can all be
+    /// worn at once, and a bonus worth the trouble.
+    fn check_sets(&self) -> Result<(), ContentError> {
+        check_unique("artifact set", self.sets.iter().map(|s| s.id.as_str()))?;
+        for a in &self.artifacts {
+            if let Some(set) = a.set.as_ref().filter(|id| self.set(id).is_none()) {
+                return Err(unknown("artifact set", set, &format!("artifact `{}`", a.id)));
+            }
+        }
+        for set in &self.sets {
+            let kinds: Vec<_> = self.pieces_of(&set.id).map(|a| a.slot).collect();
+            if kinds.len() < 2 || set.bonus == Bonus::default() {
+                return Err(invalid(format!("set `{}` needs two or more pieces and a bonus", set.id)));
+            }
+            let places = |kind| Slot::ALL.iter().filter(|s| s.kind() == kind).count();
+            if kinds.iter().any(|&k| kinds.iter().filter(|&&other| other == k).count() > places(k)) {
+                return Err(invalid(format!("set `{}` cannot be worn whole", set.id)));
             }
         }
         Ok(())

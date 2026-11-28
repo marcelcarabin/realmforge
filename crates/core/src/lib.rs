@@ -7,7 +7,9 @@
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, AddAssign, Sub, SubAssign};
 
+mod gear;
 mod skills;
+pub use gear::*;
 pub use skills::*;
 
 // ---------------------------------------------------------------------------------------------
@@ -31,7 +33,7 @@ macro_rules! string_id {
         }
     )*};
 }
-string_id!(FactionId, UnitId, BuildingId, SpellId, HeroDefId, ArtifactId);
+string_id!(FactionId, UnitId, BuildingId, SpellId, HeroDefId, ArtifactId, ArtifactSetId);
 
 /// Runtime ids for things that exist in a running game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -435,21 +437,26 @@ pub struct ArtifactDef {
     pub name: String,
     /// 1 (common) to 3 (rare).
     pub rarity: u8,
+    /// Where it is worn.
+    pub slot: SlotKind,
     pub bonus: Bonus,
+    /// The set it is a piece of.
+    #[serde(default)]
+    pub set: Option<ArtifactSetId>,
     pub description: String,
 }
 
-/// A treasure a hero carries. The bonus is copied from the content so the hero needs no
-/// lookups to know its strength.
+/// A treasure a hero carries. The bonus, slot and set are copied from the content so the
+/// hero needs no lookups to know its strength.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Artifact {
     pub id: ArtifactId,
     pub bonus: Bonus,
+    #[serde(default)]
+    pub slot: SlotKind,
+    #[serde(default)]
+    pub set: Option<SetPiece>,
 }
-
-/// How many artifacts a hero can carry.
-pub const MAX_ARTIFACTS: usize = 6;
-
 
 /// A hero on the adventure map.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -466,8 +473,13 @@ pub struct Hero {
     pub movement: i32,
     pub army: Army,
     pub spells: Vec<SpellId>,
+    /// Treasures worn and packed.
     #[serde(default)]
-    pub artifacts: Vec<Artifact>,
+    pub gear: Equipment,
+    /// The plain list of treasures older saves kept. Loading moves it into `gear`; it is
+    /// never written.
+    #[serde(default, rename = "artifacts", skip_serializing)]
+    pub loose_artifacts: Vec<Artifact>,
     #[serde(default)]
     pub skills: Vec<Skill>,
     /// Level-up choices still to be made, oldest first: pick one skill of each pair.
@@ -496,12 +508,9 @@ impl Hero {
         self.skills.iter().find(|s| s.kind == kind).map_or(0, |s| s.rank)
     }
 
-    /// Everything the hero's artifacts and skills add.
+    /// Everything the hero's worn treasures (and complete sets) and skills add.
     pub fn bonus(&self) -> Bonus {
-        let mut total = Bonus::default();
-        for a in &self.artifacts {
-            total += a.bonus;
-        }
+        let mut total = self.gear.bonus();
         for s in &self.skills {
             total += s.kind.bonus(s.rank);
         }
@@ -628,7 +637,8 @@ mod tests {
             movement: 0,
             army: Army::default(),
             spells: vec![],
-            artifacts: vec![Artifact { id: ArtifactId::new("a"), bonus: Bonus { might: 2, lore: 1, ..Bonus::default() } }],
+            gear: Equipment::default(),
+            loose_artifacts: Vec::new(),
             skills: vec![],
             skill_offers: vec![],
             level_gains: Vec::new(),
@@ -637,6 +647,8 @@ mod tests {
             cast_today: Vec::new(),
             machines: Vec::new(),
         };
+        let bonus = Bonus { might: 2, lore: 1, ..Bonus::default() };
+        h.gear.receive(Artifact { id: ArtifactId::new("a"), bonus, slot: SlotKind::Head, set: None }).unwrap();
         assert!(h.learn(SkillKind::Swordcraft));
         assert!(h.learn(SkillKind::Swordcraft));
         assert_eq!(h.effective_attributes().might, 6);

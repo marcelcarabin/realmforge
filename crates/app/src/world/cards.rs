@@ -218,14 +218,20 @@ pub fn hero(session: &GameSession, hero: &Hero, viewer: PlayerId) -> Card {
         .map(|s| Line::plain(format!("{} {}: {} per rank", s.kind.name(), numeral(s.rank), s.kind.effect())))
         .collect::<Vec<_>>();
     card.section("Skills", if skills.is_empty() { vec![Line::faint("None yet: each new level teaches one")] } else { skills });
-    let treasures: Vec<Line> = hero
-        .artifacts
-        .iter()
-        .map(|t| {
-            let name = content.artifact(&t.id).map_or_else(|| t.id.to_string(), |d| d.name.clone());
-            Line::plain(format!("{name}: {}", super::adventure_panel::bonus_text(t.bonus)))
-        })
+    let named = |t: &realm_core::Artifact| content.artifact(&t.id).map_or_else(|| t.id.to_string(), |d| d.name.clone());
+    let mut treasures: Vec<Line> = hero
+        .gear
+        .worn_items()
+        .map(|(_, t)| Line::plain(format!("{}: {}", named(t), super::adventure_panel::bonus_text(t.bonus))))
         .collect();
+    for set in hero.gear.complete_sets() {
+        let text = format!("{}: {}", set.name, super::adventure_panel::bonus_text(set.bonus));
+        treasures.push(Line::tinted(text, Tone::Good));
+    }
+    if !hero.gear.pack().is_empty() {
+        let packed: Vec<String> = hero.gear.pack().iter().map(named).collect();
+        treasures.push(Line::faint(format!("In the backpack (no bonus): {}", packed.join(", "))));
+    }
     card.section("Treasures", treasures);
     let full = daily_movement(hero);
     let mut road = vec![
@@ -249,13 +255,22 @@ pub fn artifact(content: &Content, id: &ArtifactId, bonus: realm_core::Bonus) ->
         _ => "Common treasure",
     };
     let mut card = Card {
-        picture: Picture::Artifact { bonus, rarity },
+        picture: Picture::Artifact { id: id.clone(), bonus, rarity },
         title: def.map_or_else(|| id.to_string(), |d| d.name.clone()),
         kind: word.to_string(),
         note: def.map_or_else(String::new, |d| d.description.clone()),
         ..Card::default()
     };
-    card.section("While carried", vec![Line::tinted(super::adventure_panel::bonus_text(bonus), Tone::Good)]);
+    let worn = def.map_or_else(|| "While worn".to_string(), |d| format!("Worn: {}", d.slot.name()));
+    card.section(worn, vec![Line::tinted(super::adventure_panel::bonus_text(bonus), Tone::Good)]);
+    if let Some(set) = def.and_then(|d| d.set.as_ref()).and_then(|id| content.set(id)) {
+        let pieces: Vec<&str> = content.pieces_of(&set.id).map(|p| p.name.as_str()).collect();
+        let lines = vec![
+            Line::plain(pieces.join(", ")),
+            Line::tinted(format!("All worn: {}", super::adventure_panel::bonus_text(set.bonus)), Tone::Gold),
+        ];
+        card.section(set.name.clone(), lines);
+    }
     card
 }
 
@@ -641,7 +656,8 @@ mod tests {
         let mut s = session();
         let rival = s.world.heroes.iter().find(|h| h.owner != s.world.current_player).unwrap().id;
         let art = s.content.artifacts[0].clone();
-        s.world.hero_mut(rival).unwrap().artifacts.push(realm_core::Artifact { id: art.id.clone(), bonus: art.bonus });
+        let item = s.content.make_artifact(&art);
+        s.world.hero_mut(rival).unwrap().gear.receive(item).unwrap();
         let hero = s.world.hero(rival).unwrap();
         let theirs = self::hero(&s, hero, s.world.current_player);
         assert!(!all_text(&theirs).contains(&art.name));

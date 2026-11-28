@@ -5,7 +5,7 @@
 //! least one stack.
 
 use crate::session::{GameError, GameSession};
-use realm_core::{HeroId, Tile, ARMY_SLOTS, MAX_ARTIFACTS};
+use realm_core::{HeroId, Tile, ARMY_SLOTS};
 
 /// True when `a` and `b` are the same tile or touch, diagonals included.
 pub fn adjacent(a: Tile, b: Tile) -> bool {
@@ -32,8 +32,8 @@ impl GameSession {
         Ok(())
     }
 
-    /// Checks a hero-to-hero exchange; `from == to` rearranges one hero's own army.
-    fn exchange_check(&self, from: HeroId, to: HeroId) -> Result<(), GameError> {
+    /// Checks a hero-to-hero exchange; `from == to` rearranges one hero's own things.
+    pub(crate) fn exchange_check(&self, from: HeroId, to: HeroId) -> Result<(), GameError> {
         if from != to {
             return self.meet(from, to);
         }
@@ -125,29 +125,6 @@ impl GameSession {
         Ok(())
     }
 
-    /// Hands the treasure at `index` of `from`'s pack to `to`.
-    pub fn move_artifact(&mut self, from: HeroId, index: usize, to: HeroId) -> Result<(), GameError> {
-        self.meet(from, to)?;
-        let giver = self.world.hero(from).ok_or(GameError::UnknownHero)?;
-        let item = giver.artifacts.get(index).cloned().ok_or(GameError::Transfer("no such treasure"))?;
-        let taker = self.world.hero(to).ok_or(GameError::UnknownHero)?;
-        if taker.artifacts.len() >= MAX_ARTIFACTS {
-            return Err(GameError::Transfer("that hero's packs are full"));
-        }
-        if taker.artifacts.iter().any(|a| a.id == item.id) {
-            return Err(GameError::Transfer("that hero already carries one"));
-        }
-        if let Some(h) = self.world.hero_mut(from) {
-            h.artifacts.remove(index);
-            // Focus beyond what the hero can now hold is lost.
-            h.focus = h.focus.min(h.max_focus());
-        }
-        if let Some(h) = self.world.hero_mut(to) {
-            h.artifacts.push(item);
-        }
-        Ok(())
-    }
-
     fn slot_count(&self, hero: HeroId, slot: usize) -> Result<u32, GameError> {
         let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;
         let stack = h.army.slots.get(slot).ok_or(GameError::Transfer("no such slot"))?;
@@ -175,7 +152,7 @@ mod tests {
     use super::*;
     use crate::session::{MapSize, NewGame, PlayerSetup};
     use realm_content::Content;
-    use realm_core::{Army, Artifact, ArtifactId, Bonus, Controller, PlayerId, Stack, UnitId};
+    use realm_core::{Army, Controller, PlayerId, Stack, UnitId};
 
     /// A game where player 0 has two heroes side by side.
     fn pair() -> (GameSession, HeroId, HeroId) {
@@ -258,20 +235,5 @@ mod tests {
         let before = s.world.hero(a).unwrap().army.clone();
         assert!(s.swap_stack(a, 0, a, 9).is_err());
         assert_eq!(s.world.hero(a).unwrap().army, before, "a refusal changes nothing");
-    }
-
-    #[test]
-    fn treasures_change_hands_when_there_is_room() {
-        let (mut s, a, b) = pair();
-        let item = |id: &str| Artifact { id: ArtifactId::new(id), bonus: Bonus { might: 1, ..Bonus::default() } };
-        s.world.hero_mut(a).unwrap().artifacts = vec![item("ring"), item("cloak")];
-        s.world.hero_mut(b).unwrap().artifacts = vec![item("cloak")];
-        assert!(s.move_artifact(a, 1, b).is_err(), "already carries one");
-        s.move_artifact(a, 0, b).unwrap();
-        assert_eq!(s.world.hero(a).unwrap().artifacts.len(), 1);
-        assert_eq!(s.world.hero(b).unwrap().artifacts.len(), 2);
-        assert!(s.move_artifact(a, 5, b).is_err());
-        s.world.hero_mut(b).unwrap().artifacts = (0..MAX_ARTIFACTS).map(|i| item(&format!("a{i}"))).collect();
-        assert!(s.move_artifact(a, 0, b).is_err(), "full packs");
     }
 }

@@ -12,7 +12,7 @@ use realm_combat::{choose_action, Battle, BattleEvent, Side, SideSetup};
 use realm_content::{BuildingEffect, Content};
 use realm_core::{
     Army, Artifact, ArtifactId, BuildingId, Controller, FactionId, Hero, HeroDef, HeroId, Player, PlayerId, Resources,
-    SkillKind, Tile, TownId, UnitId, MAX_ARTIFACTS,
+    SkillKind, Tile, TownId, UnitId,
 };
 use realm_town::Town;
 use serde::{Deserialize, Serialize};
@@ -410,7 +410,8 @@ impl GameSession {
             movement: 0,
             army,
             spells: def.starting_spells.clone(),
-            artifacts: Vec::new(),
+            gear: Default::default(),
+            loose_artifacts: Vec::new(),
             skills: Vec::new(),
             skill_offers: Vec::new(),
             level_gains: Vec::new(),
@@ -1099,8 +1100,7 @@ impl GameSession {
     /// packs are full sells the find for gold instead.
     fn find_artifact(&mut self, hero: HeroId, rarity: u8) {
         let Some(h) = self.world.hero(hero) else { return };
-        let carried: Vec<ArtifactId> = h.artifacts.iter().map(|a| a.id.clone()).collect();
-        let full = h.artifacts.len() >= MAX_ARTIFACTS;
+        let carried: Vec<ArtifactId> = h.gear.carried().map(|a| a.id.clone()).collect();
         let owner = h.owner;
         // Prefer the rolled rarity; failing that, anything the hero does not carry yet.
         let unseen = |a: &&realm_core::ArtifactDef| !carried.contains(&a.id);
@@ -1108,7 +1108,7 @@ impl GameSession {
         if pool.is_empty() {
             pool = self.content.artifacts.iter().filter(unseen).collect();
         }
-        let pool: Vec<_> = pool.into_iter().map(|a| (a.id.clone(), a.name.clone(), a.bonus, a.rarity)).collect();
+        let pool: Vec<_> = pool.into_iter().map(|a| (self.content.make_artifact(a), a.name.clone(), a.rarity)).collect();
         if pool.is_empty() {
             let gold = 750 * i64::from(rarity);
             if let Some(p) = self.world.player_mut(owner) {
@@ -1118,9 +1118,9 @@ impl GameSession {
             self.log(format!("{hero_name} finds a treasure already owned: sold for {gold} gold."));
             return;
         }
-        let (id, name, bonus, rarity) = pool[self.roll(pool.len() as u64) as usize].clone();
+        let (item, name, rarity) = pool[self.roll(pool.len() as u64) as usize].clone();
         let hero_name = self.hero_name(hero);
-        if full {
+        if !self.world.hero(hero).is_some_and(|h| h.gear.can_receive(&item)) {
             let gold = 750 * i64::from(rarity);
             if let Some(p) = self.world.player_mut(owner) {
                 p.resources.gold += gold;
@@ -1129,14 +1129,15 @@ impl GameSession {
             return;
         }
         if let Some(h) = self.world.hero_mut(hero) {
-            h.artifacts.push(Artifact { id, bonus });
+            // Room was checked above.
+            let _ = h.gear.receive(item);
         }
         self.log(format!("{hero_name} finds the {name}!"));
     }
 
     /// The victor takes what the beaten hero carried, as far as there is room.
     fn seize_artifacts(&mut self, loser: HeroId, victor: HeroId) {
-        let Some(spoils) = self.world.hero_mut(loser).map(|h| std::mem::take(&mut h.artifacts)) else { return };
+        let Some(spoils) = self.world.hero_mut(loser).map(|h| h.gear.take_all()) else { return };
         let rarity_of = |a: &Artifact| self.content.artifact(&a.id).map_or(1, |d| i64::from(d.rarity));
         let prices: Vec<i64> = spoils.iter().map(rarity_of).collect();
         let (mut taken, mut sold) = (0, 0i64);
@@ -1144,8 +1145,7 @@ impl GameSession {
         if let Some(v) = self.world.hero_mut(victor) {
             owner = Some(v.owner);
             for (a, rarity) in spoils.into_iter().zip(prices) {
-                if v.artifacts.len() < MAX_ARTIFACTS && !v.artifacts.iter().any(|c| c.id == a.id) {
-                    v.artifacts.push(a);
+                if v.gear.receive(a).is_ok() {
                     taken += 1;
                 } else {
                     sold += 750 * rarity;
@@ -1228,6 +1228,7 @@ impl GameSession {
     pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
         let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
         let mut session = GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() }, scenario: data.scenario, guard_offer: None, walks: Vec::new() };
+        session.restore_gear();
         session.restore_perks();
         Ok(session)
     }
@@ -1423,13 +1424,13 @@ mod tests {
         s.find_artifact(red, 3);
         s.find_artifact(red, 1);
         let h = s.world.hero(red).unwrap();
-        assert_eq!(h.artifacts.len(), 2);
+        assert_eq!(h.gear.len(), 2);
         let side = s.hero_side(h);
         assert_eq!(side.hero.unwrap().attributes, h.effective_attributes(), "battles see the bonuses");
         assert!(h.effective_attributes().might >= might);
         s.seize_artifacts(red, blue);
-        assert!(s.world.hero(red).unwrap().artifacts.is_empty());
-        assert_eq!(s.world.hero(blue).unwrap().artifacts.len(), 2);
+        assert!(s.world.hero(red).unwrap().gear.is_empty());
+        assert_eq!(s.world.hero(blue).unwrap().gear.len(), 2);
     }
 
     #[test]
@@ -1494,13 +1495,18 @@ mod tests {
     fn full_packs_sell_the_find() {
         let mut s = two_player([Controller::Human, Controller::Human]);
         let red = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).unwrap().id;
-        for _ in 0..MAX_ARTIFACTS {
-            s.find_artifact(red, 1);
+        // Every slot filled and the backpack full.
+        let kinds = realm_core::Slot::ALL.map(|s| s.kind());
+        let kinds = kinds.into_iter().chain([realm_core::SlotKind::Head; realm_core::PACK_SLOTS]);
+        let gear = &mut s.world.hero_mut(red).unwrap().gear;
+        for (i, slot) in kinds.enumerate() {
+            let id = ArtifactId::new(format!("filler{i}"));
+            gear.receive(Artifact { id, bonus: Default::default(), slot, set: None }).unwrap();
         }
-        assert_eq!(s.world.hero(red).unwrap().artifacts.len(), MAX_ARTIFACTS);
+        let carried = gear.len();
         let gold = s.current_player().resources.gold;
         s.find_artifact(red, 2);
-        assert_eq!(s.world.hero(red).unwrap().artifacts.len(), MAX_ARTIFACTS);
+        assert_eq!(s.world.hero(red).unwrap().gear.len(), carried);
         assert_eq!(s.current_player().resources.gold, gold + 1500);
     }
 
@@ -1536,7 +1542,7 @@ mod tests {
         for h in &mut s.world.heroes {
             h.skills.clear();
         }
-        let json = s.save_json().unwrap().replace(",\"artifacts\":[],\"skills\":[],\"skill_offers\":[]", "");
+        let json = s.save_json().unwrap().replace(",\"gear\":{\"worn\":{},\"pack\":[]},\"skills\":[],\"skill_offers\":[]", "");
         assert!(!json.contains("skill_offers"));
         let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &json).unwrap();
         assert!(loaded.world.heroes.iter().all(|h| h.skills.is_empty()));

@@ -3,14 +3,16 @@
 
 use super::adventure::AdventureState;
 use super::cards::{self, Count};
+use super::gear_slot;
 use super::inspect;
 use super::paint;
 use super::theme::player_color;
 use super::widgets::{snap, Ui, BODY, HEADING, SMALL, TINY};
+use crate::art::draw_fit;
 use crate::style::{self, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_adventure::daily_movement;
-use realm_core::{Bonus, Hero, HeroDefId, TownId, MAX_ARTIFACTS};
+use realm_core::{ArtifactId, Bonus, Hero, HeroDefId, Slot, TownId};
 use realm_game::GameSession;
 
 /// Rows of the hero and town lists that fit between the army and the buttons.
@@ -32,6 +34,8 @@ pub enum PanelAction {
     Sleep,
     /// Take back the last walk (U).
     Undo,
+    /// The chosen hero's own screen: treasures, attributes and skills (H).
+    HeroScreen,
 }
 
 /// A box of the panel in design units, measured from the panel's top-left corner.
@@ -49,6 +53,11 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
         Some(hero) => {
             hero_details(ui, session, hero, area);
             holdings(ui, session, hero, area);
+            // The portrait or any treasure slot opens the hero screen.
+            let portrait = ui.take_click(at(ui, area, 16.0, 18.0, 122.0, 122.0));
+            if portrait || ui.take_click(at(ui, area, 16.0, 490.0, 312.0, 52.0)) {
+                action = Some(PanelAction::HeroScreen);
+            }
         }
         None => {
             let r = at(ui, area, 16.0, 18.0, 312.0, 96.0);
@@ -152,26 +161,27 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     action
 }
 
-/// The hero's treasures (a row of six places) and skills (chips), under the army.
+/// The hero's treasures (a row of its nine slots and a count of the backpack) and skills
+/// (chips), under the army.
 fn holdings(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
     let everywhere = Rect::new(0.0, 0.0, screen_width(), screen_height());
-    let side = 48.0;
-    let gap = (312.0 - side * MAX_ARTIFACTS as f32) / (MAX_ARTIFACTS - 1) as f32;
-    for i in 0..MAX_ARTIFACTS {
-        let r = at(ui, area, 16.0 + i as f32 * (side + gap), 490.0, side, side);
-        ui.row(r);
-        let Some(artifact) = hero.artifacts.get(i) else { continue };
-        let def = session.content.artifact(&artifact.id);
-        let rarity = def.map_or(1, |d| d.rarity);
-        paint_artifact(ui, artifact.bonus, rarity, r);
-        inspect::offer(ui, r, || Some(cards::artifact(&session.content, &artifact.id, artifact.bonus)));
-        if ui.hovered(r) {
-            let mut lines = vec![def.map_or_else(|| artifact.id.to_string(), |d| d.name.clone()), bonus_text(artifact.bonus)];
-            if let Some(d) = def {
-                lines.push(d.description.clone());
-            }
-            ui.tooltip(&lines, everywhere);
+    let mut tip = None;
+    for (i, slot) in Slot::ALL.into_iter().enumerate() {
+        let r = gear_box(ui, area, i);
+        let item = hero.gear.worn(slot);
+        gear_slot::paint(ui, session, item, None, r);
+        if let Some(item) = item {
+            inspect::offer(ui, r, || Some(cards::artifact(&session.content, &item.id, item.bonus)));
         }
+        if ui.hovered(r) {
+            tip = Some(item.map_or_else(|| vec![format!("{}: nothing worn", slot.name())], |i| gear_slot::lines(session, hero, i)));
+        }
+    }
+    let line = at(ui, area, 16.0, 524.0, 312.0, 18.0);
+    let packed = format!("{} in the backpack  -  H: hero screen", hero.gear.pack().len());
+    ui.text_centered(&packed, line, TINY, TAN);
+    if let Some(lines) = tip {
+        ui.tooltip(&lines, everywhere);
     }
 
     let (w, h) = (101.0, 24.0);
@@ -195,9 +205,40 @@ fn holdings(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
     }
 }
 
+/// The side panel's `i`th slot.
+fn gear_box(ui: &Ui, area: Rect, i: usize) -> Rect {
+    let side = 32.0;
+    let gap = (312.0 - side * Slot::ALL.len() as f32) / (Slot::ALL.len() - 1) as f32;
+    at(ui, area, 16.0 + i as f32 * (side + gap), 490.0, side, side)
+}
+
+/// A treasure's painted icon, ringed in the colour of its rarity; one without a painting is
+/// a gem.
+pub fn paint_artifact(ui: &Ui, id: &ArtifactId, bonus: Bonus, rarity: u8, r: Rect) {
+    let Some(sprite) = ui.art.artifact(id) else {
+        paint_gem(ui, bonus, rarity, r);
+        return;
+    };
+    style::soft_ellipse(r.center(), r.w * 0.46, r.h * 0.46, style::faded(rarity_color(rarity), 0.30));
+    let pad = r.w * 0.08;
+    draw_fit(sprite, Rect::new(r.x + pad, r.y + pad, r.w - 2.0 * pad, r.h - 2.0 * pad));
+    let gem = vec2(r.right() - r.w * 0.15, r.bottom() - r.h * 0.15);
+    let size = (r.w * 0.09).max(ui.s(3.0));
+    draw_poly(gem.x, gem.y, 4, size + ui.line(1.2), 0.0, style::OUTLINE);
+    draw_poly(gem.x, gem.y, 4, size, 0.0, rarity_color(rarity));
+}
+
+fn rarity_color(rarity: u8) -> Color {
+    match rarity {
+        3 => GOLD,
+        2 => Color::from_rgba(206, 214, 224, 255),
+        _ => Color::from_rgba(176, 112, 62, 255),
+    }
+}
+
 /// A gem in a gilt setting: its colour says what the treasure strengthens, the ring how rare
 /// it is.
-pub fn paint_artifact(ui: &Ui, bonus: Bonus, rarity: u8, r: Rect) {
+fn paint_gem(ui: &Ui, bonus: Bonus, rarity: u8, r: Rect) {
     let strongest = [
         (bonus.might * 2, Color::from_rgba(214, 64, 40, 255)),
         (bonus.ward * 2, Color::from_rgba(70, 130, 210, 255)),
@@ -212,11 +253,7 @@ pub fn paint_artifact(ui: &Ui, bonus: Bonus, rarity: u8, r: Rect) {
     .max_by_key(|(weight, _)| *weight)
     .map_or(GOLD, |(_, c)| c);
     let c = r.center();
-    let ring = match rarity {
-        3 => GOLD,
-        2 => Color::from_rgba(206, 214, 224, 255),
-        _ => Color::from_rgba(176, 112, 62, 255),
-    };
+    let ring = rarity_color(rarity);
     let radius = r.w * 0.34;
     style::soft_ellipse(c, radius * 1.5, radius * 1.5, style::faded(strongest, 0.35));
     draw_poly(c.x, c.y, 6, radius + ui.s(3.0), 30.0, style::OUTLINE);

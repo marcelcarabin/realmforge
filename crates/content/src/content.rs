@@ -1,8 +1,8 @@
 //! The loaded game content and its lookups.
 
-use crate::defs::{BuildingDef, ClassDef, FactionDef, UpgradeDef, WeekRollDef};
+use crate::defs::{ArtifactSetDef, BuildingDef, ClassDef, FactionDef, UpgradeDef, WeekRollDef};
 use crate::error::ContentError;
-use realm_core::{ArtifactDef, ArtifactId, BuildingId, FactionId, HeroClass, HeroDef, HeroDefId, SpellDef, SpellId, UnitId, UnitStats};
+use realm_core::{Artifact, ArtifactDef, ArtifactId, ArtifactSetId, BuildingId, FactionId, HeroClass, HeroDef, HeroDefId, SetPiece, SpellDef, SpellId, UnitId, UnitStats};
 use serde::de::DeserializeOwned;
 
 /// The RON text of every data file. Borrowed so that the embedded and test sources share one path.
@@ -18,6 +18,8 @@ pub struct RonSources<'a> {
     pub upgrades: &'a str,
     /// The weekly event table.
     pub weeks: &'a str,
+    /// Artifact sets; empty text means none.
+    pub sets: &'a str,
 }
 
 /// All game content, parsed and checked. Build it with [`Content::load_embedded`].
@@ -34,6 +36,8 @@ pub struct Content {
     pub upgrades: Vec<UpgradeDef>,
     /// Weighted weekly event themes, drawn at the start of each week.
     pub weeks: Vec<WeekRollDef>,
+    /// Artifact sets: wearing every piece grants a bonus of its own.
+    pub sets: Vec<ArtifactSetDef>,
 }
 
 impl Content {
@@ -48,6 +52,7 @@ impl Content {
             artifacts: include_str!("../data/artifacts.ron"),
             upgrades: include_str!("../data/upgrades.ron"),
             weeks: include_str!("../data/weeks.ron"),
+            sets: include_str!("../data/sets.ron"),
         })
     }
 
@@ -60,8 +65,9 @@ impl Content {
             spells: parse("spells.ron", src.spells)?,
             heroes: parse("heroes.ron", src.heroes)?,
             artifacts: parse("artifacts.ron", src.artifacts)?,
-            upgrades: if src.upgrades.trim().is_empty() { Vec::new() } else { parse("upgrades.ron", src.upgrades)? },
+            upgrades: parse_optional("upgrades.ron", src.upgrades)?,
             weeks: parse("weeks.ron", src.weeks)?,
+            sets: parse_optional("sets.ron", src.sets)?,
         };
         content.validate()?;
         Ok(content)
@@ -127,10 +133,41 @@ impl Content {
         self.artifacts.iter().find(|a| &a.id == id)
     }
 
+    /// The artifact set with this id.
+    pub fn set(&self, id: &ArtifactSetId) -> Option<&ArtifactSetDef> {
+        self.sets.iter().find(|s| &s.id == id)
+    }
+
+    /// The artifacts that make up the set `id`.
+    pub fn pieces_of<'a>(&'a self, id: &'a ArtifactSetId) -> impl Iterator<Item = &'a ArtifactDef> + 'a {
+        self.artifacts.iter().filter(move |a| a.set.as_ref() == Some(id))
+    }
+
+    /// The treasure `def` describes, as a hero carries it.
+    pub fn make_artifact(&self, def: &ArtifactDef) -> Artifact {
+        let set = def.set.as_ref().and_then(|id| self.set(id)).map(|s| SetPiece {
+            id: s.id.clone(),
+            name: s.name.clone(),
+            pieces: u8::try_from(self.pieces_of(&s.id).count()).unwrap_or(u8::MAX),
+            bonus: s.bonus,
+        });
+        Artifact { id: def.id.clone(), bonus: def.bonus, slot: def.slot, set }
+    }
+
+    /// The treasure with this id, as a hero carries it.
+    pub fn item(&self, id: &ArtifactId) -> Option<Artifact> {
+        self.artifact(id).map(|def| self.make_artifact(def))
+    }
+
     /// Every creature type belonging to `faction`, in file order (tier 1 first).
     pub fn units_of<'a>(&'a self, faction: &'a FactionId) -> impl Iterator<Item = &'a UnitStats> + 'a {
         self.units.iter().filter(move |u| &u.faction == faction)
     }
+}
+
+/// Like [`parse`], for a file that may be left empty.
+fn parse_optional<T: DeserializeOwned>(file: &'static str, text: &str) -> Result<Vec<T>, ContentError> {
+    if text.trim().is_empty() { Ok(Vec::new()) } else { parse(file, text) }
 }
 
 fn parse<T: DeserializeOwned>(file: &'static str, text: &str) -> Result<Vec<T>, ContentError> {

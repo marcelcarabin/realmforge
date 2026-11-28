@@ -8,11 +8,13 @@ mod camera;
 mod cards;
 mod flow;
 mod fog;
+mod gear_slot;
 mod choice;
 mod dawn;
 mod form;
 mod guard_size;
 mod hero_orders;
+mod hero_screen;
 mod inspect;
 mod landmarks;
 mod ledger;
@@ -91,6 +93,11 @@ pub fn demo_ledger(app: &App) {
 /// Opens a meeting of two heroes on the adventure map (for the self-check demos).
 pub fn open_meeting(a: realm_core::HeroId, b: realm_core::HeroId) {
     STATE.with_borrow_mut(|state| state.adventure.meeting = Some(meeting::Meeting::new(a, b)));
+}
+
+/// Opens a hero's own screen on the adventure map (for the self-check demos).
+pub fn open_hero_screen(hero: realm_core::HeroId) {
+    STATE.with_borrow_mut(|state| state.adventure.hero_screen = Some(hero_screen::HeroScreen::new(hero)));
 }
 
 /// Opens the first hero's spellbook on the adventure map, or with `picking` the town picker

@@ -4,7 +4,7 @@ use realm_adventure::MapObject;
 use realm_combat::Side;
 use realm_content::Content;
 use realm_core::{
-    Army, Artifact, ArtifactId, BuildingId, Controller, HeroId, MachineKind, PlayerId, Resources, TownId,
+    Army, ArtifactId, BuildingId, Controller, HeroId, MachineKind, PlayerId, Resources, TownId,
 };
 use realm_game::{GameError, GameSession, MapSize, NewGame, PlayerSetup};
 
@@ -75,15 +75,16 @@ fn heroes_bring_machines_morale_and_luck_to_battle_and_wild_creatures_ignore_the
     let mut s = game(7);
     let hero = hero_of(&s, 0);
     let pick = |s: &GameSession, id: &str| {
-        let a = s.content.artifact(&ArtifactId::new(id)).expect("artifact");
-        Artifact { id: a.id.clone(), bonus: a.bonus }
+        s.content.item(&ArtifactId::new(id)).expect("artifact")
     };
     let artifacts = vec![pick(&s, "ember_signet"), pick(&s, "sevenleague_saddle")];
     let at = s.world.hero(hero).expect("hero").position;
     let unit = s.world.hero(hero).expect("hero").army.stacks().next().expect("army").unit.clone();
     {
         let h = s.world.hero_mut(hero).expect("hero");
-        h.artifacts = artifacts;
+        artifacts.into_iter().for_each(|a| {
+            h.gear.receive(a).expect("room");
+        });
         h.machines = vec![MachineKind::Thornbow, MachineKind::QuiverWagon];
         h.army = Army::default();
         h.army.add(&unit, 30);

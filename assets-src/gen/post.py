@@ -30,7 +30,7 @@ except ImportError:
     os.execv(REMBG_PYTHON, [str(REMBG_PYTHON), str(Path(__file__).resolve()), *sys.argv[1:]])
 
 VERSION = 4  # bump to reprocess everything after changing how pictures are made
-MAX_SIDE = {"unit": 512, "building": 512, "object": 512, "portrait": 384}
+MAX_SIDE = {"unit": 512, "building": 512, "object": 512, "portrait": 384, "artifact": 256, "doll": 960}
 TEXTURE_SIDE = 512
 BACKDROP_WIDTH = 1600
 JPEG_KINDS = {"texture", "backdrop"}  # opaque, so JPEG saves most of the space

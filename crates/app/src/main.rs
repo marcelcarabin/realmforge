@@ -42,6 +42,7 @@ async fn main() {
     //   REALMFORGE_DEMO=landmarks|inspect_landmarks|cave  mills, caves, the hermit, the font and
     //                                     a signpost around the first hero; their cards pinned;
     //                                     or the hero hiring at a cleared cave
+    //   REALMFORGE_DEMO=herogear  the hero screen with worn and packed treasures
     //   REALMFORGE_DEMO=ledger|ledger_exact  the Whisper Ledger with one or two Rumor Halls
     //   REALMFORGE_DEMO=meet|upgrades|recruits|crowded  hero meetings and town upgrades
     //   REALMFORGE_DEMO=open  the whole map revealed
@@ -532,18 +533,24 @@ mod demo {
         Ok(())
     }
 
+    /// Hands `hero` these treasures in order: each is worn if its slot is free, else packed.
+    fn outfit(s: &mut GameSession, hero: realm_core::HeroId, ids: &[&str]) {
+        let items: Vec<_> = ids.iter().filter_map(|id| s.content.item(&realm_core::ArtifactId::new(*id))).collect();
+        if let Some(h) = s.world.hero_mut(hero) {
+            for item in items {
+                // A demo list never overflows the backpack.
+                let _ = h.gear.receive(item);
+            }
+        }
+    }
+
     /// Gives the hero every war machine, treasures for morale and luck, and shooters for the
     /// quiver wagon to keep supplied.
     fn equip_for_war(s: &mut GameSession, hero: realm_core::HeroId) {
-        let picks: Vec<_> = ["ember_signet", "crown_of_cinders", "copper_tithe_box", "sevenleague_saddle"]
-            .into_iter()
-            .filter_map(|id| s.content.artifact(&realm_core::ArtifactId::new(id)))
-            .map(|a| realm_core::Artifact { id: a.id.clone(), bonus: a.bonus })
-            .collect();
+        outfit(s, hero, &["ember_signet", "crown_of_cinders", "copper_tithe_box", "sevenleague_saddle"]);
         let faction = s.current_player().faction.clone();
         let shooter = s.content.units_of(&faction).find(|u| u.shots > 0).map(|u| u.id.clone());
         if let Some(h) = s.world.hero_mut(hero) {
-            h.artifacts = picks;
             h.machines = MachineKind::ALL.to_vec();
             if let Some(unit) = shooter {
                 h.army.add(&unit, 8);
@@ -675,10 +682,28 @@ mod demo {
                     s.move_hero(first, step)?;
                 }
             }
+            "herogear" => {
+                // A whole set worn, another begun, and spares in the backpack; the hero
+                // screen open.
+                let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+                let worn = ["millpond_pendant", "heronbone_ring", "eelsilver_band", "watchfire_helm", "signal_hatchet", "riveted_brigandine", "waxed_gaiters", "saltglass_buckler"];
+                let packed = ["crown_of_cinders", "tidecallers_conch", "drowned_reeves_sabre", "oakheart_pavise", "gamblers_knot", "moonwell_diadem"];
+                outfit(&mut s, hero, &worn);
+                outfit(&mut s, hero, &packed);
+                if let Some(h) = s.world.hero_mut(hero) {
+                    h.level = 5;
+                    for k in [SkillKind::Swordcraft, SkillKind::Sorcery, SkillKind::Sorcery, SkillKind::Estates] {
+                        h.learn(k);
+                    }
+                }
+                crate::world::open_hero_screen(hero);
+            }
             "hero" | "levelup" | "inspect" => {
-                let picks: Vec<_> = s.content.artifacts.iter().step_by(4).map(|a| realm_core::Artifact { id: a.id.clone(), bonus: a.bonus }).collect();
-                if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner == me) {
-                    h.artifacts = picks;
+                let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+                let picks: Vec<_> = s.content.artifacts.iter().step_by(4).map(|a| a.id.clone()).collect();
+                let picks: Vec<&str> = picks.iter().map(|a| a.as_str()).collect();
+                outfit(&mut s, hero, &picks);
+                if let Some(h) = s.world.hero_mut(hero) {
                     h.level = 5;
                     for k in [SkillKind::Swordcraft, SkillKind::Swordcraft, SkillKind::Siegecraft, SkillKind::Estates] {
                         h.learn(k);
@@ -848,11 +873,13 @@ mod demo {
                     .ok_or(GameError::NoPath)?;
                 let faction = s.current_player().faction.clone();
                 let second = s.spawn_hero(me, &faction, spot, false)?;
-                let picks: Vec<_> = s.content.artifacts.iter().step_by(5).map(|a| realm_core::Artifact { id: a.id.clone(), bonus: a.bonus }).collect();
+                let picks: Vec<_> = s.content.artifacts.iter().step_by(3).map(|a| a.id.clone()).collect();
+                let picks: Vec<&str> = picks.iter().map(|a| a.as_str()).collect();
+                outfit(&mut s, second, &picks);
+                outfit(&mut s, first.0, &["millpond_pendant", "heronbone_ring", "waxed_gaiters"]);
                 let first_unit = s.content.units_of(&faction).next().map(|u| u.id.clone());
                 let upgraded = first_unit.and_then(|u| s.content.upgrade_of(&u)).map(|u| u.id.clone());
                 if let Some(h) = s.world.hero_mut(second) {
-                    h.artifacts = picks;
                     if let Some(up) = upgraded {
                         h.army.add(&up, 9);
                     }

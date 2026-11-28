@@ -1,6 +1,6 @@
 //! Definitions for factions and town buildings. Units, spells and heroes use `realm_core` types.
 
-use realm_core::{Attribute, Attributes, BuildingId, FactionId, HeroClass, Resources, ResourceKind, SkillKind, UnitId, UnitStats};
+use realm_core::{ArtifactSetId, Attribute, Attributes, Bonus, BuildingId, FactionId, HeroClass, Resources, ResourceKind, SkillKind, UnitId, UnitStats};
 use serde::{Deserialize, Serialize};
 
 /// A faction: a name, a rare resource that its top tier needs, and its creatures tier 1 to 7.
@@ -57,6 +57,16 @@ impl ClassDef {
         };
         ClassDef { class, title: format!("{class:?}"), description: String::new(), attribute_weights, skill_weights: Vec::new() }
     }
+}
+
+/// A set of treasures: wearing every piece adds `bonus` on top of the pieces' own. Its
+/// pieces are the artifacts that name it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactSetDef {
+    pub id: ArtifactSetId,
+    pub name: String,
+    pub bonus: Bonus,
+    pub description: String,
 }
 
 /// A building a town can construct.

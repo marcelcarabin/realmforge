@@ -1,0 +1,10 @@
+// Sets of treasures. Wearing every piece (the artifacts whose `set` names it) adds the bonus
+// once, on top of the pieces' own.
+[
+    (id: "beaconwardens_watch", name: "The Beacon-warden's Watch", bonus: (ward: 2, morale: 1),
+     description: "Helm, hatchet and mantle of one who never missed a signal fire."),
+    (id: "millpond_keepsakes", name: "The Millpond Keepsakes", bonus: (arcana: 2, lore: 2),
+     description: "Two rings and a pendant that remember the same still water."),
+    (id: "longroad_kit", name: "The Long-road Kit", bonus: (movement: 300, luck: 1),
+     description: "Gaiters, coat and cape broken in on the same endless journey."),
+]

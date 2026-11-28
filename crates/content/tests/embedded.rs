@@ -298,6 +298,7 @@ fn load(parts: &(String, String, String, String, String)) -> Result<Content, Con
         artifacts: include_str!("../data/artifacts.ron"),
         upgrades: include_str!("../data/upgrades.ron"),
         weeks: include_str!("../data/weeks.ron"),
+        sets: include_str!("../data/sets.ron"),
     })
 }
 
@@ -370,4 +371,49 @@ fn artifacts_load_with_sane_bonuses() {
         assert!(c.artifacts.iter().any(|a| a.rarity == rarity), "rarity {rarity} present");
     }
     assert!(c.artifacts.iter().all(|a| a.bonus != realm_core::Bonus::default()), "every artifact does something");
+}
+
+#[test]
+fn treasures_cover_every_slot_and_rarity() {
+    let c = content();
+    assert!(c.artifacts.len() >= 32);
+    for slot in realm_core::Slot::ALL {
+        let n = c.artifacts.iter().filter(|a| a.slot == slot.kind()).count();
+        assert!(n >= 3, "a choice for the {} slot", slot.name());
+    }
+}
+
+#[test]
+fn sets_are_wearable_whole_and_their_pieces_say_so() {
+    let c = content();
+    assert!((2..=3).contains(&c.sets.len()));
+    for set in &c.sets {
+        let mut gear = realm_core::Equipment::default();
+        let pieces: Vec<_> = c.pieces_of(&set.id).collect();
+        assert!(pieces.len() >= 2, "{}", set.name);
+        for def in &pieces {
+            let item = c.item(&def.id).expect("a piece");
+            assert_eq!(item.slot, def.slot);
+            assert!(gear.receive(item).expect("room").is_some(), "{} has its own slot", def.name);
+        }
+        assert_eq!(gear.complete_sets().len(), 1, "{}", set.name);
+        let mut parts = realm_core::Bonus::default();
+        pieces.iter().for_each(|d| parts += d.bonus);
+        parts += set.bonus;
+        assert_eq!(gear.bonus(), parts);
+    }
+}
+
+#[test]
+fn a_set_nobody_defines_or_nobody_can_wear_is_refused() {
+    let mut c = content();
+    c.artifacts[0].set = Some(realm_core::ArtifactSetId::new("nope"));
+    assert!(matches!(c.validate(), Err(ContentError::UnknownReference { .. } | ContentError::Invalid(_))));
+    let mut c = content();
+    let id = c.sets[0].id.clone();
+    let heads: Vec<_> = c.artifacts.iter().enumerate().filter(|(_, a)| a.slot == realm_core::SlotKind::Head).map(|(i, _)| i).collect();
+    for i in heads {
+        c.artifacts[i].set = Some(id.clone());
+    }
+    assert!(matches!(c.validate(), Err(ContentError::Invalid(_))), "two helms in one set");
 }

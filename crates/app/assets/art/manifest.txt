@@ -1,4 +1,20 @@
 # id file width height anchor_x anchor_y (written by post.py)
+artifact/beekeepers_veil artifact/beekeepers_veil.png 256 216 132.0 210.0
+artifact/bellfounders_mallet artifact/bellfounders_mallet.png 177 256 92.4 250.0
+artifact/drowned_reeves_sabre artifact/drowned_reeves_sabre.png 199 256 96.8 251.0
+artifact/dustroad_cape artifact/dustroad_cape.png 222 256 110.0 251.0
+artifact/eelsilver_band artifact/eelsilver_band.png 224 256 100.5 250.0
+artifact/gamblers_knot artifact/gamblers_knot.png 247 256 147.5 251.0
+artifact/heronbone_ring artifact/heronbone_ring.png 237 256 115.5 250.0
+artifact/millpond_pendant artifact/millpond_pendant.png 169 256 84.5 250.0
+artifact/moonwell_diadem artifact/moonwell_diadem.png 256 173 109.5 167.0
+artifact/nightwatch_mantle artifact/nightwatch_mantle.png 235 256 122.0 251.0
+artifact/oakheart_pavise artifact/oakheart_pavise.png 158 256 89.0 250.0
+artifact/quilted_roadcoat artifact/quilted_roadcoat.png 202 256 105.0 251.0
+artifact/riveted_brigandine artifact/riveted_brigandine.png 198 256 112.0 251.0
+artifact/signal_hatchet artifact/signal_hatchet.png 181 256 90.0 251.0
+artifact/watchfire_helm artifact/watchfire_helm.png 226 256 154.5 251.0
+artifact/waxed_gaiters artifact/waxed_gaiters.png 201 256 109.0 251.0
 backdrop/battle.forest backdrop/battle.forest.jpg 1600 914 800.0 914.0
 backdrop/battle.grass backdrop/battle.grass.jpg 1600 914 800.0 914.0
 backdrop/battle.shore backdrop/battle.shore.jpg 1600 914 800.0 914.0
@@ -56,6 +72,7 @@ building/tidewardens.market building/tidewardens.market.png 512 368 248.0 357.0
 building/tidewardens.rumor_hall building/tidewardens.rumor_hall.png 378 512 193.5 502.0
 building/tidewardens.shipyard building/tidewardens.shipyard.png 512 359 227.5 348.0
 building/tidewardens.tavern building/tidewardens.tavern.png 512 441 258.0 430.0
+doll/mannequin doll/mannequin.png 720 960 360.0 960.0
 object/boat object/boat.png 415 512 269.0 501.0
 object/charm_font object/charm_font.png 496 512 250.5 501.0
 object/chest object/chest.png 512 467 222.0 456.0
