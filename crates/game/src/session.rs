@@ -5,7 +5,7 @@
 
 use crate::difficulty::{percent_of, scale_count, Difficulty};
 use crate::rules::Rules;
-use realm_adventure::{daily_movement, generate, AdventureEvent, Foe, MapObject, MapParams, World};
+use realm_adventure::{daily_movement, generate_with_relics, AdventureEvent, Foe, MapObject, MapParams, World};
 use realm_combat::{choose_action, Battle, BattleEvent, HeroSetup, Side, SideSetup};
 use realm_content::{BuildingEffect, Content};
 use realm_core::{
@@ -14,6 +14,11 @@ use realm_core::{
 };
 use realm_town::Town;
 use serde::{Deserialize, Serialize};
+
+mod guards;
+mod sites;
+pub use guards::{army_power, stack_power, JoinAnswer, JoinOffer, Numbers, Odds, Reaction, DAUNTING_RATIO};
+pub use sites::{LairView, RELIC_SALE_GOLD};
 
 /// Map sizes offered when starting a game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +179,8 @@ pub struct GameSession {
     next_hero: u32,
     seed: u64,
     pub difficulty: Difficulty,
+    /// Guards offering to join the current human's hero, waiting for an answer. Not saved.
+    pub guard_offer: Option<JoinOffer>,
 }
 
 impl GameSession {
@@ -184,7 +191,8 @@ impl GameSession {
         let pool: Vec<UnitId> = pool.into_iter().map(|u| u.id.clone()).collect();
         let size = setup.size.tiles();
         let players = u8::try_from(setup.players.len()).map_err(|_| GameError::Setup("too many players".into()))?;
-        let generated = generate(MapParams { width: size, height: size, players, seed: setup.seed }, &pool)
+        let relics: Vec<(ArtifactId, u8)> = content.artifacts.iter().map(|a| (a.id.clone(), a.rarity)).collect();
+        let generated = generate_with_relics(MapParams { width: size, height: size, players, seed: setup.seed }, &pool, &relics)
             .map_err(|e| GameError::Setup(e.to_string()))?;
 
         let mut seated = Vec::new();
@@ -214,6 +222,7 @@ impl GameSession {
             seed: setup.seed,
             difficulty: setup.difficulty,
             content,
+            guard_offer: None,
         };
         let guards = setup.difficulty.guard_percent();
         for object in session.world.objects.values_mut() {
@@ -221,6 +230,7 @@ impl GameSession {
                 *count = scale_count(*count, guards);
             }
         }
+        session.refresh_sites();
 
         for (i, tile) in generated.town_tiles.iter().enumerate() {
             let player = setup.players.get(i);
@@ -427,6 +437,9 @@ impl GameSession {
                 self.log(format!("A shrine grants +{amount} {attribute:?}."))
             }
             AdventureEvent::BattleRequested { attacker, tile, foe } => {
+                if *foe == Foe::Guard && self.guard_reacts(*attacker, *tile) {
+                    return;
+                }
                 let opponent = match foe {
                     Foe::Guard => Opponent::Guard(*tile),
                     Foe::Hero(id) => Opponent::Hero(*id),
@@ -436,7 +449,7 @@ impl GameSession {
                 }
             }
             AdventureEvent::EnterTown { hero, town } => self.enter_town(*hero, *town),
-            _ => {}
+            _ => self.site_event(event),
         }
     }
 
@@ -640,6 +653,7 @@ impl GameSession {
                     for t in &mut self.towns {
                         realm_town::start_of_week(t, &rules);
                     }
+                    self.refresh_sites();
                     self.log(format!("Week {week} begins: creatures multiply."));
                 }
                 AdventureEvent::PlayerDefeated { .. } => self.handle_defeat(event),
@@ -1156,7 +1170,7 @@ impl GameSession {
 
     pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
         let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
-        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty })
+        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, guard_offer: None })
     }
 }
 

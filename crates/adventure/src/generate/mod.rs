@@ -7,7 +7,7 @@ use crate::map::Map;
 use crate::object::MapObject;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use realm_core::{Tile, UnitId};
+use realm_core::{ArtifactId, Tile, UnitId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -62,6 +62,17 @@ impl std::error::Error for GenerateError {}
 /// Generates a map. The same parameters and pool always give the same result. `unit_pool`
 /// should run from weakest to strongest: distant guards draw from its stronger end.
 pub fn generate(params: MapParams, unit_pool: &[UnitId]) -> Result<GeneratedMap, GenerateError> {
+    generate_with_relics(params, unit_pool, &[])
+}
+
+/// Like [`generate`], and also lays relics drawn from `relic_pool` (each artifact with its
+/// rarity, 1 to 3) in the open: rarer ones further out and behind stronger guards. With an
+/// empty pool no relics are laid.
+pub fn generate_with_relics(
+    params: MapParams,
+    unit_pool: &[UnitId],
+    relic_pool: &[(ArtifactId, u8)],
+) -> Result<GeneratedMap, GenerateError> {
     let sides = MIN_SIZE..=MAX_SIZE;
     if !sides.contains(&params.width) || !sides.contains(&params.height) {
         return Err(GenerateError::BadSize);
@@ -74,6 +85,6 @@ pub fn generate(params: MapParams, unit_pool: &[UnitId]) -> Result<GeneratedMap,
     }
     let mut rng = ChaCha8Rng::seed_from_u64(params.seed);
     (0..ATTEMPTS)
-        .find_map(|_| place::attempt(params, unit_pool, &mut rng))
+        .find_map(|_| place::attempt(params, unit_pool, relic_pool, &mut rng))
         .ok_or(GenerateError::Exhausted)
 }

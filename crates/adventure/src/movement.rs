@@ -4,7 +4,9 @@ use crate::fog::hero_sight;
 use crate::object::{guard_covering, AttributeKind, MapObject};
 use crate::path::Path;
 use crate::world::World;
-use realm_core::{Date, HeroId, PlayerId, ResourceKind, Resources, Tile, TownId};
+use realm_core::{
+    ArtifactId, Date, HeroId, PlayerId, ResourceKind, Resources, Tile, TownId, UnitId,
+};
 use serde::{Deserialize, Serialize};
 
 /// Who a hero has run into.
@@ -75,6 +77,46 @@ pub enum AdventureEvent {
     },
     PlayerDefeated {
         player: PlayerId,
+    },
+    /// The hero stands in a lair; `claimed` when it was just flagged. The caller offers
+    /// its creatures.
+    LairVisited {
+        hero: HeroId,
+        tile: Tile,
+        unit: UnitId,
+        claimed: bool,
+    },
+    /// The hero stands at a trading post; the caller opens the trade.
+    TradingPostVisited {
+        hero: HeroId,
+        tile: Tile,
+    },
+    /// The observatory revealed the land around it for `player`.
+    ObservatoryUsed {
+        player: PlayerId,
+        tile: Tile,
+    },
+    /// This player has looked through that observatory before.
+    ObservatoryAlreadyUsed {
+        hero: HeroId,
+        tile: Tile,
+    },
+    /// The hero's focus was refilled: `restored` points.
+    WellspringDrawn {
+        hero: HeroId,
+        tile: Tile,
+        restored: i32,
+    },
+    /// The hero has drunk there this week already.
+    WellspringDry {
+        hero: HeroId,
+        tile: Tile,
+    },
+    /// The relic was lifted off the map; the caller hands it to the hero.
+    RelicFound {
+        hero: HeroId,
+        tile: Tile,
+        artifact: ArtifactId,
     },
     DayStarted {
         date: Date,
@@ -238,6 +280,42 @@ impl World {
                 events.push(self.visit_shrine(id, at, attribute, amount))
             }
             MapObject::Portal { to } => self.teleport(id, at, to, events),
+            MapObject::Lair {
+                unit,
+                available,
+                owner,
+            } => {
+                let claimed = owner != Some(player);
+                if claimed {
+                    self.objects.insert(
+                        at,
+                        MapObject::Lair {
+                            unit: unit.clone(),
+                            available,
+                            owner: Some(player),
+                        },
+                    );
+                }
+                events.push(AdventureEvent::LairVisited {
+                    hero: id,
+                    tile: at,
+                    unit,
+                    claimed,
+                });
+            }
+            MapObject::TradingPost => {
+                events.push(AdventureEvent::TradingPostVisited { hero: id, tile: at })
+            }
+            MapObject::Observatory { .. } => events.push(self.look_out(id, player, at)),
+            MapObject::Wellspring { .. } => events.push(self.draw_water(id, at)),
+            MapObject::Relic { artifact } => {
+                self.objects.remove(&at);
+                events.push(AdventureEvent::RelicFound {
+                    hero: id,
+                    tile: at,
+                    artifact,
+                });
+            }
             // Guards are fought before they can be stepped on.
             MapObject::Guard { .. } => {}
         }
@@ -268,6 +346,36 @@ impl World {
             tile,
             attribute,
             amount,
+        }
+    }
+
+    fn look_out(&mut self, id: HeroId, player: PlayerId, tile: Tile) -> AdventureEvent {
+        if let Some(MapObject::Observatory { seen_by }) = self.objects.get_mut(&tile) {
+            if seen_by.contains(&player) {
+                return AdventureEvent::ObservatoryAlreadyUsed { hero: id, tile };
+            }
+            seen_by.push(player);
+        }
+        self.reveal(player, tile, crate::object::OBSERVATORY_SIGHT);
+        AdventureEvent::ObservatoryUsed { player, tile }
+    }
+
+    fn draw_water(&mut self, id: HeroId, tile: Tile) -> AdventureEvent {
+        if let Some(MapObject::Wellspring { drawn }) = self.objects.get_mut(&tile) {
+            if drawn.contains(&id) {
+                return AdventureEvent::WellspringDry { hero: id, tile };
+            }
+            drawn.push(id);
+        }
+        let restored = self.hero_mut(id).map_or(0, |h| {
+            let before = h.focus;
+            h.focus = h.focus.max(h.max_focus());
+            h.focus - before
+        });
+        AdventureEvent::WellspringDrawn {
+            hero: id,
+            tile,
+            restored,
         }
     }
 

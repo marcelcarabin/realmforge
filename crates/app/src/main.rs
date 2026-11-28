@@ -32,7 +32,8 @@ fn window_conf() -> Conf {
 async fn main() {
     let mut app = App::new();
     // Self-check hooks, used by the build checks; normal launches ignore them.
-    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup  start a seeded game on that screen
+    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|sites|lair|post|join
+    //                                        start a seeded game on that screen
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -128,6 +129,52 @@ mod demo {
     use realm_core::{Controller, PlayerId, SkillKind, Tile};
     use realm_game::{GameError, GameSession, MapSize, NewGame, PlayerSetup};
 
+    /// Lays every kind of site around the first hero; `lair` and `post` stand it on one with
+    /// its dialog open, `join` has a pack offering to join it.
+    fn sites(s: &mut GameSession, which: &str) -> Result<(), GameError> {
+        let me = PlayerId(0);
+        let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+        let at = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
+        let weak = s.content.units.iter().min_by_key(|u| (u.tier, u.id.clone())).map(|u| u.id.clone()).ok_or(GameError::UnknownHero)?;
+        let relic = s.content.artifacts.iter().find(|a| a.rarity == 3).map(|a| a.id.clone()).ok_or(GameError::UnknownHero)?;
+        let near: Vec<Tile> = (-3..=3)
+            .flat_map(|dy| (-4..=4).map(move |dx| Tile::new(at.x + dx, at.y + dy)))
+            .filter(|&t| t != at && s.world.map.passable(t) && s.world.hero_at(t).is_none() && s.town_at(t).is_none())
+            .filter(|t| (t.x - at.x).abs() % 2 == 0 && (t.y - at.y).abs() % 2 == 1)
+            .collect();
+        for t in &near {
+            if !matches!(s.world.objects.get(t), Some(MapObject::Town(_))) {
+                s.world.objects.remove(t);
+            }
+        }
+        let sites = [
+            MapObject::Lair { unit: weak.clone(), available: 7, owner: None },
+            MapObject::TradingPost,
+            MapObject::Observatory { seen_by: Vec::new() },
+            MapObject::Wellspring { drawn: Vec::new() },
+            MapObject::Relic { artifact: relic },
+            MapObject::Guard { unit: weak.clone(), count: 6 },
+        ];
+        for (t, site) in near.iter().zip(sites) {
+            s.world.objects.insert(*t, site);
+        }
+        match which {
+            "lair" | "post" => {
+                let site = if which == "lair" { near[0] } else { near[1] };
+                if let Some(h) = s.world.hero_mut(hero) {
+                    h.position = site;
+                }
+                crate::world::open_site_soon();
+            }
+            "join" => {
+                let guard = near[5];
+                s.guard_offer = Some(realm_game::JoinOffer { hero, tile: guard, unit: weak, count: 6 });
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     pub fn start(app: &mut App, which: &str) -> Result<(), GameError> {
         let content = Content::load_embedded().map_err(|e| GameError::Setup(e.to_string()))?;
         let f: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
@@ -182,6 +229,7 @@ mod demo {
                     }
                 }
             }
+            "sites" | "lair" | "post" | "join" => sites(&mut s, which)?,
             _ => {}
         }
         app.session = Some(s);

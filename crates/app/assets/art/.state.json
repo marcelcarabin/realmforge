@@ -529,6 +529,16 @@
   ],
   "source": "4:True:isnet-general-use:f216eb82134c8520ca499955af44f61427edaa9a"
  },
+ "object/lair": {
+  "file": "object/lair.png",
+  "width": 512,
+  "height": 337,
+  "anchor": [
+   212.5,
+   327.0
+  ],
+  "source": "4:True:isnet-general-use:9e1cec333727622ffddf83e061e397ff1420377c"
+ },
  "object/mine.aether": {
   "file": "object/mine.aether.png",
   "width": 512,
@@ -609,6 +619,16 @@
   ],
   "source": "4:True:isnet-general-use:af726e9c37b13d95c03ba5f6dcf6e086fbf74ff6"
  },
+ "object/observatory": {
+  "file": "object/observatory.png",
+  "width": 335,
+  "height": 512,
+  "anchor": [
+   165.0,
+   501.0
+  ],
+  "source": "4:True:isnet-general-use:af0a904824f248e0c84969e88bd37dbd6e2aa287"
+ },
  "object/pile.aether": {
   "file": "object/pile.aether.png",
   "width": 327,
@@ -679,6 +699,16 @@
   ],
   "source": "4:True:isnet-general-use:42a99c078413a85135e007c82a5f8c6be18cfe3a"
  },
+ "object/relic": {
+  "file": "object/relic.png",
+  "width": 453,
+  "height": 512,
+  "anchor": [
+   227.5,
+   502.0
+  ],
+  "source": "4:True:isnet-general-use:5a8d18e4227ad69bcfab26a085fb89d0deb04c4c"
+ },
  "object/rock.1": {
   "file": "object/rock.1.png",
   "width": 512,
@@ -729,6 +759,16 @@
   ],
   "source": "4:True:isnet-general-use:8c6c4d124bc91ef86c4e28d4d76f2f665a800be0"
  },
+ "object/trading_post": {
+  "file": "object/trading_post.png",
+  "width": 512,
+  "height": 382,
+  "anchor": [
+   242.0,
+   371.0
+  ],
+  "source": "4:True:isnet-general-use:9432e3b81483bf8e8fa803a2f0d1d8063e0303a9"
+ },
  "object/tree.dead": {
   "file": "object/tree.dead.png",
   "width": 481,
@@ -778,6 +818,16 @@
    502.0
   ],
   "source": "4:True:isnet-general-use:1febcf9a4517d6e54eda6de25ef932c91488c97d"
+ },
+ "object/wellspring": {
+  "file": "object/wellspring.png",
+  "width": 512,
+  "height": 363,
+  "anchor": [
+   266.5,
+   352.0
+  ],
+  "source": "4:True:isnet-general-use:8b18050ce17b95c6c5c84baa47d8041791f6621a"
  },
  "portrait/brinn_wickhollow": {
   "file": "portrait/brinn_wickhollow.png",

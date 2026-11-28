@@ -14,3 +14,4 @@ pub use session::{
     experience_for_level, owner_of, BattleReport, Forecast, GameError, GameSession, MapSize, NewGame, Opponent,
     PendingBattle, PlayerSetup,
 };
+pub use session::{army_power, stack_power, JoinAnswer, JoinOffer, LairView, Numbers, Odds, Reaction, DAUNTING_RATIO, RELIC_SALE_GOLD};

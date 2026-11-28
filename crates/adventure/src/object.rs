@@ -1,7 +1,7 @@
 //! Things standing on the adventure map.
 
 use crate::map::Map;
-use realm_core::{PlayerId, ResourceKind, Tile, TownId, UnitId};
+use realm_core::{ArtifactId, HeroId, PlayerId, ResourceKind, Tile, TownId, UnitId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 
@@ -43,7 +43,33 @@ pub enum MapObject {
     Portal {
         to: Tile,
     },
+    /// A neutral dwelling of one creature. Creatures gather there each week; whoever
+    /// visits flags it and may recruit them.
+    Lair {
+        unit: UnitId,
+        available: u32,
+        owner: Option<PlayerId>,
+    },
+    /// Trades resources, at poorer rates than a town market, with any hero standing on it.
+    TradingPost,
+    /// Reveals a wide stretch of the map, once for each player.
+    Observatory {
+        #[serde(default)]
+        seen_by: Vec<PlayerId>,
+    },
+    /// Refills a hero's focus, once for each hero every week.
+    Wellspring {
+        #[serde(default)]
+        drawn: Vec<HeroId>,
+    },
+    /// One particular treasure lying in the open, there for the taking.
+    Relic {
+        artifact: ArtifactId,
+    },
 }
+
+/// How far an observatory reveals the map around itself.
+pub const OBSERVATORY_SIGHT: i32 = 14;
 
 /// What a flagged mine pays its owner each day.
 pub fn daily_income(kind: ResourceKind) -> i64 {

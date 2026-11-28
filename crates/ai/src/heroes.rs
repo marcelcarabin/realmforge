@@ -1,7 +1,7 @@
 //! Walking one hero from prize to prize.
 
 use crate::threats::Threats;
-use crate::{settle_battle, targets, towns};
+use crate::{settle_battle, sites, targets, towns};
 use realm_adventure::MapObject;
 use realm_core::{HeroId, Tile};
 use realm_game::GameSession;
@@ -39,6 +39,7 @@ pub(crate) fn play_hero(session: &mut GameSession, hero: HeroId, threats: &Threa
             break;
         }
         if after.0 != before.0 {
+            sites::recruit_at_lair(session, hero);
             let home = session
                 .town_at(after.0)
                 .filter(|t| t.owner == Some(player))

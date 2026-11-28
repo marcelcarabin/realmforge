@@ -281,6 +281,31 @@ pub fn object(ui: &Ui, tile: Tile, r: Rect, object: &MapObject, time: f32) {
             style::soft_ellipse(foot - vec2(0.0, 0.22 * px), 0.80 * px, 0.46 * px, glow);
             token(ui, "portal", foot, vec2(1.18, 1.05), px);
         }
+        MapObject::Lair { owner, .. } => {
+            let low = foot + vec2(0.0, 0.06 * px);
+            token(ui, "lair", low, vec2(1.50, 1.20), px);
+            if let Some(owner) = owner {
+                banner_pole(low + vec2(0.52, -0.10) * px, 0.78 * px, player_color(Some(*owner)), time, phase);
+            }
+        }
+        MapObject::TradingPost => token(ui, "trading_post", foot + vec2(0.0, 0.04 * px), vec2(1.30, 1.10), px),
+        MapObject::Observatory { .. } => token(ui, "observatory", foot, vec2(0.96, 1.46), px),
+        MapObject::Wellspring { .. } => {
+            let pulse = 0.5 + 0.5 * (time * 1.5 + phase).sin();
+            let glow = Color::new(0.30, 0.95, 0.90, 0.16 + 0.12 * pulse);
+            style::soft_ellipse(foot - vec2(0.0, 0.22 * px), 0.70 * px, 0.36 * px, glow);
+            token(ui, "wellspring", foot, vec2(1.10, 0.92), px);
+        }
+        MapObject::Relic { .. } => {
+            let pulse = 0.5 + 0.5 * (time * 2.0 + phase).sin();
+            let glow = Color::new(1.0, 0.80, 0.30, 0.20 + 0.18 * pulse);
+            style::soft_ellipse(foot - vec2(0.0, 0.28 * px), 0.56 * px, 0.40 * px, glow);
+            token(ui, "relic", foot, vec2(0.70, 0.80), px);
+            let spark = (time * 1.1 + phase).sin();
+            if spark > 0.85 {
+                glint(foot + vec2(0.12, -0.62) * px, 0.16 * px, (spark - 0.85) * 6.0);
+            }
+        }
         MapObject::Guard { unit, .. } => {
             let breathe = 1.0 + 0.012 * (time * 2.2 + phase).sin();
             style::soft_ellipse(foot - vec2(0.0, 0.05 * px), 0.52 * px, 0.20 * px, Color::new(0.75, 0.08, 0.02, 0.45));

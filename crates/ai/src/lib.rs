@@ -10,6 +10,7 @@
 //! session, so the same game always plays out the same way. It sees through the fog of war.
 
 mod heroes;
+mod sites;
 mod strength;
 mod targets;
 #[cfg(test)]
