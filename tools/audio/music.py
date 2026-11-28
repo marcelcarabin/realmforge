@@ -7,6 +7,7 @@ bar arithmetic can be checked. Chords are given per bar.
 import numpy as np
 
 import instruments as inst
+from instruments import count
 from mix import Loop, master
 
 _NAMES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -278,12 +279,110 @@ def victory(rng):
     return master(loop.render(rng, decay=2.4))
 
 
+def emberkin(rng):
+    """Warm and minor in A, with a slow forge heartbeat: low frame drums, ticking tabor, reed and horn."""
+    bpm, per_bar = 76, 4
+    Am, F, G, Em = (chord(c) for c in ("A2 C3 E3", "F2 A2 C3", "G2 B2 D3", "E2 G2 B2"))
+    cycle_a = [Am, F, G, Am]
+    cycle_b = [F, G, Em, Am]
+    bars = (cycle_a + cycle_b) * 4 + cycle_a
+    loop = Loop(bpm, len(bars) * per_bar)
+
+    for bar, tones in enumerate(bars):
+        at = bar * per_bar
+        root, third, fifth = tones
+        pads(loop, rng, bar, per_bar, [root + 12, fifth + 12, third + 24], 0.09, 0.45)
+        pattern = [root + 12, fifth + 12, root + 24, third + 24, fifth + 12, root + 24, third + 24, fifth + 12]
+        for i, midi in enumerate(pattern):
+            loop.add(at + i * 0.5, lute(rng, midi, loop.beat * 0.5, 0.4), 0.13, pan=-0.35, send=0.3)
+        # The hammer: two heavy strikes and a ticking tabor on the off-beats.
+        loop.add(at, inst.frame_drum(rng, 62, 0.7, 1.0, 0.3), 0.5, send=0.25)
+        loop.add(at + 2, inst.frame_drum(rng, 62, 0.7, 1.0, 0.3), 0.42, send=0.25)
+        for beat in (1.5, 3.5):
+            loop.add(at + beat, inst.tabor(rng), 0.11, 0.3, 0.2)
+        loop.add(at + 3.75, inst.frame_drum(rng, 150, 0.12, 1.0, 0.7), 0.07, -0.2, 0.1)
+
+    ember = "A4:1 C5:0.5 E5:0.5 D5:1 C5:1 A4:1 G4:1 A4:1 E4:1 A4:1 C5:1 E5:1 D5:1 C5:1 B4:1 A4:2"
+    glow = "E5:2 D5:1 B4:1 G4:1 A4:1 C5:1 B4:1 A4:1 G4:1 F4:1 E4:2 G4:1 B4:1 A4:1"
+    chunks = 9
+    for chunk in range(chunks):
+        text, voice, gain = (ember, inst.reed, 0.26) if chunk % 2 == 0 else (glow, inst.horn, 0.12)
+        melody(loop, chunk * 16, text, 16, voice, rng, gain, 0.2 if chunk % 2 == 0 else -0.2, 0.4,
+               up=0 if chunk % 2 == 0 else -12)
+    return master(loop.render(rng, decay=3.0))
+
+
+def tidewardens(rng):
+    """Airy and open in D lydian: long sea pads, a soft wash of surf, bells and a wandering flute."""
+    bpm, per_bar = 66, 4
+    D, E, Bm, A = (chord(c) for c in ("D3 F#3 A3", "E3 G#3 B3", "B2 D3 F#3", "A2 C#3 E3"))
+    cycle = [D, E, D, Bm, A, E, D, A]
+    bars = cycle * 4
+    loop = Loop(bpm, len(bars) * per_bar)
+
+    for bar, tones in enumerate(bars):
+        at = bar * per_bar
+        root, third, fifth = tones
+        pads(loop, rng, bar, per_bar, [root + 12, fifth + 12, third + 24], 0.085, 0.8)
+        # Surf: band-limited noise rising and falling across each bar.
+        n = count(loop.beat * per_bar)
+        swell = np.hanning(n) * inst.bandpass(inst.noise(rng, n), 500, 2600)
+        loop.add(at, swell, 0.035, pan=0.2 if bar % 2 else -0.2, send=0.6)
+        if bar % 2 == 0:
+            loop.add(at, inst.bell(rng, tones[-1] + 36, 3.0, 2.2), 0.04, 0.35, 0.8)
+        loop.add(at + 2, inst.bell(rng, fifth + 36, 2.4, 2.0), 0.025, -0.35, 0.8)
+
+    tide_a = "D5:2 F#5:1 A5:1 G#5:1 F#5:1 E5:2 D5:1 B4:1 A4:2 r:1 B4:1 D5:2"
+    tide_b = "A4:2 C#5:1 E5:1 F#5:2 E5:1 D5:1 C#5:2 B4:1 A4:1 B4:2 A4:2"
+    for chunk in range(len(bars) // 4):
+        text = tide_a if chunk % 2 == 0 else tide_b
+        melody(loop, chunk * 16, text, 16, inst.flute, rng, 0.24, 0.2 if chunk % 2 else -0.15, 0.8,
+               legato=1.0)
+    return master(loop.render(rng, decay=4.5, wet_level=1.0))
+
+
+def thornfolk(rng):
+    """Woody and dry in E dorian: knocking plucks, a low hand drum, a shaker and a plucked tune."""
+    bpm, per_bar = 84, 4
+    Em, Am, D, C, Bm = (chord(c) for c in ("E2 G2 B2", "A2 C3 E3", "D3 F#3 A3", "C3 E3 G3", "B2 D3 F#3"))
+    cycle = [Em, Am, Em, D, C, D, Em, Bm]
+    bars = cycle * 5
+    loop = Loop(bpm, len(bars) * per_bar)
+
+    for bar, tones in enumerate(bars):
+        at = bar * per_bar
+        root, third, fifth = tones
+        loop.add(at, inst.pluck(rng, root - 12, 3.0, 0.2, 2.2), 0.24, send=0.15)
+        pattern = [root + 12, fifth + 12, root + 24, third + 24, fifth + 24, third + 12, root + 24, fifth + 12]
+        for i, midi in enumerate(pattern):
+            loop.add(at + i * 0.5, inst.pluck(rng, midi, loop.beat * 0.5, 0.3, decay=1.2),
+                     0.17 if i % 2 == 0 else 0.11, pan=-0.45 + 0.13 * i, send=0.25)
+        loop.add(at, inst.frame_drum(rng, 80, 0.4, 0.8, 0.5), 0.3, send=0.15)
+        for beat in (1, 3):
+            loop.add(at + beat, inst.tabor(rng), 0.14, 0.2, 0.15)
+        for i in range(8):
+            loop.add(at + i * 0.5 + 0.25, inst.shaker(rng), 0.035 + 0.01 * (i % 2), 0.45, 0.1)
+
+    def wood(rng, midi, duration):
+        return inst.pluck(rng, midi, max(duration, 0.2) + 0.3, 0.35, decay=1.4)
+
+    tune_a = "D4:1 F4:1 A4:2 G4:1 F4:1 E4:2 D4:1 E4:1 G4:2 F4:1 E4:1 D4:2"
+    tune_b = "A4:1 C5:1 B4:1 A4:1 G4:2 E4:1 G4:1 A4:2 r:1 C5:1 B4:1 A4:1 G4:1 E4:1"
+    for chunk in range(len(bars) // 4):
+        text = tune_a if chunk % 2 == 0 else tune_b
+        melody(loop, chunk * 16, text, 16, wood, rng, 0.3, 0.2 if chunk % 2 else -0.2, 0.25, up=12)
+    return master(loop.render(rng, decay=2.0, wet_level=0.7))
+
+
 TRACKS = {
     "main_menu": main_menu,
     "adventure": adventure,
     "battle": battle,
     "victory": victory,
     "meadow": meadow,
+    "adventure_emberkin": emberkin,
+    "adventure_tidewardens": tidewardens,
+    "adventure_thornfolk": thornfolk,
 }
 
 

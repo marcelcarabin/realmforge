@@ -174,7 +174,11 @@ fn sound(app: &mut App) {
     };
     match app.screen {
         Screen::MainMenu | Screen::NewGame => app.audio.set_music(Track::Menu),
-        Screen::Adventure | Screen::Handover(_) => app.audio.set_music(Track::Meadow),
+        Screen::Adventure => {
+            let seat = app.session.as_ref().map(|s| s.world.current_player);
+            app.audio.set_music(adventure_track(app, seat));
+        }
+        Screen::Handover(player) => app.audio.set_music(adventure_track(app, Some(player))),
         Screen::Town(_) => app.audio.set_music(Track::Adventure),
         Screen::Battle => app.audio.set_music(Track::Battle),
         Screen::Victory(player) if computer_won(player) => {
@@ -186,6 +190,20 @@ fn sound(app: &mut App) {
         }
         Screen::Victory(_) => app.audio.set_music(Track::Victory),
     }
+}
+
+/// The adventure music of the faction at `seat`, or of the first human player when that seat
+/// is the computer's (or unknown). Meadow when there is no human player to follow.
+fn adventure_track(app: &App, seat: Option<realm_core::PlayerId>) -> audio::Track {
+    use realm_core::Controller;
+    let Some(world) = app.session.as_ref().map(|s| &s.world) else {
+        return audio::Track::Meadow;
+    };
+    let human = |p: &&realm_core::Player| p.controller == Controller::Human;
+    seat.and_then(|id| world.player(id))
+        .filter(human)
+        .or_else(|| world.players.iter().find(human))
+        .map_or(audio::Track::Meadow, |p| audio::Track::adventure_for(p.faction.as_str()))
 }
 
 mod demo {
