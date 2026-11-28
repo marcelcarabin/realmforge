@@ -2,8 +2,13 @@
 //!
 //! `cargo run --release -p realm-game --example sim [-- --seeds N --multi-seeds N --max-day N]`
 //!
-//! `--trace SEED [--table 0,1 --medium 1]` follows a single game, and `--seed-base N` moves
+//! `--trace SEED [--table 0,1 --medium 1 --every DAYS]` follows a single game, and `--seed-base N` moves
 //! the whole suite to a fresh set of maps.
+//!
+//! `--wipe DAY` takes every hero away from the second seat when its turn comes on that day,
+//! as if a stronger player had just beaten them all, to see whether the computer rebuilds.
+//! `--idle 1` leaves the first seat to do nothing at all, to time how soon the computer
+//! takes a passive player's towns. `--difficulty 0|1|2` plays Easy, Normal or Hard.
 //!
 //! Two-player games cover every faction pairing in both seat orders on Small and Medium maps;
 //! three- and four-player games rotate the factions round the table.
@@ -48,6 +53,12 @@ struct Record {
     most_heroes: Vec<usize>,
     /// Final stockpiles of the players still standing.
     stock: Vec<Resources>,
+    /// Per week, sampled after every turn of a player still in the game: turns sampled,
+    /// heroes owned, turns ended with no hero at all, mines owned.
+    weeks: BTreeMap<u32, [u64; 4]>,
+    /// With `--wipe`: days the second seat went without a hero (`None` if it never hired
+    /// again while still in the game).
+    rehired_after: Option<Option<u32>>,
 }
 
 /// Everything the current player can change in a turn, to spot turns that did nothing.
@@ -104,7 +115,38 @@ fn check_save(s: &GameSession, content: &Content, r: &mut Record) {
     }
 }
 
+/// Takes every hero from seat 1 on `day`, once. Returns whether it happened this turn.
+fn wipe(s: &mut GameSession, day: u32, done: &mut bool) -> bool {
+    if *done || s.world.date.day < day || s.world.current_player != PlayerId(1) {
+        return false;
+    }
+    *done = true;
+    s.world.heroes.retain(|h| h.owner != PlayerId(1));
+    true
+}
+
+fn sample(s: &GameSession, player: PlayerId, r: &mut Record) {
+    if s.world.player(player).is_none_or(|p| p.defeated) {
+        return;
+    }
+    let heroes = s.world.heroes.iter().filter(|h| h.owner == player).count() as u64;
+    let mines = s
+        .world
+        .objects
+        .values()
+        .filter(|o| matches!(o, realm_adventure::MapObject::Mine { owner: Some(o), .. } if *o == player))
+        .count() as u64;
+    let week = r.weeks.entry(s.world.date.week()).or_default();
+    week[0] += 1;
+    week[1] += heroes;
+    week[2] += u64::from(heroes == 0);
+    week[3] += mines;
+}
+
 fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
+    let wipe_day = arg("--wipe", 0) as u32;
+    let mut wiped = false;
+    let mut wiped_on: Option<u32> = None;
     let mut r = Record {
         most_heroes: vec![0; spec.factions.len()],
         ..Record::default()
@@ -123,8 +165,9 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
         players,
         size: spec.size,
         seed: spec.seed,
-        difficulty: Default::default(),
+        difficulty: realm_game::Difficulty::ALL[(arg("--difficulty", 1) as usize).min(2)],
     };
+    let idle = arg("--idle", 0) == 1;
     let mut s = match GameSession::new_game(content.clone(), &setup) {
         Ok(s) => s,
         Err(e) => {
@@ -140,16 +183,31 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
             r.errors.push("a defeated player is on turn".into());
             break;
         }
+        if wipe_day > 0 && wipe(&mut s, wipe_day, &mut wiped) {
+            wiped_on = Some(s.world.date.day);
+            r.rehired_after = Some(None);
+        }
         let before = snapshot(&s, player);
         let owners: Vec<_> = s.towns.iter().map(|t| t.owner).collect();
         s.log.clear();
         let clock = std::time::Instant::now();
-        let status = play_turn(&mut s);
+        let status = if idle && player == PlayerId(0) {
+            match s.end_turn() {
+                Ok(_) => AiStatus::TurnEnded,
+                Err(_) => AiStatus::NeedsHumanBattle,
+            }
+        } else {
+            play_turn(&mut s)
+        };
         let spent = clock.elapsed().as_millis();
         r.slowest_turn_ms = r.slowest_turn_ms.max(spent);
         r.turn_ms += spent;
         r.turns += 1;
         for line in &s.log {
+            let notable = ["battle", "captured", "joins", "wins", "defeated", "falls"];
+            if trace && notable.iter().any(|w| line.contains(w)) {
+                println!("  day {} P{}: {line}", s.world.date.day, player.0);
+            }
             if line.ends_with("enters battle!") {
                 r.battles += 1;
             }
@@ -188,8 +246,16 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
             r.first_blood = Some((player.0 as usize, s.world.date.day));
         }
         observe(&s, &mut r);
+        // The date may have moved on with the turn, so sample under the day it was played.
+        let played_on = s.world.date;
+        sample(&s, player, &mut r);
+        if let (Some(on), Some(None)) = (wiped_on, r.rehired_after) {
+            if player == PlayerId(1) && s.world.heroes.iter().any(|h| h.owner == player) {
+                r.rehired_after = Some(Some(played_on.day - on));
+            }
+        }
         let day = s.world.date.day;
-        if trace && day % 10 == 0 && day != last_printed {
+        if trace && day % (arg("--every", 10) as u32).max(1) == 0 && day != last_printed {
             last_printed = day;
             print_state(&s);
         }
@@ -502,11 +568,21 @@ fn report(content: &Content, all: &[Spec], results: &[(usize, Result<Record, Str
         if decided == 0 {
             continue;
         }
-        let share = |seat| percent(of.iter().filter(|r| r.winner == Some(seat)).count(), decided);
+        let share = |seat| {
+            percent(
+                of.iter().filter(|r| r.winner == Some(seat)).count(),
+                decided,
+            )
+        };
         let shares: Vec<String> = (0..count).map(|s| format!("{:.1}%", share(s))).collect();
         let first: Vec<_> = of.iter().filter(|r| r.first_blood.is_some()).collect();
         let strikers: Vec<usize> = (0..count)
-            .map(|s| first.iter().filter(|r| r.first_blood.is_some_and(|f| f.0 == s)).count())
+            .map(|s| {
+                first
+                    .iter()
+                    .filter(|r| r.first_blood.is_some_and(|f| f.0 == s))
+                    .count()
+            })
             .collect();
         let paid = first
             .iter()
@@ -578,6 +654,44 @@ fn report(content: &Content, all: &[Spec], results: &[(usize, Result<Record, Str
             r.battles,
             r.captures
         );
+    }
+
+    println!("\nper week, players still in the game (2-player games): heroes, turns ended without a hero, mines");
+    let mut weeks: BTreeMap<u32, [u64; 4]> = BTreeMap::new();
+    for (_, r) in games.iter().filter(|(s, _)| s.factions.len() == 2) {
+        for (w, v) in &r.weeks {
+            let into = weeks.entry(*w).or_default();
+            for i in 0..4 {
+                into[i] += v[i];
+            }
+        }
+    }
+    for (w, v) in weeks.iter().take(10) {
+        println!(
+            "  week {w:>2}: heroes {:.2}, heroless turns {:5.1}%, mines {:.2}  ({} turns)",
+            v[1] as f64 / v[0].max(1) as f64,
+            percent(v[2] as usize, v[0] as usize),
+            v[3] as f64 / v[0].max(1) as f64,
+            v[0]
+        );
+    }
+    let wiped: Vec<Option<u32>> = games.iter().filter_map(|(_, r)| r.rehired_after).collect();
+    if !wiped.is_empty() {
+        let back: Vec<u32> = wiped.iter().flatten().copied().collect();
+        println!(
+            "  wiped seats: {}, hired again: {} ({:.1}%), days without a hero on average {:.1}",
+            wiped.len(),
+            back.len(),
+            percent(back.len(), wiped.len()),
+            back.iter().sum::<u32>() as f64 / back.len().max(1) as f64
+        );
+        for (spec, _) in games
+            .iter()
+            .filter(|(_, r)| r.rehired_after == Some(None))
+            .take(4)
+        {
+            println!("    never hired again: {}", describe(content, spec));
+        }
     }
 
     let seats: usize = games.iter().map(|(s, _)| s.factions.len()).sum();

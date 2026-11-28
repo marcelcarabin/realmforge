@@ -1,5 +1,6 @@
 //! Walking one hero from prize to prize.
 
+use crate::threats::Threats;
 use crate::{settle_battle, targets, towns};
 use realm_adventure::MapObject;
 use realm_core::{HeroId, Tile};
@@ -9,7 +10,7 @@ use realm_game::GameSession;
 const MAX_WALKS: u32 = 24;
 
 /// Spends the hero's movement. False if it ran into a battle a human must fight.
-pub(crate) fn play_hero(session: &mut GameSession, hero: HeroId) -> bool {
+pub(crate) fn play_hero(session: &mut GameSession, hero: HeroId, threats: &Threats) -> bool {
     for _ in 0..MAX_WALKS {
         let player = session.world.current_player;
         // The hero may have fallen in its last fight.
@@ -21,7 +22,7 @@ pub(crate) fn play_hero(session: &mut GameSession, hero: HeroId) -> bool {
             break;
         };
         let before = (before.position, before.movement);
-        let Some(target) = targets::choose(session, hero) else {
+        let Some(target) = targets::choose(session, hero, threats) else {
             break;
         };
         if session.move_hero(hero, target).is_err() {
@@ -43,7 +44,7 @@ pub(crate) fn play_hero(session: &mut GameSession, hero: HeroId) -> bool {
                 .filter(|t| t.owner == Some(player))
                 .map(|t| t.id);
             if let Some(town) = home {
-                towns::manage(session, town);
+                towns::manage(session, town, threats);
             }
         }
     }

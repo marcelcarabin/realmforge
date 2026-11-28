@@ -252,3 +252,131 @@ fn a_second_hero_does_not_stay_on_the_town_gate() {
     play_turn(&mut s);
     assert_ne!(s.world.hero(second).unwrap().position, town.position);
 }
+
+fn heroes_of(s: &GameSession, player: PlayerId) -> usize {
+    s.world.heroes.iter().filter(|h| h.owner == player).count()
+}
+
+/// A rival that lost every hero must not sit in its town for the rest of the game.
+#[test]
+fn hires_a_hero_after_losing_them_all() {
+    let mut s = game([Controller::Computer; 2], 11);
+    s.world.heroes.retain(|h| h.owner != PlayerId(0));
+    let town = s
+        .towns
+        .iter()
+        .find(|t| t.owner == Some(PlayerId(0)))
+        .unwrap()
+        .id;
+    let tavern = BuildingId::new("common.tavern");
+    assert!(!s.town(town).unwrap().has_building(&tavern));
+    let faction = s.town(town).unwrap().faction.clone();
+    let unit = s.content.units_of(&faction).next().unwrap().id.clone();
+    s.towns[town.0 as usize].garrison.add(&unit, 30);
+    s.world.players[0].resources.gold = 3000;
+    s.world.players[0].resources.timber = 20;
+    assert_eq!(play_turn(&mut s), AiStatus::TurnEnded);
+    assert!(
+        s.town(town).unwrap().has_building(&tavern),
+        "builds the tavern first"
+    );
+    assert_eq!(heroes_of(&s, PlayerId(0)), 1);
+    let hero = s
+        .world
+        .heroes
+        .iter()
+        .find(|h| h.owner == PlayerId(0))
+        .unwrap();
+    let carried: u32 = hero
+        .army
+        .stacks()
+        .filter(|st| st.unit == unit)
+        .map(|st| st.count)
+        .sum();
+    assert!(
+        carried >= 30,
+        "the new hero takes the garrison: {:?}",
+        hero.army
+    );
+}
+
+#[test]
+fn attacks_a_clearly_weaker_hero_beside_it() {
+    let mut s = face_off([Controller::Computer, Controller::Human]);
+    // A third as strong as the computer's starting army: worth a fight, not a walkover.
+    let own = army_strength(&s, &s.world.heroes[0].army);
+    let unit = s.world.heroes[1].army.stacks().next().unwrap().unit.clone();
+    let mut one = Army::default();
+    one.add(&unit, 1);
+    let each = army_strength(&s, &one);
+    s.world.heroes[1].army.add(&unit, (own / 3 / each) as u32);
+    assert!(army_strength(&s, &s.world.heroes[1].army) * 4 > own);
+    assert_eq!(play_turn(&mut s), AiStatus::NeedsHumanBattle);
+    assert_eq!(s.battle.as_ref().unwrap().attacker, s.world.heroes[0].id);
+}
+
+/// A hero that cannot win against a rival next to it walks off rather than wait to be caught.
+#[test]
+fn steps_out_of_reach_of_a_stronger_hero() {
+    let mut s = face_off([Controller::Computer, Controller::Human]);
+    let unit = s.world.heroes[1].army.stacks().next().unwrap().unit.clone();
+    s.world.heroes[1].army.add(&unit, 500);
+    let (hero, foe) = (s.world.heroes[0].id, s.world.heroes[1].id);
+    let before = s.world.hero(hero).unwrap().position;
+    assert_eq!(play_turn(&mut s), AiStatus::TurnEnded);
+    let after = s.world.hero(hero).unwrap().position;
+    assert_ne!(after, before);
+    let mut world = s.world.clone();
+    let f = world.hero_mut(foe).unwrap();
+    f.movement = realm_adventure::daily_movement(f);
+    let reach = realm_adventure::reachable_today(&world, foe);
+    // Its own town, garrison and fort included, is the other way out.
+    let home = s
+        .town_at(after)
+        .is_some_and(|t| t.owner == Some(PlayerId(0)));
+    assert!(
+        home || !reach.contains_key(&after),
+        "still in reach at {after:?}"
+    );
+}
+
+fn mines_of(s: &GameSession, player: PlayerId) -> usize {
+    s.world
+        .objects
+        .values()
+        .filter(|o| matches!(o, MapObject::Mine { owner: Some(p), .. } if *p == player))
+        .count()
+}
+
+/// Over a month of play each computer keeps a hero in the field nearly every day and takes
+/// mines.
+#[test]
+fn keeps_heroes_in_the_field_and_takes_mines_over_a_month() {
+    let mut s = game([Controller::Computer; 2], 11);
+    let mut days_with_heroes = [0u32; 2];
+    let mut days = [0u32; 2];
+    let mut most_mines = [0usize; 2];
+    while s.world.date.day <= 28 && s.winner().is_none() {
+        let player = s.world.current_player;
+        assert_eq!(play_turn(&mut s), AiStatus::TurnEnded);
+        let i = player.0 as usize;
+        if s.world.player(player).is_some_and(|p| !p.defeated) {
+            days[i] += 1;
+            days_with_heroes[i] += u32::from(heroes_of(&s, player) > 0);
+            most_mines[i] = most_mines[i].max(mines_of(&s, player));
+        }
+    }
+    for i in 0..2 {
+        assert!(
+            days_with_heroes[i] * 10 >= days[i] * 9,
+            "player {i} had heroes on {} of {} days",
+            days_with_heroes[i],
+            days[i]
+        );
+        assert!(
+            most_mines[i] >= 2,
+            "player {i} held at most {} mines",
+            most_mines[i]
+        );
+    }
+}
