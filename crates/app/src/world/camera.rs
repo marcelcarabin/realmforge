@@ -10,7 +10,8 @@ pub const MAX_ZOOM: f32 = 120.0;
 /// Games open zoomed all the way out.
 const DEFAULT_ZOOM: f32 = MIN_ZOOM;
 /// How much one notch of the wheel changes the zoom.
-const ZOOM_STEP: f32 = 16.0;
+/// Each zoom notch scales the map by this much: even steps at every size.
+const ZOOM_STEP: f32 = 1.2;
 /// Pointer travel, in pixels, beyond which a press is a drag rather than a click.
 const DRAG_SLOP: f32 = 6.0;
 /// Tiles the map may be scrolled down past its top edge, so that heroes and other tall
@@ -98,7 +99,7 @@ impl Camera {
     }
 
     pub fn zoom_by(&mut self, notches: i32) {
-        self.zoom = (self.zoom + notches as f32 * ZOOM_STEP).clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom = (self.zoom * ZOOM_STEP.powi(notches)).clamp(MIN_ZOOM, MAX_ZOOM);
     }
 }
 
