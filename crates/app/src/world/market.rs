@@ -7,7 +7,7 @@ use super::widgets::{Ui, BODY, SMALL, TINY};
 use crate::style::{self, BAD, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
 use realm_core::{PlayerId, ResourceKind};
-use realm_game::GameSession;
+use realm_game::{GameError, GameSession, Trade};
 
 /// What the open dialog has chosen.
 #[derive(Clone, Copy, Debug)]
@@ -18,11 +18,46 @@ pub struct Dialog {
     pub lots: i64,
     /// The slider is being dragged.
     dragging: bool,
+    /// Whose rates apply.
+    pub rates: Rates,
+}
+
+/// Where the trade is made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rates {
+    /// A town market: better the more markets the player owns.
+    #[default]
+    Town,
+    /// A trading post on the map: poorer rates, no market needed.
+    Post,
+}
+
+impl Rates {
+    fn quote(self, session: &GameSession, player: PlayerId, give: ResourceKind, get: ResourceKind, amount: i64) -> Result<Trade, GameError> {
+        match self {
+            Rates::Town => session.trade_quote(player, give, get, amount),
+            Rates::Post => session.post_quote(give, get, amount),
+        }
+    }
+
+    fn price(self, session: &GameSession, player: PlayerId, give: ResourceKind, get: ResourceKind, wanted: i64) -> Result<i64, GameError> {
+        match self {
+            Rates::Town => session.trade_price(player, give, get, wanted),
+            Rates::Post => session.post_price(give, get, wanted),
+        }
+    }
 }
 
 impl Default for Dialog {
     fn default() -> Self {
-        Self { give: ResourceKind::Gold, get: ResourceKind::Timber, lots: 0, dragging: false }
+        Self { give: ResourceKind::Gold, get: ResourceKind::Timber, lots: 0, dragging: false, rates: Rates::Town }
+    }
+}
+
+impl Dialog {
+    /// A trade at a trading post on the map.
+    pub fn at_post() -> Self {
+        Self { rates: Rates::Post, ..Self::default() }
     }
 }
 
@@ -52,17 +87,17 @@ impl Dialog {
 
 /// True when one unit of `get` costs more than one of `give`, so that the slider is best
 /// counted in units received.
-fn counts_received(session: &GameSession, player: PlayerId, give: ResourceKind, get: ResourceKind) -> bool {
-    session.trade_price(player, give, get, 1).is_ok_and(|price| price > 1)
+fn counts_received(session: &GameSession, player: PlayerId, rates: Rates, give: ResourceKind, get: ResourceKind) -> bool {
+    rates.price(session, player, give, get, 1).is_ok_and(|price| price > 1)
 }
 
 /// How much of `give` the slider's `lots` steps offer. Each step is one unit of whichever
 /// side is dearer, so that no step is wasted.
-pub fn amount_for(session: &GameSession, player: PlayerId, give: ResourceKind, get: ResourceKind, lots: i64) -> i64 {
+pub fn amount_for(session: &GameSession, player: PlayerId, rates: Rates, give: ResourceKind, get: ResourceKind, lots: i64) -> i64 {
     if lots <= 0 {
         0
-    } else if counts_received(session, player, give, get) {
-        session.trade_price(player, give, get, lots).unwrap_or(0)
+    } else if counts_received(session, player, rates, give, get) {
+        rates.price(session, player, give, get, lots).unwrap_or(0)
     } else {
         lots
     }
@@ -73,10 +108,10 @@ fn held(session: &GameSession, player: PlayerId, kind: ResourceKind) -> i64 {
 }
 
 /// The last step the player can pay for.
-pub fn most_lots(session: &GameSession, player: PlayerId, give: ResourceKind, get: ResourceKind) -> i64 {
+pub fn most_lots(session: &GameSession, player: PlayerId, rates: Rates, give: ResourceKind, get: ResourceKind) -> i64 {
     let stock = held(session, player, give);
-    if counts_received(session, player, give, get) {
-        session.trade_quote(player, give, get, stock).map_or(0, |t| t.received)
+    if counts_received(session, player, rates, give, get) {
+        rates.quote(session, player, give, get, stock).map_or(0, |t| t.received)
     } else {
         stock.max(0)
     }
@@ -155,9 +190,11 @@ pub fn draw(ui: &mut Ui, session: &GameSession, player: PlayerId, deal: &mut Dia
     let (left, top) = ((size.x - W) / 2.0, ((size.y - H) / 2.0).max(8.0));
     draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.01, 0.02, 0.66));
     ui.panel(ui.rect(left, top, W, H));
-    ui.title_centered("Market", ui.rect(left, top + 20.0, W, 46.0), 40.0, GOLD);
+    let title = if deal.rates == Rates::Post { "Trading post" } else { "Market" };
+    ui.title_centered(title, ui.rect(left, top + 20.0, W, 46.0), 40.0, GOLD);
     let markets = session.markets_owned(player);
     let rates = match markets {
+        _ if deal.rates == Rates::Post => "A wandering trader: poorer rates than any town market.".to_string(),
         1 => "You own 1 market. Each further market betters your rates.".to_string(),
         2 | 3 => format!("You own {markets} markets. More of them better your rates."),
         n => format!("You own {n} markets: the best rates there are."),
@@ -177,7 +214,7 @@ pub fn draw(ui: &mut Ui, session: &GameSession, player: PlayerId, deal: &mut Dia
         deal.choose_get(kind);
     }
 
-    let most = most_lots(session, player, deal.give, deal.get);
+    let most = most_lots(session, player, deal.rates, deal.give, deal.get);
     deal.lots = deal.lots.clamp(0, most);
     let by = if is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift) { 10 } else { 1 };
     let y = top + 366.0;
@@ -193,8 +230,8 @@ pub fn draw(ui: &mut Ui, session: &GameSession, player: PlayerId, deal: &mut Dia
     }
 
     // The live quote.
-    let amount = amount_for(session, player, deal.give, deal.get, deal.lots);
-    let quote = session.trade_quote(player, deal.give, deal.get, amount);
+    let amount = amount_for(session, player, deal.rates, deal.give, deal.get, deal.lots);
+    let quote = deal.rates.quote(session, player, deal.give, deal.get, amount);
     let page = ui.rect(left + 26.0, top + 420.0, W - 52.0, 76.0);
     ui.row(page);
     let affordable = amount <= held(session, player, deal.give);
@@ -256,27 +293,27 @@ mod tests {
     fn the_slider_counts_whichever_side_is_dearer() {
         let (s, me) = with_market();
         // Timber costs many gold: one step buys one timber.
-        let one = amount_for(&s, me, Gold, Timber, 1);
+        let one = amount_for(&s, me, Rates::Town, Gold, Timber, 1);
         assert!(one > 1);
         assert_eq!(s.trade_quote(me, Gold, Timber, one).unwrap().received, 1);
-        assert_eq!(amount_for(&s, me, Gold, Timber, 3), s.trade_price(me, Gold, Timber, 3).unwrap());
+        assert_eq!(amount_for(&s, me, Rates::Town, Gold, Timber, 3), s.trade_price(me, Gold, Timber, 3).unwrap());
         // Selling timber: one step offers one timber.
-        assert_eq!(amount_for(&s, me, Timber, Gold, 4), 4);
-        assert_eq!(amount_for(&s, me, Gold, Timber, 0), 0);
+        assert_eq!(amount_for(&s, me, Rates::Town, Timber, Gold, 4), 4);
+        assert_eq!(amount_for(&s, me, Rates::Town, Gold, Timber, 0), 0);
     }
 
     #[test]
     fn the_largest_step_is_the_most_the_player_can_pay_for() {
         let (mut s, me) = with_market();
         hold(&mut s, me, Gold, 2000);
-        let most = most_lots(&s, me, Gold, Timber);
+        let most = most_lots(&s, me, Rates::Town, Gold, Timber);
         assert!(most >= 1);
-        assert!(amount_for(&s, me, Gold, Timber, most) <= 2000);
-        assert!(amount_for(&s, me, Gold, Timber, most + 1) > 2000);
+        assert!(amount_for(&s, me, Rates::Town, Gold, Timber, most) <= 2000);
+        assert!(amount_for(&s, me, Rates::Town, Gold, Timber, most + 1) > 2000);
         hold(&mut s, me, Timber, 6);
-        assert_eq!(most_lots(&s, me, Timber, Gold), 6);
+        assert_eq!(most_lots(&s, me, Rates::Town, Timber, Gold), 6);
         hold(&mut s, me, Gold, 1);
-        assert_eq!(most_lots(&s, me, Gold, Timber), 0);
+        assert_eq!(most_lots(&s, me, Rates::Town, Gold, Timber), 0);
     }
 
     #[test]

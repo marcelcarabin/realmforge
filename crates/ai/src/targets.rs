@@ -2,7 +2,7 @@
 
 use crate::strength::{army_strength, behind_fort, outmatches, stack_strength, wanted_percent};
 use crate::threats::{Threats, DANGER_PERCENT};
-use crate::towns;
+use crate::{sites, towns};
 use realm_adventure::{path, reachable_today, AdventureEvent, MapObject, Path, World};
 use realm_core::{Hero, HeroId, PlayerId, ResourceKind, Tile, TownId};
 use realm_game::GameSession;
@@ -213,7 +213,7 @@ fn prizes(session: &GameSession, chooser: &Chooser) -> Vec<(Tile, u64)> {
             MapObject::Guard { .. } if chooser.main => 1500,
             MapObject::Guard { .. } => 300,
             MapObject::Town(id) => town_value(session, chooser, *id),
-            _ => 0,
+            other => sites::value(session, chooser.hero, chooser.main, other),
         };
         let value = crate::goals::weigh(session, me, at, object, value);
         if value > 0 {

@@ -2,6 +2,7 @@
 
 use super::adventure_panel::{self, PanelAction};
 use super::{choice, dawn, levelup};
+use super::sites::{self, SiteDialog};
 use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
@@ -65,6 +66,8 @@ pub struct AdventureState {
     asked_end: bool,
     /// The turn summary's "do not show again" box is ticked.
     hide_summaries: bool,
+    /// A lair's or trading post's dialog, open over the map.
+    site: Option<SiteDialog>,
 }
 
 impl AdventureState {
@@ -199,8 +202,19 @@ fn make_move(app: &mut Game, state: &mut AdventureState, to: Tile) {
             AdventureEvent::ShrineAlreadyVisited { .. } => {
                 *app.notice = Some("This hero has already visited that shrine.".into());
             }
+            AdventureEvent::ObservatoryAlreadyUsed { .. } => {
+                *app.notice = Some("You have already looked out from this observatory.".into());
+            }
+            AdventureEvent::WellspringDry { .. } => {
+                *app.notice = Some("This hero has already drunk here this week.".into());
+            }
+            AdventureEvent::RelicFound { .. } => cue(Sfx::Gold),
+            AdventureEvent::ObservatoryUsed { .. } | AdventureEvent::WellspringDrawn { .. } => cue(Sfx::Spell),
             _ => {}
         }
+    }
+    if session.is_human_turn() {
+        state.site = SiteDialog::after(session, &events);
     }
     let position = session.world.hero(hero).map(|h| h.position);
     if interrupted || position == Some(to) {
@@ -330,6 +344,10 @@ fn click_tile(app: &mut Game, state: &mut AdventureState, tile: Tile) {
         return;
     }
     if let Some(own) = session.world.hero_at(tile).filter(|h| h.owner == me) {
+        // Clicking the chosen hero again reopens the lair or trading post it stands on.
+        if state.selected == Some(own.id) {
+            state.site = SiteDialog::for_hero(session, own.id);
+        }
         state.selected = Some(own.id);
         state.plan = None;
         return;
@@ -530,7 +548,7 @@ fn owner_text(session: &GameSession, owner: Option<PlayerId>) -> String {
 }
 
 /// What the pointer would say about an explored tile.
-fn describe(session: &GameSession, tile: Tile) -> Vec<String> {
+fn describe(session: &GameSession, tile: Tile, selected: Option<&Hero>) -> Vec<String> {
     let world = &session.world;
     if let Some(hero) = world.hero_at(tile) {
         return vec![session.hero_name(hero.id), owner_text(session, Some(hero.owner))];
@@ -551,11 +569,8 @@ fn describe(session: &GameSession, tile: Tile) -> Vec<String> {
         MapObject::Shrine { attribute, amount } => {
             vec![format!("Shrine of {attribute:?}"), format!("+{amount} {attribute:?}, once per hero")]
         }
-        MapObject::Guard { unit, count } => {
-            let name = session.content.unit(unit).map_or_else(|| unit.to_string(), |u| u.name.clone());
-            vec![format!("{count} x {name}"), "Guards the ground around".to_string()]
-        }
         MapObject::Portal { .. } => vec!["Portal".to_string()],
+        other => sites::describe(session, other, selected),
     }
 }
 
@@ -565,7 +580,8 @@ fn map_tooltip(ui: &Ui, session: &GameSession, state: &AdventureState, view: Rec
     }
     let tile = state.camera.tile_at(ui.mouse, view, px);
     if session.world.map.contains(tile) && session.world.visible(session.world.current_player, tile) {
-        ui.tooltip(&describe(session, tile), view);
+        let selected = state.selected.and_then(|id| session.world.hero(id));
+        ui.tooltip(&describe(session, tile, selected), view);
     }
 }
 
@@ -857,6 +873,27 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     let chest = session.world.heroes.iter().find(|h| h.owner == me && h.chest.is_some()).map(|h| h.id);
     if let Some(hero) = chest.filter(|_| session.is_human_turn()) {
         open_chest(ui, session, state, hero);
+        return;
+    }
+    if sites::take_open_soon() {
+        state.site = state.selected.and_then(|hero| SiteDialog::for_hero(session, hero));
+    }
+    if session.guard_offer.is_some() && session.is_human_turn() {
+        still_map(ui, session, state);
+        if let Some(note) = sites::join_offer(ui, session) {
+            *app.notice = Some(note);
+        }
+        return;
+    }
+    if let Some(mut open) = state.site.take().filter(|_| session.is_human_turn()) {
+        still_map(ui, session, state);
+        let (stays, note) = sites::dialog(ui, session, &mut open);
+        if stays {
+            state.site = Some(open);
+        }
+        if note.is_some() {
+            *app.notice = note;
+        }
         return;
     }
     let waiting = session.world.heroes.iter().find(|h| h.owner == me && !h.skill_offers.is_empty()).map(|h| h.id);

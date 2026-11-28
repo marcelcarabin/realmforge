@@ -56,7 +56,19 @@ pub fn quote(
     get: ResourceKind,
     offered: i64,
 ) -> Result<Trade, TradeError> {
-    let markup = markup_percent(markets).ok_or(TradeError::NoMarket)?;
+    quote_at(markup_percent(markets).ok_or(TradeError::NoMarket)?, give, get, offered)
+}
+
+/// The price factor of a trading post on the adventure map: worse than any town market.
+pub const TRADING_POST_MARKUP: i64 = 400;
+
+/// The exchange at a price factor of `markup` percent, see [`markup_percent`].
+pub fn quote_at(
+    markup: i64,
+    give: ResourceKind,
+    get: ResourceKind,
+    offered: i64,
+) -> Result<Trade, TradeError> {
     if give == get {
         return Err(TradeError::SameResource);
     }
@@ -87,7 +99,16 @@ pub fn price_of(
     get: ResourceKind,
     wanted: i64,
 ) -> Result<i64, TradeError> {
-    let markup = markup_percent(markets).ok_or(TradeError::NoMarket)?;
+    price_at(markup_percent(markets).ok_or(TradeError::NoMarket)?, give, get, wanted)
+}
+
+/// The least of `give` that buys `wanted` units of `get` at a price factor of `markup`.
+pub fn price_at(
+    markup: i64,
+    give: ResourceKind,
+    get: ResourceKind,
+    wanted: i64,
+) -> Result<i64, TradeError> {
     if give == get {
         return Err(TradeError::SameResource);
     }

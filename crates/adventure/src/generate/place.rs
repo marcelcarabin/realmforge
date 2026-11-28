@@ -9,7 +9,7 @@ use crate::object::{guard_covering, AttributeKind, MapObject};
 use rand::seq::SliceRandom;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
-use realm_core::{ResourceKind, Tile, TownId, UnitId};
+use realm_core::{ArtifactId, ResourceKind, Tile, TownId, UnitId};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Distance from a town within which its two starting mines sit.
@@ -57,6 +57,27 @@ const GOLD_MINE_WATCH: Watch = Watch {
     weight: 100..=125,
 };
 
+/// Guards over relics, by the relic's rarity (1 to 3).
+const RELIC_WATCH: [Watch; 3] = [
+    Watch {
+        ranks: 1..=2,
+        weight: 40..=60,
+    },
+    Watch {
+        ranks: 2..=3,
+        weight: 90..=130,
+    },
+    Watch {
+        ranks: 3..=5,
+        weight: 170..=240,
+    },
+];
+/// Lairs house creatures of the weakest ranks of the pool (tiers 1 to 4 of 7).
+const LAIR_RANKS: usize = 4;
+/// Sites keep at least this far from every town, and come in nearer only when they must.
+const SITE_FROM_TOWNS: i32 = 6;
+const SITE_FALLBACK_FROM_TOWNS: i32 = 4;
+
 /// Random tries before `pick` scans the map.
 const SAMPLES: u32 = 300;
 
@@ -64,6 +85,7 @@ const SAMPLES: u32 = 300;
 pub(super) fn attempt(
     params: MapParams,
     pool: &[UnitId],
+    relics: &[(ArtifactId, u8)],
     rng: &mut ChaCha8Rng,
 ) -> Option<GeneratedMap> {
     let towns = town_sites(params.width, params.height, params.players, rng);
@@ -96,6 +118,8 @@ pub(super) fn attempt(
     let area = (params.width * params.height) as usize;
     builder.treasures(area)?;
     builder.portals(area);
+    builder.sites(area)?;
+    builder.relics(area, relics)?;
     builder.playable().then_some(GeneratedMap {
         map: builder.map,
         objects: builder.objects,
@@ -111,6 +135,21 @@ struct Builder<'a> {
     starts: Vec<Tile>,
     pool: &'a [UnitId],
     rng: &'a mut ChaCha8Rng,
+}
+
+/// How many of each site a map of `area` tiles gets: never fewer than one.
+pub(super) fn site_counts(area: usize) -> [usize; 4] {
+    [
+        (area / 1200).max(1), // lairs
+        (area / 3000).max(1), // trading posts
+        (area / 2500).max(1), // observatories
+        (area / 2000).max(1), // wellsprings
+    ]
+}
+
+/// How many relics a map of `area` tiles gets.
+pub(super) fn relic_count(area: usize) -> usize {
+    (area / 1600).clamp(1, 8)
 }
 
 impl Builder<'_> {
@@ -395,6 +434,126 @@ impl Builder<'_> {
             self.objects.insert(a, MapObject::Portal { to: b });
             self.objects.insert(b, MapObject::Portal { to: a });
         }
+    }
+
+    /// A free tile at least `far` from every town, or nearer if the map has no room.
+    fn site(&mut self, far: i32, want: impl Fn(&Self, Tile) -> bool) -> Option<Tile> {
+        let want = &want;
+        self.pick(|b, at| b.town_distance(at) >= far && want(b, at))
+            .or_else(|| {
+                self.pick(|b, at| b.town_distance(at) >= SITE_FALLBACK_FROM_TOWNS && want(b, at))
+            })
+    }
+
+    /// Lairs, trading posts, observatories and wellsprings. Fails unless each fits once.
+    fn sites(&mut self, area: usize) -> Option<()> {
+        let [lairs, posts, observatories, wells] = site_counts(area);
+        for i in 0..lairs {
+            let Some(at) = self.site(SITE_FROM_TOWNS, |_, _| true) else {
+                if i == 0 {
+                    return None;
+                }
+                break;
+            };
+            let weakest = (LAIR_RANKS * self.pool.len() / RANK_WEIGHT.len()).max(1);
+            let unit = self.pool[self.rng.gen_range(0..weakest)].clone();
+            self.objects.insert(
+                at,
+                MapObject::Lair {
+                    unit,
+                    available: 0,
+                    owner: None,
+                },
+            );
+            if self.rng.gen_bool(0.4) {
+                let guard = self.new_guard(at);
+                self.guard_beside(at, guard);
+            }
+        }
+        type Make = fn() -> MapObject;
+        let kinds: [(usize, i32, Make); 3] = [
+            (posts, SITE_FROM_TOWNS, || MapObject::TradingPost),
+            (observatories, SITE_FROM_TOWNS + 2, || {
+                MapObject::Observatory {
+                    seen_by: Vec::new(),
+                }
+            }),
+            (wells, SITE_FROM_TOWNS, || MapObject::Wellspring {
+                drawn: Vec::new(),
+            }),
+        ];
+        for (count, far, make) in kinds {
+            for i in 0..count {
+                let Some(at) = self.site(far, |_, _| true) else {
+                    if i == 0 {
+                        return None;
+                    }
+                    break;
+                };
+                self.objects.insert(at, make());
+            }
+        }
+        Some(())
+    }
+
+    /// Relics from `pool`, each a different artifact. The rarer, the further out and the
+    /// stronger the guard; most common ones are guarded too. Fails unless one fits.
+    fn relics(&mut self, area: usize, pool: &[(ArtifactId, u8)]) -> Option<()> {
+        if pool.is_empty() {
+            return Some(());
+        }
+        let mut laid: Vec<&ArtifactId> = Vec::new();
+        for i in 0..relic_count(area).min(pool.len()) {
+            let roll = self.rng.gen_range(0..100);
+            let rarity = match roll {
+                0..50 => 1,
+                50..85 => 2,
+                _ => 3,
+            };
+            let fresh: Vec<&(ArtifactId, u8)> =
+                pool.iter().filter(|(id, _)| !laid.contains(&id)).collect();
+            let of_rarity: Vec<_> = fresh
+                .iter()
+                .copied()
+                .filter(|(_, r)| *r == rarity)
+                .collect();
+            let choices = if of_rarity.is_empty() {
+                fresh
+            } else {
+                of_rarity
+            };
+            let Some(chosen) = choices.choose(self.rng).copied() else {
+                break;
+            };
+            let (id, rarity) = (&chosen.0, chosen.1.clamp(1, 3));
+            let guarded = rarity > 1 || self.rng.gen_bool(0.7);
+            let far = if rarity == 3 {
+                FAR_FROM_TOWNS
+            } else {
+                SITE_FROM_TOWNS + 2
+            };
+            let at = self.site(far, |b, at| !guarded || b.has_guard_spot(at));
+            let Some(at) = at else {
+                if i == 0 {
+                    return None;
+                }
+                break;
+            };
+            self.objects.insert(
+                at,
+                MapObject::Relic {
+                    artifact: id.clone(),
+                },
+            );
+            if guarded {
+                let guard = self.guard_of(&RELIC_WATCH[usize::from(rarity) - 1]);
+                if !self.guard_beside(at, guard) {
+                    return None;
+                }
+            }
+            laid.push(id);
+        }
+        Some(())
     }
 
     /// Tiles walkable from `from` without passing through any object. With `peaceful`,

@@ -11,6 +11,7 @@
 
 mod goals;
 mod heroes;
+mod sites;
 mod strength;
 mod targets;
 #[cfg(test)]
