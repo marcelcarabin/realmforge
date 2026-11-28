@@ -47,6 +47,12 @@ pub enum Action {
     },
     /// The side's hero flees: the battle is lost but the hero survives.
     Retreat,
+    /// In a siege, move the front hex to `from` and strike a wall segment or the gate
+    /// (an index into [`crate::Siege::segments`]). Attackers only.
+    Batter {
+        segment: usize,
+        from: Hex,
+    },
 }
 
 /// Why an action was refused. A refused action changes nothing.
@@ -109,6 +115,7 @@ impl Battle {
                 actions.push(Action::Shoot { target: enemy.id });
             }
         }
+        actions.extend(self.legal_batters(stack, &reachable));
         if !stack.waited {
             actions.push(Action::Wait);
         }
@@ -162,6 +169,10 @@ impl Battle {
                 self.strike(id, target, AttackKind::Shot, half, &mut events);
                 self.end_attack(id, &mut events);
             }
+            Action::Batter { segment, from } => {
+                self.batter(id, segment, from, &mut events)?;
+                self.advance_turn(&mut events);
+            }
             Action::Wait => {
                 if stack.waited {
                     return Err(ActionError::AlreadyWaited);
@@ -206,7 +217,7 @@ impl Battle {
             .ok_or(ActionError::BadTarget)
     }
 
-    fn move_stack(&mut self, id: StackId, to: Hex, events: &mut Vec<BattleEvent>) {
+    pub(crate) fn move_stack(&mut self, id: StackId, to: Hex, events: &mut Vec<BattleEvent>) {
         let path = self.path_to(&self.stacks[id.0], to);
         self.stacks[id.0].position = to;
         events.push(BattleEvent::Moved { stack: id, path });

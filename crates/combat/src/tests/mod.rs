@@ -6,6 +6,7 @@ mod fort;
 mod machines;
 mod morale;
 mod setup;
+mod siege;
 mod spells;
 mod turns;
 

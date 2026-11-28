@@ -14,6 +14,7 @@ mod input;
 mod layout;
 mod paint;
 mod panels;
+mod siege;
 mod skin;
 #[cfg(test)]
 mod testkit;

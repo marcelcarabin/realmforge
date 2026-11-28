@@ -44,6 +44,9 @@ pub enum BuildingEffect {
     SpellGuild { level: u8 },
     /// Adds this much defense to the town's garrison in a siege.
     Fort { defense_bonus: i32 },
+    /// Stone fortifications (1..=3): attacking the town becomes a siege. Level 1 is walls
+    /// and a gate, level 2 adds a central arrow tower, level 3 two more towers and a moat.
+    Fortification { level: u8 },
     /// Lets the owner trade resources.
     Market,
     /// Lets the owner hire heroes.

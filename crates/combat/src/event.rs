@@ -96,6 +96,26 @@ pub enum BattleEvent {
     MachineWorked {
         stack: StackId,
     },
+    /// Siege: the catapult hit a segment of the wall; `damage` 0 is a miss.
+    CatapultFired {
+        segment: usize,
+        damage: u32,
+    },
+    /// Siege: a stack struck a wall segment or the gate.
+    Battered {
+        stack: StackId,
+        segment: usize,
+        damage: u32,
+    },
+    /// Siege: a wall segment or the gate fell to rubble.
+    Breached {
+        segment: usize,
+    },
+    /// Siege: an arrow tower shot at an attacking stack. Followed by its `Damaged` event.
+    TowerShot {
+        tower: usize,
+        target: StackId,
+    },
     /// Details are in [`crate::Battle::outcome`].
     BattleEnded {
         winner: Side,

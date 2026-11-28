@@ -391,6 +391,14 @@ fn hint(view: &View) -> String {
                 .map_or_else(String::new, |s| spell_name(view.battle, s.side, id));
             format!("Choose a target for {name}. [Esc] cancels.")
         }
+        _ if view.legal.iter().any(|a| matches!(a, realm_combat::Action::Batter { .. }))
+            && view.hovered.is_some_and(|h| {
+                view.battle.siege().and_then(|s| s.segment_at(h)).is_some()
+            }) =>
+        {
+            "Click the wall or the gate beside you to batter it; the catapult hits it every round."
+                .to_owned()
+        }
         _ if view.active().is_some_and(BattleStack::can_shoot) => {
             "Click a lit hex to move, an enemy to shoot, Shift-click an enemy to strike.".to_owned()
         }

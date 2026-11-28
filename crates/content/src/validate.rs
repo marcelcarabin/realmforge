@@ -10,6 +10,8 @@ use std::collections::{HashMap, HashSet};
 pub const MAX_TIER: u8 = 7;
 /// Highest spell level and spell guild level.
 pub const MAX_SPELL_LEVEL: u8 = 4;
+/// Highest fortification level.
+pub const MAX_FORTIFICATION: u8 = 3;
 
 impl Content {
     /// Checks that ids are unique, every reference resolves and the structural rules hold.
@@ -167,6 +169,20 @@ impl Content {
             }
             BuildingEffect::SpellGuild { level } if !(1..=MAX_SPELL_LEVEL).contains(&level) => {
                 Err(invalid(format!("{owner} has guild level {level}, expected 1..={MAX_SPELL_LEVEL}")))
+            }
+            BuildingEffect::Fortification { level } if !(1..=MAX_FORTIFICATION).contains(&level) => {
+                Err(invalid(format!("{owner} has fortification level {level}, expected 1..={MAX_FORTIFICATION}")))
+            }
+            BuildingEffect::Fortification { level } if level > 1 => {
+                // Each level is built on the one below it.
+                let below = building.requires.iter().filter_map(|r| self.building(r)).any(|r| {
+                    r.faction == building.faction && r.effect == BuildingEffect::Fortification { level: level - 1 }
+                });
+                if below {
+                    Ok(())
+                } else {
+                    Err(invalid(format!("{owner} must require the level {} fortification", level - 1)))
+                }
             }
             _ => Ok(()),
         }

@@ -106,6 +106,16 @@ impl GameSession {
             .is_some()
     }
 
+    /// The level of the town's stone fortifications (0 without any). Attacking a town with
+    /// fortifications is a siege.
+    pub fn fortification_level(&self, town: TownId) -> u8 {
+        self.best_effect(town, |effect| match effect {
+            BuildingEffect::Fortification { level } => Some(level),
+            _ => None,
+        })
+        .unwrap_or(0)
+    }
+
     /// The highest value `pick` finds among the town's buildings.
     fn best_effect<T: Ord>(
         &self,

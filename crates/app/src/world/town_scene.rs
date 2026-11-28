@@ -50,7 +50,7 @@ pub fn plot_key(effect: &BuildingEffect) -> Option<String> {
         BuildingEffect::Dwelling { tier } => format!("dwelling_{tier}"),
         BuildingEffect::Income(_) => "hall".into(),
         BuildingEffect::SpellGuild { .. } => "mage".into(),
-        BuildingEffect::Fort { .. } => "fort".into(),
+        BuildingEffect::Fort { .. } | BuildingEffect::Fortification { .. } => "fort".into(),
         BuildingEffect::Market => "market".into(),
         BuildingEffect::Tavern => "tavern".into(),
         // The Forge Yard has no painted plot of its own yet.

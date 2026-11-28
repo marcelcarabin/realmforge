@@ -211,6 +211,8 @@ pub struct Battle {
     pub(crate) walls: Vec<Hex>,
     /// Extra defense a fort gives the defender.
     pub(crate) fort: i32,
+    /// Walls, gate, towers and moat of a besieged town.
+    pub(crate) siege: Option<crate::siege::Siege>,
     pub(crate) heroes: [Option<HeroState>; 2],
     pub(crate) round: u32,
     pub(crate) queue: VecDeque<StackId>,

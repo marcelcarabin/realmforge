@@ -513,10 +513,21 @@ fn fort_words(bonus: i32) -> String {
     format!("+{bonus} defense and a wall for the garrison or a hero defending the town")
 }
 
+/// What stone fortifications of `level` do, in full.
+fn fortification_words(level: u8) -> String {
+    let works = match level {
+        1 => "stone walls and a gate",
+        2 => "walls, a gate and an arrow tower",
+        _ => "walls, a gate, three arrow towers and a moat",
+    };
+    format!("Attackers must lay siege: {works}")
+}
+
 /// What there is to say about a building beyond its name and price.
 fn effect_lines(session: &GameSession, town: TownId, building: &BuildingDef) -> Vec<String> {
     match building.effect {
         BuildingEffect::Fort { defense_bonus } => vec![fort_words(defense_bonus)],
+        BuildingEffect::Fortification { level } => vec![fortification_words(level)],
         BuildingEffect::SpellGuild { level } => {
             let spells = spells::in_book_order(&session.content, &session.guild_spells(town, level));
             let names: Vec<_> = spells.iter().map(|s| s.name.as_str()).collect();
@@ -582,6 +593,9 @@ fn building_card(
             // A fort says what it is worth.
             let fort = match building.effect {
                 BuildingEffect::Fort { defense_bonus } => Some(format!("+{defense_bonus} defense, a wall")),
+                BuildingEffect::Fortification { level: 1 } => Some("Siege walls".to_string()),
+                BuildingEffect::Fortification { level: 2 } => Some("Walls and a tower".to_string()),
+                BuildingEffect::Fortification { .. } => Some("Towers and a moat".to_string()),
                 _ => None,
             };
             let mark = if fort.is_some() { 36.0 } else { 45.0 };

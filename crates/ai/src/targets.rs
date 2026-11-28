@@ -1,6 +1,6 @@
 //! Choosing where a hero should go next.
 
-use crate::strength::{army_strength, behind_fort, outmatches, stack_strength, wanted_percent};
+use crate::strength::{army_strength, behind_fort, town_defense, outmatches, stack_strength, wanted_percent};
 use crate::threats::{Threats, DANGER_PERCENT};
 use crate::{sites, towns};
 use realm_adventure::{path, reachable_today, AdventureEvent, MapObject, Path, World};
@@ -144,7 +144,7 @@ fn holds_a_town(session: &GameSession, chooser: &Chooser) -> bool {
         return false;
     };
     let foe = chooser.threats.strongest_reaching(session, at);
-    let fort = session.fort_bonus(town.id);
+    let fort = town_defense(session, town.id);
     let garrison = army_strength(&session.content, &town.garrison);
     foe > 0
         && outmatches(foe, behind_fort(garrison, fort), DANGER_PERCENT)
@@ -230,7 +230,7 @@ fn prizes(session: &GameSession, chooser: &Chooser) -> Vec<(Tile, u64)> {
         let fort = session
             .town_at(foe.position)
             .filter(|t| t.owner == Some(foe.owner))
-            .map_or(0, |t| session.fort_bonus(t.id));
+            .map_or(0, |t| town_defense(session, t.id));
         let defense = behind_fort(strength, fort);
         if !foe.army.is_empty() && outmatches(chooser.strength, defense, chooser.percent) {
             // A raider about to take one of our towns is worth as much as the town, and the
@@ -272,7 +272,7 @@ fn town_value(session: &GameSession, chooser: &Chooser, id: TownId) -> u64 {
     };
     if town.owner == Some(chooser.hero.owner) {
         let foe = chooser.threats.menacing(session, id);
-        let fort = session.fort_bonus(id);
+        let fort = town_defense(session, id);
         let garrison = army_strength(&session.content, &town.garrison);
         // A raider the hero can beat in the open is hunted down instead, see `prizes`.
         if foe > 0
@@ -304,7 +304,7 @@ fn town_value(session: &GameSession, chooser: &Chooser, id: TownId) -> u64 {
     }
     let defenders = behind_fort(
         army_strength(&session.content, &town.garrison),
-        session.fort_bonus(id),
+        town_defense(session, id),
     );
     let winnable = (town.garrison.is_empty()
         || outmatches(chooser.strength, defenders, chooser.percent))

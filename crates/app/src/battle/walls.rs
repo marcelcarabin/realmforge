@@ -20,7 +20,7 @@ pub fn fort_tag(bonus: i32) -> Option<String> {
 }
 
 /// The stone of each battleground: lit face and shaded mortar.
-fn stone(theme: Theme) -> (Color, Color) {
+pub(super) fn stone(theme: Theme) -> (Color, Color) {
     match theme {
         Theme::Volcanic => (rgb(112, 94, 90), rgb(38, 28, 28)),
         Theme::Snow => (rgb(172, 182, 196), rgb(74, 82, 98)),
@@ -30,7 +30,7 @@ fn stone(theme: Theme) -> (Color, Color) {
 }
 
 /// A fixed number in 0..1 that varies from stone to stone.
-fn grain(a: i32, b: i32) -> f32 {
+pub(super) fn grain(a: i32, b: i32) -> f32 {
     let h = (a as u32)
         .wrapping_mul(0x8da6_b343)
         .wrapping_add((b as u32).wrapping_mul(0xd816_3841));
@@ -50,7 +50,7 @@ fn block(r: Rect, face: Color) {
 }
 
 /// Courses of blocks with staggered joints filling `r`.
-fn courses(r: Rect, count: i32, face: Color, mortar: Color, seed: i32) {
+pub(super) fn courses(r: Rect, count: i32, face: Color, mortar: Color, seed: i32) {
     draw_rectangle(r.x, r.y, r.w, r.h, mortar);
     let high = r.h / count as f32;
     let gap = (r.w * 0.025).max(1.0);
@@ -76,7 +76,7 @@ fn courses(r: Rect, count: i32, face: Color, mortar: Color, seed: i32) {
 }
 
 /// Where a wall hex's masonry stands, and how tall it is.
-fn footing(layout: &HexLayout, hex: Hex) -> (Vec2, f32) {
+pub(super) fn footing(layout: &HexLayout, hex: Hex) -> (Vec2, f32) {
     (layout.center(hex) + vec2(0.0, layout.radius * 0.52), layout.radius * 0.98)
 }
 

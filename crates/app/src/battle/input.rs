@@ -166,6 +166,16 @@ fn board_action(
         }
         return melee_action(active, legal, layout, other.id, hex, pointer);
     }
+    // A standing stretch of a siege wall, or its gate: batter it.
+    let wall = battle
+        .siege()
+        .and_then(|s| s.segment_at(hex).filter(|&i| s.segments()[i].standing()));
+    if let Some(wall) = wall {
+        return strike_from(active, legal, layout, hex, pointer, |a| match a {
+            Action::Batter { segment, from } if *segment == wall => Some(*from),
+            _ => None,
+        });
+    }
     let direct = Action::Move(hex);
     if legal.contains(&direct) {
         return Some(direct);
@@ -185,6 +195,22 @@ fn melee_action(
     target: StackId,
     hovered: Hex,
     pointer: Vec2,
+) -> Option<Action> {
+    strike_from(active, legal, layout, hovered, pointer, |a| match a {
+        Action::Attack { target: t, from } if *t == target => Some(*from),
+        _ => None,
+    })
+}
+
+/// Among the actions `pick` accepts (giving where each strikes from), the one whose standing
+/// place is nearest the side of the hovered hex under the pointer.
+fn strike_from(
+    active: &BattleStack,
+    legal: &[Action],
+    layout: &HexLayout,
+    hovered: Hex,
+    pointer: Vec2,
+    pick: impl Fn(&Action) -> Option<Hex>,
 ) -> Option<Action> {
     let distance = |hex: Hex| layout.center(hex).distance_squared(pointer);
     // Lower is better: touching the hovered hex, then how close the touching hex is to the
@@ -207,10 +233,7 @@ fn melee_action(
     };
     legal
         .iter()
-        .filter_map(|a| match a {
-            Action::Attack { target: t, from } if *t == target => Some((score(*from), a)),
-            _ => None,
-        })
+        .filter_map(|a| pick(a).map(|from| (score(from), a)))
         .min_by(|(a, _), (b, _)| {
             a.0.cmp(&b.0)
                 .then(a.1.total_cmp(&b.1))
@@ -280,6 +303,29 @@ mod tests {
         let to = b.reachable(StackId(0))[0];
         let got = click(&b, &Mode::Normal, layout().center(to), false);
         assert_eq!(got, Some(Action::Move(to)));
+    }
+
+    #[test]
+    fn clicking_a_siege_wall_in_reach_batters_it() {
+        use realm_combat::field::from_offset;
+        let b = battle(
+            &[(unit("a", 20, &[Ability::Flying]), 5)],
+            &[(unit("d", 3, &[]), 5)],
+            [None, None],
+        )
+        .with_siege(1);
+        let wall_hex = from_offset(realm_combat::WALL_COLUMN, 4);
+        let wall = b.siege().unwrap().segment_at(wall_hex).unwrap();
+        let outside = from_offset(realm_combat::WALL_COLUMN - 1, 4);
+        let got = click(&b, &Mode::Normal, leaning(wall_hex, outside), false);
+        assert!(
+            matches!(got, Some(Action::Batter { segment, from }) if segment == wall && from == outside),
+            "{got:?}"
+        );
+        // The defender has no business battering its own wall.
+        let mut b = b;
+        b.apply(Action::Defend).expect("pass");
+        assert_eq!(click(&b, &Mode::Normal, layout().center(wall_hex), false), None);
     }
 
     #[test]
