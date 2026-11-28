@@ -41,6 +41,13 @@ pub struct TownState {
     market: Option<market::Dialog>,
 }
 
+impl TownState {
+    /// The town's recruiting tab, open (for the self-check demos).
+    pub fn recruiting(town: TownId) -> Self {
+        Self { shown: Some(town), tab: Tab::Recruit, ..Default::default() }
+    }
+}
+
 enum Command {
     Build(BuildingId),
     Recruit(UnitId, u32),
@@ -50,6 +57,8 @@ enum Command {
     Trade { give: ResourceKind, get: ResourceKind, amount: i64 },
     TakeAll(HeroId),
     LeaveAllButOne(HeroId),
+    /// Upgrade every stack in town that can be.
+    UpgradeAll,
     /// A click that cannot do anything, answered with the reason.
     Explain(&'static str),
 }
@@ -129,21 +138,34 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
 
     let foot = side.bottom() - 58.0;
     let trading = session.markets_owned(me) > 0;
+    let hire_at = if trading { ui.rect(x, foot + 3.0, 178.0, 40.0) } else { ui.rect(x, foot, half, 44.0) };
     let (hire, open_market, back) = if trading {
         let (wide, narrow) = (178.0, (w - 178.0 - 2.0 * GAP) / 2.0);
         (
-            ui.button(ui.rect(x, foot + 3.0, wide, 40.0), "Hire Hero (2500g)", true),
+            ui.button(hire_at, "Hire Hero (2500g)", true),
             ui.button(ui.rect(x + wide + GAP, foot + 3.0, narrow, 40.0), "Market", true),
             ui.button(ui.rect(x + wide + narrow + 2.0 * GAP, foot + 3.0, narrow, 40.0), "Back", true),
         )
     } else {
         (
-            ui.button(ui.rect(x, foot, half, 44.0), "Hire Hero (2500g)", true),
+            ui.button(hire_at, "Hire Hero (2500g)", true),
             false,
             ui.button(ui.rect(x + half + GAP, foot, half, 44.0), "Back to map", true),
         )
     };
 
+    if ui.hovered(hire_at) {
+        // Who the tavern would send, and what they are known for.
+        if let Some(def) = session.next_hire(id) {
+            let name = session.content.hero(&def).map_or_else(|| def.to_string(), |d| d.name.clone());
+            let mut lines = vec![format!("{name} would join")];
+            if let Some([title, skill, perk]) = session.specialty_lines(&def) {
+                lines.extend([format!("Specialty: {title}"), skill, perk]);
+            }
+            lines.push("Needs a tavern and 2500 gold".to_string());
+            ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
+        }
+    }
     let mut command = moved.or(command).or(hire.then_some(Command::Hire));
     let mut leave = back;
     if let Some(pointer) = beneath {
@@ -182,7 +204,7 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
     let Some(session) = &mut *app.session else { return };
     let sound = match &command {
         Command::Build(_) => Sfx::Build,
-        Command::Recruit(..) | Command::Hire => Sfx::Recruit,
+        Command::Recruit(..) | Command::Hire | Command::UpgradeAll => Sfx::Recruit,
         Command::Trade { .. } => Sfx::Gold,
         Command::Explain(_) => Sfx::Error,
         _ => Sfx::Click,
@@ -200,6 +222,11 @@ fn run(app: &mut Game, state: &mut State, town: TownId, command: Command) {
         Command::Move { hero, slot, to_garrison } => session.move_stack(hero, slot, to_garrison).map(|()| None),
         Command::TakeAll(hero) => transfer::take_all(session, hero),
         Command::LeaveAllButOne(hero) => transfer::leave_all_but_one(session, hero).map(|()| None),
+        Command::UpgradeAll => match session.upgrade_all(town) {
+            0 => Err(realm_game::GameError::Recruit(realm_town::RecruitError::CannotAfford)),
+            1 => Ok(Some("Upgraded one stack.".to_string())),
+            n => Ok(Some(format!("Upgraded {n} stacks."))),
+        },
         Command::Explain(why) => Ok(Some(why.to_string())),
         Command::Trade { give, get, amount } => {
             let me = session.world.current_player;
@@ -385,7 +412,7 @@ fn guild_list(ui: &Ui, session: &GameSession, town: &Town, area: Rect) {
     let note = if level == 0 {
         "No guild yet. Heroes learn its spells by standing here."
     } else {
-        "Your heroes learn the taught spells by standing here."
+        "The offer changes each week. Heroes here learn what is taught."
     };
     ui.text_centered(note, ui.rect(area.x, area.bottom() - 24.0, area.w, 22.0), TINY, TAN);
 }
@@ -425,6 +452,11 @@ fn thumbnail(ui: &Ui, content: &Content, town: &Town, building: &BuildingDef, r:
         BuildingEffect::Dwelling { tier } => {
             content.units.iter().find(|u| u.faction == town.faction && u.tier == tier)
         }
+        BuildingEffect::DwellingUpgrade { tier, .. } => content
+            .units
+            .iter()
+            .find(|u| u.faction == town.faction && u.tier == tier)
+            .and_then(|u| content.upgrade_of(&u.id)),
         _ => None,
     };
     match (painted, dweller) {
@@ -464,6 +496,21 @@ fn effect_lines(session: &GameSession, town: TownId, building: &BuildingDef) -> 
             vec![format!("Teaches {}", names.join(" and "))]
         }
         BuildingEffect::Market => vec!["Trade one resource for another; more markets, better rates".to_string()],
+        BuildingEffect::DwellingUpgrade { tier, growth_bonus } => {
+            let content = &session.content;
+            let Some(town) = session.town(town) else { return Vec::new() };
+            let Some(base) = content.units_of(&town.faction).find(|u| u.tier == tier) else { return Vec::new() };
+            let mut lines = Vec::new();
+            if let Some(up) = content.upgrade_of(&base.id) {
+                lines.push(format!("Recruits {} instead of {}", up.name, base.name));
+                lines.push(stats_text(up));
+                lines.push(format!("{} in town can be upgraded for the difference", base.name));
+            }
+            if growth_bonus > 0 {
+                lines.push(format!("+{growth_bonus} creatures a week"));
+            }
+            lines
+        }
         _ => Vec::new(),
     }
 }
@@ -545,11 +592,7 @@ fn building_card(
 
 fn build_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Option<Command> {
     let content = &session.content;
-    let offered: Vec<_> = content
-        .buildings
-        .iter()
-        .filter(|b| b.faction.as_ref().is_none_or(|f| f == &town.faction))
-        .collect();
+    let offered = offered_buildings(content, town);
     let lines = offered.len().div_ceil(2).max(1);
     let pitch = (area.h / lines as f32).min(84.0);
     let card_w = (area.w - 6.0) / 2.0;
@@ -581,6 +624,28 @@ fn build_list(ui: &mut Ui, session: &GameSession, town: &Town, area: Rect) -> Op
         ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
     }
     command
+}
+
+/// The buildings the town lists. A dwelling's upgrade takes the dwelling's place once the
+/// dwelling stands, so the list stays the same length.
+fn offered_buildings<'a>(content: &'a Content, town: &Town) -> Vec<&'a BuildingDef> {
+    let upgrade_of = |dwelling: &BuildingDef| {
+        content.buildings.iter().find(|u| {
+            matches!((u.effect, dwelling.effect), (BuildingEffect::DwellingUpgrade { tier, .. }, BuildingEffect::Dwelling { tier: d }) if tier == d)
+                && u.faction == dwelling.faction
+                && u.requires.contains(&dwelling.id)
+        })
+    };
+    content
+        .buildings
+        .iter()
+        .filter(|b| b.faction.as_ref().is_none_or(|f| f == &town.faction))
+        .filter(|b| !matches!(b.effect, BuildingEffect::DwellingUpgrade { .. }))
+        .map(|b| match upgrade_of(b) {
+            Some(up) if town.has_building(&b.id) => up,
+            _ => b,
+        })
+        .collect()
 }
 
 // --- Recruitment -----------------------------------------------------------------------------
@@ -634,22 +699,43 @@ fn recruit_list(
     state: &mut TownState,
     area: Rect,
 ) -> Option<Command> {
-    let pitch = (area.h / 7.0).min(108.0);
-    // The pool drops emptied entries and appends new ones, so order it by strength.
+    // The pool drops emptied entries and appends new ones, so order it by strength. Where
+    // the dwelling's upgrade stands, the better creature is recruited from the same pool.
     let mut pool: Vec<(&UnitStats, u32)> = town
         .available
         .iter()
-        .filter_map(|(id, n)| Some((session.content.unit(id)?, *n)))
+        .filter_map(|(id, n)| Some((session.content.unit(&session.recruit_choice(town.id, id))?, *n)))
         .collect();
     pool.sort_by_key(|(u, _)| u.tier);
+    // Stacks in town that the dwelling upgrades can improve: one button for all of them, in
+    // the last row (squeezing the rows only when every creature is on offer).
+    let upgradable = session.upgradable_stacks(town.id);
+    let mut command = None;
+    let mut rows = 7;
+    let area = if upgradable.is_empty() {
+        area
+    } else {
+        let cost = upgradable.iter().fold(Resources::default(), |sum, (_, _, c)| sum + *c);
+        let bar = Rect::new(area.x, area.bottom() - 40.0, area.w, 36.0);
+        let label = format!("Upgrade troops ({}): {}", upgradable.len(), cost_text(&cost));
+        if ui.button(ui.rect(bar.x, bar.y, bar.w, bar.h), &label, true) {
+            command = Some(Command::UpgradeAll);
+        }
+        if pool.len() < 7 {
+            rows = 6;
+            area
+        } else {
+            Rect::new(area.x, area.y, area.w, area.h - 46.0)
+        }
+    };
+    let pitch = (area.h / 7.0).min(108.0);
     // Below the creatures on offer: those still waiting for a dwelling.
     let missing = unbuilt_dwellings(&session.content, town);
-    for (i, (unit, dwelling)) in missing.iter().enumerate().take(7 - pool.len().min(7)) {
+    for (i, (unit, dwelling)) in missing.iter().enumerate().take(rows - pool.len().min(rows)) {
         let row = pool.len() + i;
         locked_row(ui, unit, dwelling, Rect::new(area.x, area.y + row as f32 * pitch, area.w, pitch - 5.0));
     }
     let stock = session.current_player().resources;
-    let mut command = None;
     let mut hovered = None;
     for (i, (unit, waiting)) in pool.into_iter().take(7).enumerate() {
         let (x, y, h) = (area.x, area.y + i as f32 * pitch, pitch - 5.0);
@@ -666,6 +752,9 @@ fn recruit_list(
         style::round_ring(portrait, ui.s(7.0), ui.line(2.0), style::GOLD, style::BRASS_DARK);
         if ui.hovered(portrait) {
             let mut lines = vec![unit.name.clone()];
+            if let Some(base) = session.content.base_of(&unit.id).and_then(|b| session.content.unit(b)) {
+                lines.push(format!("Upgraded {}", base.name));
+            }
             lines.extend(unit.abilities.iter().map(|a| format!("{a:?}")));
             if unit.shots > 0 {
                 lines.push(format!("{} shots", unit.shots));

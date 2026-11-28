@@ -332,3 +332,42 @@ fn refused_trades_change_nothing() {
     );
     assert_eq!(s.world.players, before);
 }
+
+#[test]
+fn the_guild_offer_turns_over_each_week_and_a_hero_in_town_keeps_learning() {
+    let mut s = game(7);
+    let town = town_of(&s, 0);
+    let hero = hero_of(&s, 0);
+    raise(&mut s, town, "common.spell_guild_1");
+    let gate = s.town(town).expect("town").position;
+    s.world.hero_mut(hero).expect("hero").position = gate;
+    let week_one = s.guild_spells(town, 1);
+    assert_eq!(week_one.len(), 2);
+    let all_first: HashSet<SpellId> = s
+        .content
+        .spells
+        .iter()
+        .filter(|sp| sp.level == 1)
+        .map(|sp| sp.id.clone())
+        .collect();
+    let mut offered: HashSet<SpellId> = week_one.iter().cloned().collect();
+    // On to week two: the offer changes and the hero standing there learns it.
+    while s.world.date.week() < 2 {
+        s.end_turn().expect("turn ends");
+    }
+    let week_two = s.guild_spells(town, 1);
+    assert_ne!(week_two, week_one, "a new week, a new offer");
+    offered.extend(week_two.iter().cloned());
+    assert!(
+        week_two.iter().all(|sp| known(&s, hero).contains(sp)),
+        "learnt without walking in again"
+    );
+    assert_eq!(offered, all_first, "two weeks show every first-circle spell");
+    // From week three the guild offers one more spell of each circle.
+    while s.world.date.week() < 3 {
+        s.end_turn().expect("turn ends");
+    }
+    assert_eq!(s.guild_spells(town, 1).len(), 3);
+    assert_eq!(s.guild_spells(town, 4).len(), 2);
+    assert!(all_first.is_subset(&known(&s, hero)));
+}

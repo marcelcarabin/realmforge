@@ -50,9 +50,11 @@ pub(crate) fn manage(session: &mut GameSession, town: TownId, threats: &Threats)
     }
     open_tavern(session, town);
     build(session, town);
+    crate::upgrades::build_upgrade(session, town);
     hire(session, town);
     recruit(session, town, false);
     gather(session, town);
+    crate::upgrades::upgrade_troops(session, town);
 }
 
 /// How many heroes the player should have, given its gold. One whenever it can pay, two
@@ -567,6 +569,8 @@ fn dwelling_chain<'a>(session: &'a GameSession, town: &Town) -> Vec<&'a Building
 fn recruit(session: &mut GameSession, town: TownId, all_in: bool) {
     let Some(t) = session.town(town) else { return };
     for (unit, waiting) in pool_by_tier(session, t) {
+        // The better creature, once the town can recruit it.
+        let unit = session.recruit_choice(town, &unit);
         let Some(cost) = session.content.unit(&unit).map(|u| u.cost) else {
             continue;
         };

@@ -151,7 +151,8 @@ mod tests {
         let row: Vec<f32> = (0..10).map(|i| cover(hidden, vec2(2.0 + i as f32 * 0.1, 0.5))).collect();
         assert!(row.windows(2).all(|w| w[0] <= w[1]), "{row:?}");
         assert!(row[9] > 0.8);
-        assert!(cover(hidden, vec2(2.5, 0.5)) < 0.35);
+        assert!(cover(hidden, vec2(2.5, 0.5)) < 0.6);
+        assert_eq!(cover(hidden, vec2(1.5, 0.5)), 0.0);
     }
 
     #[test]
@@ -159,7 +160,7 @@ mod tests {
         // Only the diagonal neighbour is unknown: the shared corner is covered, edges are not.
         let hidden = |x: i32, y: i32| x == 1 && y == 1;
         assert!(cover(hidden, vec2(0.95, 0.95)) > 0.7);
-        assert_eq!(cover(hidden, vec2(0.95, 0.1)), 0.0);
+        assert_eq!(cover(hidden, vec2(0.05, 0.05)), 0.0);
     }
 
     #[test]

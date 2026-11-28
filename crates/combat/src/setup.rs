@@ -17,6 +17,17 @@ pub struct HeroSetup {
     /// Spell points available.
     pub focus: i32,
     pub spells: Vec<SpellDef>,
+    /// Extra stats for some of the side's creatures, from the hero's specialty.
+    pub creature_bonus: Vec<CreatureBonus>,
+}
+
+/// Added to the base stats of every stack of `unit` on the hero's side.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreatureBonus {
+    pub unit: UnitId,
+    pub attack: i32,
+    pub defense: i32,
+    pub speed: i32,
 }
 
 /// One side of a battle. `hero` is `None` for neutral creatures.
@@ -71,9 +82,16 @@ impl Battle {
                 let Some(entry) = entry.as_ref().filter(|s| s.count > 0) else {
                     continue;
                 };
-                let stats = lookup
+                let mut stats = lookup
                     .unit(&entry.unit)
-                    .ok_or_else(|| SetupError::UnknownUnit(entry.unit.clone()))?;
+                    .ok_or_else(|| SetupError::UnknownUnit(entry.unit.clone()))?
+                    .clone();
+                let boosts = setup.hero.iter().flat_map(|h| &h.creature_bonus);
+                for b in boosts.filter(|b| b.unit == entry.unit) {
+                    stats.attack += b.attack;
+                    stats.defense += b.defense;
+                    stats.speed += b.speed;
+                }
                 if stats.hit_points <= 0
                     || stats.speed <= 0
                     || stats.damage_min < 0
@@ -96,7 +114,7 @@ impl Battle {
                     top_hp: stats.hit_points,
                     position: from_offset(column, DEPLOY_ROWS[slot]),
                     shots_left: stats.shots.max(0),
-                    stats: stats.clone(),
+                    stats,
                     buffs: Vec::new(),
                     stunned: false,
                     defending: false,

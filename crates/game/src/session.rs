@@ -6,7 +6,7 @@
 use crate::difficulty::{percent_of, scale_count, Difficulty};
 use crate::rules::Rules;
 use realm_adventure::{daily_movement, generate_with_relics, AdventureEvent, Foe, MapObject, MapParams, World};
-use realm_combat::{choose_action, Battle, BattleEvent, HeroSetup, Side, SideSetup};
+use realm_combat::{choose_action, Battle, BattleEvent, Side, SideSetup};
 use realm_content::{BuildingEffect, Content};
 use realm_core::{
     Army, Artifact, ArtifactId, BuildingId, Controller, FactionId, Hero, HeroId, Player, PlayerId, Resources,
@@ -311,14 +311,8 @@ impl GameSession {
     /// Places a new hero of `faction` at `tile`; `starter` heroes come with a small army,
     /// others with a small escort.
     pub fn spawn_hero(&mut self, owner: PlayerId, faction: &FactionId, tile: Tile, starter: bool) -> Result<HeroId, GameError> {
-        let taken: Vec<_> = self.world.heroes.iter().map(|h| h.def.clone()).collect();
         let def = self
-            .content
-            .heroes
-            .iter()
-            .filter(|h| &h.faction == faction)
-            .find(|h| !taken.contains(&h.id))
-            .or_else(|| self.content.heroes.iter().find(|h| &h.faction == faction))
+            .next_hero_def(faction)
             .ok_or_else(|| GameError::Setup(format!("no heroes for {faction}")))?
             .clone();
         let human = self.world.player(owner).is_some_and(|p| p.controller == Controller::Human);
@@ -350,7 +344,9 @@ impl GameSession {
             skills: Vec::new(),
             skill_offers: Vec::new(),
             chest: None,
+            perk: None,
         };
+        crate::specialty::grant(&mut hero, &def);
         self.difficulty.boost(&mut hero.attributes, human);
         hero.focus = hero.max_focus();
         hero.movement = daily_movement(&hero);
@@ -544,6 +540,9 @@ impl GameSession {
 
     /// Recruits into the hero standing in the town, or into the garrison when none is there.
     pub fn recruit(&mut self, town: TownId, unit: &UnitId, count: u32) -> Result<(), GameError> {
+        if self.content.base_of(unit).is_some() {
+            return self.recruit_upgraded(town, unit, count);
+        }
         let owner = self.owned_town_check(town)?;
         let position = self.town(town).ok_or(GameError::UnknownTown)?.position;
         let visitor = self.world.heroes.iter().position(|h| h.position == position && h.owner == owner);
@@ -686,6 +685,10 @@ impl GameSession {
                     }
                     self.week_growth(&before);
                     self.refresh_sites();
+                    // Guilds offer new spells each week; heroes in town learn them at once.
+                    for town in 0..self.towns.len() {
+                        self.teach_at(TownId(town as u32));
+                    }
                     self.log(format!("Week {week} begins: creatures multiply."));
                 }
                 AdventureEvent::Income { player, resources } => {
@@ -740,17 +743,10 @@ impl GameSession {
     // -----------------------------------------------------------------------------------------
 
     fn hero_side(&self, hero: &Hero) -> SideSetup {
-        SideSetup {
-            army: hero.army.clone(),
-            hero: Some(HeroSetup {
-                attributes: hero.effective_attributes(),
-                focus: hero.focus,
-                spells: hero.spells.iter().filter_map(|s| self.content.spell(s).cloned()).collect(),
-            }),
-        }
+        SideSetup { army: hero.army.clone(), hero: Some(self.hero_setup(hero)) }
     }
 
-    fn start_battle(&mut self, attacker: HeroId, opponent: Opponent) -> Result<(), GameError> {
+    pub(crate) fn start_battle(&mut self, attacker: HeroId, opponent: Opponent) -> Result<(), GameError> {
         let hero = self.world.hero(attacker).ok_or(GameError::UnknownHero)?.clone();
         let (defender, defender_owner) = match opponent {
             Opponent::Guard(tile) => match self.world.objects.get(&tile) {
@@ -1214,7 +1210,9 @@ impl GameSession {
 
     pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
         let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
-        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() }, scenario: data.scenario, guard_offer: None })
+        let mut session = GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() }, scenario: data.scenario, guard_offer: None };
+        session.restore_perks();
+        Ok(session)
     }
 }
 
@@ -1376,7 +1374,8 @@ mod tests {
         let b = s.world.hero(blue).unwrap();
         assert!(b.level >= 3);
         assert!(b.skill_offers.is_empty(), "the computer chooses at once");
-        assert_eq!(b.skills.iter().map(|k| u32::from(k.rank)).sum::<u32>(), b.level - 1);
+        // One skill a level, besides the specialty's starting skill.
+        assert_eq!(b.skills.iter().map(|k| u32::from(k.rank)).sum::<u32>(), b.level);
     }
 
     #[test]
@@ -1497,7 +1496,10 @@ mod tests {
 
     #[test]
     fn old_saves_load_without_skills() {
-        let s = two_player([Controller::Human, Controller::Computer]);
+        let mut s = two_player([Controller::Human, Controller::Computer]);
+        for h in &mut s.world.heroes {
+            h.skills.clear();
+        }
         let json = s.save_json().unwrap().replace(",\"artifacts\":[],\"skills\":[],\"skill_offers\":[]", "");
         assert!(!json.contains("skill_offers"));
         let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &json).unwrap();

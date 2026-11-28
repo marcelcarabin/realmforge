@@ -11,6 +11,9 @@ pub mod rules;
 pub mod scenario;
 pub mod session;
 pub mod summary;
+mod specialty;
+mod trade;
+mod upgrades;
 
 pub use realm_town::{Trade, TradeError};
 pub use difficulty::Difficulty;
@@ -18,6 +21,9 @@ pub use orders::can_still_move;
 pub use events::WeekEvent;
 pub use goals::Goal;
 pub use summary::TurnSummary;
+pub use specialty::strengthened;
+pub use trade::adjacent;
+pub use upgrades::Holder;
 pub use rules::Rules;
 pub use session::{
     experience_for_level, owner_of, BattleReport, Forecast, GameError, GameSession, MapSize, NewGame, Opponent,
