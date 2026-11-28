@@ -13,8 +13,8 @@ use std::collections::HashMap;
 const DISTANCE_BIAS: u64 = 600;
 /// Enough movement for any step.
 const UNLIMITED: i32 = i32::MAX / 2;
-/// The computer leaves its rivals' towns alone for this many days, so that every player,
-/// human ones included, has time to build up before the first siege.
+/// The computer leaves its rivals' towns, and their heroes on their own ground, alone for this
+/// many days, so that every player, human ones included, has time to build up.
 const OPENING_DAYS: u32 = 14;
 /// Before besieging a rival the main hero wants to be at least this strong, in percent of
 /// that rival's strongest field army.
@@ -225,6 +225,12 @@ fn prizes(session: &GameSession, chooser: &Chooser) -> Vec<(Tile, u64)> {
             // A raider about to take one of our towns is worth as much as the town, and the
             // last heroes of a rival without towns are all that keep the game going.
             let homeless = !session.towns.iter().any(|t| t.owner == Some(foe.owner));
+            // The opening truce covers heroes too: in the first days only one that walks onto
+            // our ground (or has no town left) is hunted. On a small map every neighbour is a
+            // day's march away, and a new player would lose their hero before building a thing.
+            if world.date.day <= OPENING_DAYS && !homeless && !on_our_ground(session, me, foe.position) {
+                continue;
+            }
             let value = if homeless || chooser.threats.raids(session, foe.id) {
                 DEFEND_TOWN
             } else {
@@ -234,6 +240,17 @@ fn prizes(session: &GameSession, chooser: &Chooser) -> Vec<(Tile, u64)> {
         }
     }
     found
+}
+
+/// Whether `at` lies nearer one of `me`'s towns than any rival's town.
+fn on_our_ground(session: &GameSession, me: PlayerId, at: Tile) -> bool {
+    let far = |t: &realm_town::Town| t.position.x.abs_diff(at.x).max(t.position.y.abs_diff(at.y));
+    session
+        .towns
+        .iter()
+        .filter(|t| t.owner.is_some())
+        .min_by_key(|t| (far(t), t.owner != Some(me)))
+        .is_some_and(|t| t.owner == Some(me))
 }
 
 /// A rival's army is worth hunting; a fresh hire with a handful of creatures much less so.
