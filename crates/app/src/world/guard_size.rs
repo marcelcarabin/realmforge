@@ -112,6 +112,7 @@ mod tests {
             artifacts: vec![],
             skills: vec![],
             skill_offers: vec![],
+            level_gains: Vec::new(),
             chest: None,
             cast_today: Default::default(),
             machines: Vec::new(),

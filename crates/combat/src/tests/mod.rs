@@ -7,6 +7,7 @@ mod machines;
 mod morale;
 mod setup;
 mod siege;
+mod skills;
 mod spells;
 mod turns;
 
@@ -122,6 +123,7 @@ pub(crate) fn caster(arcana: i32, focus: i32, spells: Vec<SpellDef>) -> Option<H
         focus,
         spells,
         creature_bonus: Vec::new(),
+        skills: Vec::new(),
     })
 }
 

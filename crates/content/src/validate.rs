@@ -40,6 +40,19 @@ impl Content {
             if owned != faction.units.len() {
                 return Err(invalid(format!("{owner} lists {} units but has {owned}", faction.units.len())));
             }
+            for class in [realm_core::HeroClass::Warden, realm_core::HeroClass::Mystic] {
+                let n = faction.classes.iter().filter(|c| c.class == class).count();
+                if n != 1 {
+                    return Err(invalid(format!("{owner} must describe class {class:?} exactly once, not {n} times")));
+                }
+            }
+            for c in &faction.classes {
+                let w = c.attribute_weights;
+                if [w.might, w.ward, w.arcana, w.lore].iter().any(|&v| v < 0) || w.might + w.ward + w.arcana + w.lore <= 0 {
+                    return Err(invalid(format!("{owner} class `{}` needs non-negative attribute weights", c.title)));
+                }
+                check_unique("class skill weight", c.skill_weights.iter().map(|(k, _)| k.name()))?;
+            }
             let mut tiers: Vec<u8> = faction.units.iter().filter_map(|u| self.unit(u)).map(|u| u.tier).collect();
             tiers.sort_unstable();
             if tiers != (1..=MAX_TIER).collect::<Vec<u8>>() {

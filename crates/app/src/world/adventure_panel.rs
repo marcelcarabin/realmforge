@@ -10,7 +10,7 @@ use super::widgets::{snap, Ui, BODY, HEADING, SMALL, TINY};
 use crate::style::{self, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
 use realm_adventure::daily_movement;
-use realm_core::{Bonus, Hero, HeroClass, HeroDefId, TownId, MAX_ARTIFACTS};
+use realm_core::{Bonus, Hero, HeroDefId, TownId, MAX_ARTIFACTS};
 use realm_game::GameSession;
 
 /// Rows of the hero and town lists that fit between the army and the buttons.
@@ -302,11 +302,7 @@ fn hero_details(ui: &Ui, session: &GameSession, hero: &Hero, area: Rect) {
     let (first, rest) = name.split_once(' ').unwrap_or((&name, ""));
     ui.heading(first, text.x, area.y + ui.s(54.0), HEADING, text.w);
     ui.heading(rest, text.x, area.y + ui.s(84.0), HEADING, text.w);
-    let class = match session.content.hero(&hero.def).map(|d| d.class) {
-        Some(HeroClass::Warden) => "Warden",
-        Some(HeroClass::Mystic) => "Mystic",
-        None => "Hero",
-    };
+    let class = session.hero_class(hero.id).title;
     ui.text_fit(&format!("Level {} {class}", hero.level), text.x, area.y + ui.s(112.0), SMALL, TAN, text.w);
     // The specialty's title; hovering the portrait or the name tells the rest.
     let specialty = session.specialty_lines(&hero.def);

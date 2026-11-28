@@ -4,7 +4,7 @@
 use super::{GameError, GameSession, Opponent};
 use realm_adventure::MapObject;
 use realm_content::Content;
-use realm_core::{Army, Controller, HeroId, Tile, UnitId};
+use realm_core::{Army, Controller, HeroId, SkillKind, Tile, UnitId, PARLEY_JOIN_PERCENT, PARLEY_MOST_TO_JOIN};
 
 /// A hero at least this many times the guard's strength may see it flee or join.
 pub const DAUNTING_RATIO: u64 = 3;
@@ -14,7 +14,8 @@ const ROUT_RATIO: u64 = 5;
 const FLEE_PERCENT: u64 = 60;
 /// The chance in percent that a daunted small pack offers to join.
 const JOIN_PERCENT: u64 = 25;
-/// Packs of at most this many may join: "a few" or "a pack".
+/// Packs of at most this many may join: "a few" or "a pack". A hero's Parley raises both
+/// this and the chance above (see [`realm_core::PARLEY_JOIN_PERCENT`]).
 const MOST_TO_JOIN: u32 = 19;
 /// Share of the experience a battle would bring that a guard's flight still brings.
 const FLIGHT_EXPERIENCE_DIVISOR: u64 = 4;
@@ -143,7 +144,10 @@ impl GameSession {
         if own < theirs.saturating_mul(DAUNTING_RATIO) {
             return Reaction::Fight;
         }
-        if count <= MOST_TO_JOIN && temper(tile, hero, 0) < JOIN_PERCENT {
+        // Parley talks bigger packs round, and more often.
+        let parley = usize::from(h.skill_rank(SkillKind::Parley).min(3));
+        let most = MOST_TO_JOIN.max(PARLEY_MOST_TO_JOIN[parley]);
+        if count <= most && temper(tile, hero, 0) < JOIN_PERCENT + PARLEY_JOIN_PERCENT[parley] {
             return Reaction::Join;
         }
         if own >= theirs.saturating_mul(ROUT_RATIO) || temper(tile, hero, 1) < FLEE_PERCENT {

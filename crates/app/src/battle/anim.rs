@@ -92,7 +92,7 @@ fn duration(event: &BattleEvent) -> f32 {
         BattleEvent::Attacked { .. } => 0.3,
         // Long enough for the label to be read before the next step moves things on.
         BattleEvent::Spirited { .. } | BattleEvent::Shaken { .. } => 0.45,
-        BattleEvent::LuckyStrike { .. } => 0.3,
+        BattleEvent::LuckyStrike { .. } | BattleEvent::SpellResisted { .. } => 0.3,
         BattleEvent::MachineWorked { .. } => 0.2,
         BattleEvent::Damaged { .. } => 0.3,
         BattleEvent::RoundStarted { .. }
@@ -271,6 +271,7 @@ impl Animator {
                 self.float(stack, format!("{amount:+} {kind:?}"), tone);
             }
             BattleEvent::Stunned { stack } => self.float(stack, "Stunned".into(), Tone::Harm),
+            BattleEvent::SpellResisted { stack } => self.float(stack, "Warded!".into(), Tone::Help),
             BattleEvent::TurnSkipped { stack } => {
                 self.float(stack, "Loses its turn".into(), Tone::Info)
             }

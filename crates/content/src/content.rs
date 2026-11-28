@@ -1,8 +1,8 @@
 //! The loaded game content and its lookups.
 
-use crate::defs::{BuildingDef, FactionDef, UpgradeDef};
+use crate::defs::{BuildingDef, ClassDef, FactionDef, UpgradeDef};
 use crate::error::ContentError;
-use realm_core::{ArtifactDef, ArtifactId, BuildingId, FactionId, HeroDef, HeroDefId, SpellDef, SpellId, UnitId, UnitStats};
+use realm_core::{ArtifactDef, ArtifactId, BuildingId, FactionId, HeroClass, HeroDef, HeroDefId, SpellDef, SpellId, UnitId, UnitStats};
 use serde::de::DeserializeOwned;
 
 /// The RON text of every data file. Borrowed so that the embedded and test sources share one path.
@@ -64,6 +64,18 @@ impl Content {
     /// The faction with this id.
     pub fn faction(&self, id: &FactionId) -> Option<&FactionDef> {
         self.factions.iter().find(|f| &f.id == id)
+    }
+
+    /// How heroes of `class` from `faction` grow; a plain fallback when no data says.
+    pub fn class_def(&self, faction: &FactionId, class: HeroClass) -> std::borrow::Cow<'_, ClassDef> {
+        self.faction(faction)
+            .and_then(|f| f.classes.iter().find(|c| c.class == class))
+            .map_or_else(|| std::borrow::Cow::Owned(ClassDef::fallback(class)), std::borrow::Cow::Borrowed)
+    }
+
+    /// The class of the hero defined by `id`, as its faction describes it.
+    pub fn hero_class(&self, id: &HeroDefId) -> Option<std::borrow::Cow<'_, ClassDef>> {
+        self.hero(id).map(|h| self.class_def(&h.faction, h.class))
     }
 
     /// The creature type with this id, base or upgraded.
