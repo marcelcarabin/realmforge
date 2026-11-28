@@ -64,7 +64,9 @@ pub struct AdventureState {
     /// Set by the first press of the Menu button.
     pub leaving: bool,
     /// The chosen hero's spellbook is open over the map.
-    reading: bool,
+    pub reading: bool,
+    /// A map spell waiting for the player to pick the town it leads to.
+    pub picking: Option<realm_core::SpellId>,
     /// The realm overview is open over the map.
     surveying: bool,
     /// The briefing for the pending battle: its forecast, worked out once.
@@ -101,7 +103,9 @@ impl AdventureState {
             // A meeting of this player's heroes stays open (one set up before the first frame).
             let mine = |id| session.world.hero(id).is_some_and(|h| h.owner == me);
             let meeting = self.meeting.filter(|m| m.heroes.iter().all(|&h| mine(h)));
-            *self = AdventureState { viewer: Some(me), camera: Camera { zoom: self.camera.zoom, ..self.camera }, meeting, ..Default::default() };
+            // So does a spellbook opened before the first frame.
+            let (reading, picking) = (self.reading, self.picking.take());
+            *self = AdventureState { viewer: Some(me), camera: Camera { zoom: self.camera.zoom, ..self.camera }, meeting, reading, picking, ..Default::default() };
             if let Some(hero) = session.world.heroes.iter().find(|h| h.owner == me) {
                 self.select(session, hero.id);
                 if let Some(to) = hero_orders::demo_route(session) {
@@ -741,23 +745,69 @@ fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) 
 }
 
 /// The map at rest with the chosen hero's spellbook over it. Nothing beneath answers, and
-/// neither do the map's keys.
-fn read_spellbook(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
-    let pointer = ui.shield();
-    let view = map_view(ui.scale);
-    let px = state.camera.tile_px(ui.scale);
-    draw_map(ui, session, state, view, px);
-    draw_veil(ui, session, state, view, px);
-    draw_surround(ui, session, state, view, px);
-    compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
-    ui.unshield(pointer);
-    let close = match state.selected.and_then(|id| session.world.hero(id)) {
-        Some(hero) => spells::spellbook(ui, &session.content, hero, &session.hero_name(hero.id)),
-        None => true,
-    };
-    if close {
+/// neither do the map's keys. Map spells are cast from here; one that leads to a town of the
+/// player's choosing asks which first.
+fn read_spellbook(ui: &mut Ui, session: &mut GameSession, state: &mut AdventureState, notice: &mut Option<String>) {
+    still_map(ui, session, state);
+    let Some(hero) = state.selected.and_then(|id| session.world.hero(id)).cloned() else {
         state.reading = false;
-        cue(Sfx::Page);
+        state.picking = None;
+        return;
+    };
+    let wanted = match state.picking.clone() {
+        Some(id) => {
+            let Some(spell) = session.content.spell(&id).cloned() else {
+                state.picking = None;
+                return;
+            };
+            match spells::town_picker(ui, session, &hero, &spell) {
+                Some(spells::PickAction::Back) => {
+                    state.picking = None;
+                    cue(Sfx::Page);
+                    return;
+                }
+                Some(spells::PickAction::Go(town)) => Some((id, Some(town))),
+                None => return,
+            }
+        }
+        None => match spells::spellbook(ui, session, &hero) {
+            Some(spells::BookAction::Close) => {
+                state.reading = false;
+                cue(Sfx::Page);
+                return;
+            }
+            Some(spells::BookAction::Refused(why)) => {
+                *notice = Some(why);
+                return;
+            }
+            Some(spells::BookAction::Cast(id)) => {
+                let chosen = session.content.spell(&id).and_then(|s| s.map_effect());
+                let choose = matches!(chosen, Some(realm_core::MapEffect::Homeward { chosen: true }));
+                if choose && session.homeward_towns(hero.id).len() > 1 {
+                    state.picking = Some(id);
+                    cue(Sfx::Page);
+                    return;
+                }
+                Some((id, None))
+            }
+            None => return,
+        },
+    };
+    let Some((id, town)) = wanted else { return };
+    let Some(spell) = session.content.spell(&id).cloned() else { return };
+    match session.cast_adventure_spell(hero.id, &id, town) {
+        Ok(cast) => {
+            *notice = Some(spells::cast_news(session, &spell, cast));
+            state.reading = false;
+            state.picking = None;
+            // Show what the spell did: the hero where it now stands, its new reach.
+            state.select(session, hero.id);
+            cue(Sfx::Spell);
+        }
+        Err(e) => {
+            *notice = Some(spells::refusal_text(&e, &spell));
+            state.picking = None;
+        }
     }
 }
 
@@ -913,7 +963,7 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     state.sync(session);
 
     if state.reading {
-        read_spellbook(ui, session, state);
+        read_spellbook(ui, session, state, app.notice);
         return;
     }
     if state.surveying {

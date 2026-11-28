@@ -125,6 +125,8 @@ fn pick_spell(battle: &Battle, legal: &[Action], index: usize) -> Step {
         SpellTarget::Ally | SpellTarget::Enemy | SpellTarget::Hex => {
             Step::Enter(Mode::Targeting(spell.id.clone()))
         }
+        // Map spells never reach a battle.
+        SpellTarget::Map => Step::Nothing,
     }
 }
 
@@ -223,6 +225,7 @@ fn cast_action(battle: &Battle, legal: &[Action], id: &SpellId, hex: Hex) -> Opt
         SpellTarget::Ally | SpellTarget::Enemy => CastTarget::Stack(battle.stack_at(hex)?.id),
         SpellTarget::Hex => CastTarget::Hex(hex),
         SpellTarget::AllAllies | SpellTarget::AllEnemies => CastTarget::All,
+        SpellTarget::Map => return None,
     };
     Some(Action::Cast {
         spell: id.clone(),

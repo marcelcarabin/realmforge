@@ -12,6 +12,7 @@
 mod goals;
 mod heroes;
 mod sites;
+mod spells;
 mod meetings;
 mod strength;
 mod targets;

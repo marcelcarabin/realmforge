@@ -6,6 +6,7 @@
 //! - Buffs: add `amount`, lasting `rounds + arcana / 4` rounds counting the current one.
 //!   Recasting a spell refreshes its buff instead of stacking it.
 //! - `Stun`: the target loses its next turn.
+//! - `Map` spells belong to the adventure map and cannot be cast in battle.
 //!
 //! `Spellproof` stacks cannot be targeted and are skipped by area spells. `Hex` spells hit
 //! friend and foe alike. If an area spell destroys both armies, the caster loses.
@@ -83,6 +84,8 @@ impl Battle {
                 .collect(),
             SpellTarget::AllAllies | SpellTarget::AllEnemies => vec![CastTarget::All],
             SpellTarget::Hex => all_hexes().map(CastTarget::Hex).collect(),
+            // Adventure-map spells have nothing to aim at in battle.
+            SpellTarget::Map => Vec::new(),
         }
     }
 
@@ -161,6 +164,8 @@ impl Battle {
                     self.stacks[victim.0].stunned = true;
                     events.push(BattleEvent::Stunned { stack: victim });
                 }
+                // Never reached: a map spell has no victims in battle.
+                SpellEffect::Map(_) => {}
             }
         }
         Ok(())

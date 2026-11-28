@@ -19,7 +19,7 @@ fn embedded_content_loads_with_expected_sizes() {
     let c = content();
     assert_eq!(c.factions.len(), 3);
     assert_eq!(c.units.len(), 21);
-    assert_eq!(c.spells.len(), 12);
+    assert_eq!(c.spells.len(), 17);
     assert_eq!(c.heroes.len(), 8);
     assert_eq!(c.buildings.len(), 52);
     assert_eq!(c.upgrades.len(), 21);
@@ -208,12 +208,20 @@ fn both_hero_classes_and_two_to_three_heroes_per_faction() {
 }
 
 #[test]
-fn spells_cover_levels_one_to_four_three_each() {
+fn spells_cover_levels_one_to_four_three_battle_spells_each() {
     let c = content();
     for level in 1..=4u8 {
-        let n = c.spells.iter().filter(|s| s.level == level).count();
-        assert_eq!(n, 3, "level {level} spell count");
+        let n = c.spells.iter().filter(|s| s.level == level && !s.on_map()).count();
+        assert_eq!(n, 3, "level {level} battle spell count");
     }
+    // Map spells across the circles, each with a map effect and a map target.
+    let map: Vec<_> = c.spells.iter().filter(|s| s.on_map()).collect();
+    assert_eq!(map.len(), 5);
+    assert!(map.iter().all(|s| s.map_effect().is_some()));
+    assert!(c.spells.iter().filter(|s| !s.on_map()).all(|s| s.map_effect().is_none()));
+    let mut levels: Vec<u8> = map.iter().map(|s| s.level).collect();
+    levels.dedup();
+    assert_eq!(levels, [1, 2, 3, 4]);
     assert!(c.spells.iter().any(|s| matches!(s.effect, SpellEffect::Stun)));
 }
 
