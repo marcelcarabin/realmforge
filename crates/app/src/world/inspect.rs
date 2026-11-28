@@ -99,6 +99,7 @@ thread_local! {
     /// Self-check hooks: cards drawn every frame, and a pretended pointer.
     static PINNED: RefCell<Vec<Card>> = const { RefCell::new(Vec::new()) };
     static PRETEND: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
+    /// Self-check hook: a pretended pointer with no button held.
     static HOVER: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
 }
 
@@ -112,8 +113,8 @@ pub fn pointer() -> Vec2 {
     PRETEND.get().or(HOVER.get()).unwrap_or_else(|| mouse_position().into())
 }
 
-/// For self-checks: the pointer rests at `at` (window pixels), no button held.
-pub fn pretend_hover_at(at: Vec2) {
+/// For self-checks: the pointer rests at `at` (window pixels) from now on, no button held.
+pub fn pretend_pointer_at(at: Vec2) {
     HOVER.set(Some(at));
 }
 
@@ -140,6 +141,13 @@ pub fn offer(ui: &Ui, r: Rect, make: impl FnOnce() -> Option<Card>) {
 /// Offers `card` for this frame, replacing any offered before it.
 pub fn offer_card(card: Card) {
     OFFERED.with_borrow_mut(|o| *o = Some(card));
+}
+
+/// Draws `card` in the middle of `area`, whatever the mouse does (a card opened by a click).
+pub fn draw_centred(ui: &mut Ui, card: &Card, area: Rect) {
+    let size = size_of(ui, card);
+    let at = area.center() - size / 2.0;
+    draw_card(ui, card, vec2(at.x.max(area.x), at.y.max(area.y)));
 }
 
 /// Draws the card offered this frame, if the button is still held, and forgets it.

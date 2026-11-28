@@ -43,6 +43,8 @@ pub struct TownState {
     picked: Option<u8>,
     /// The market dialog, while open.
     market: Option<market::Dialog>,
+    /// A card opened by a click in the town picture, shown until the next click.
+    card: Option<inspect::Card>,
 }
 
 impl TownState {
@@ -115,10 +117,39 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
     let player = session.current_player();
     resource_strip(ui, place(ui, parts.strip), player.id, &town.name, &player.resources);
     let picture = place(ui, parts.scene);
-    if let Some(tier) = town_scene::draw(ui, &session.content, town, picture) {
-        state.town.tab = Tab::Recruit;
-        state.town.picked = Some(tier);
-        cue(Sfx::Page);
+    // An open card covers the screen: nothing beneath answers, and the next click anywhere
+    // puts it away.
+    let card_open = state.town.card.is_some() && state.town.market.is_none();
+    let card_pointer = card_open.then(|| ui.shield());
+    let mut scene_hire = false;
+    match town_scene::draw(ui, session, town, picture) {
+        Some(town_scene::Action::Recruit(tier)) => {
+            state.town.tab = Tab::Recruit;
+            state.town.picked = Some(tier);
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Build) => {
+            state.town.tab = Tab::Build;
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Spells) => {
+            state.town.tab = Tab::Spells;
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Forge) => {
+            state.town.tab = Tab::Forge;
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Market) => {
+            state.town.market = Some(market::Dialog::default());
+            cue(Sfx::Page);
+        }
+        Some(town_scene::Action::Hire) => scene_hire = true,
+        Some(town_scene::Action::Card(card)) => {
+            state.town.card = Some(*card);
+            cue(Sfx::Page);
+        }
+        None => {}
     }
     let moved = armies(ui, session, town, parts.armies);
 
@@ -184,7 +215,7 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
             ui.tooltip(&lines, Rect::new(0.0, 0.0, screen_width(), screen_height()));
         }
     }
-    let mut command = moved.or(command).or(hire.then_some(Command::Hire));
+    let mut command = moved.or(command).or((hire || scene_hire).then_some(Command::Hire));
     let mut leave = back;
     if let Some(pointer) = beneath {
         ui.unshield(pointer);
@@ -209,6 +240,21 @@ pub fn frame(app: &mut Game, state: &mut State, ui: &mut Ui, id: TownId) {
             cue(Sfx::Page);
         }
         leave |= is_key_pressed(KeyCode::Escape);
+    }
+    if card_open {
+        // The card lies over everything; a click or Escape only puts it away.
+        if let Some(card) = &state.town.card {
+            inspect::draw_centred(ui, card, picture);
+        }
+        if let Some(pointer) = card_pointer {
+            ui.unshield(pointer);
+        }
+        if ui.click || is_key_pressed(KeyCode::Escape) || is_mouse_button_pressed(MouseButton::Right) {
+            state.town.card = None;
+            ui.click = false;
+        }
+        leave = false;
+        command = None;
     }
 
     match command {
@@ -524,7 +570,7 @@ fn fortification_words(level: u8) -> String {
 }
 
 /// What there is to say about a building beyond its name and price.
-fn effect_lines(session: &GameSession, town: TownId, building: &BuildingDef) -> Vec<String> {
+pub(super) fn effect_lines(session: &GameSession, town: TownId, building: &BuildingDef) -> Vec<String> {
     match building.effect {
         BuildingEffect::Fort { defense_bonus } => vec![fort_words(defense_bonus)],
         BuildingEffect::Fortification { level } => vec![fortification_words(level)],
