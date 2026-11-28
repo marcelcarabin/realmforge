@@ -33,6 +33,7 @@ pub fn hero(id: u32, owner: u8, at: Tile) -> Hero {
         artifacts: Vec::new(),
         skills: Vec::new(),
         skill_offers: Vec::new(),
+        chest: None,
     }
 }
 

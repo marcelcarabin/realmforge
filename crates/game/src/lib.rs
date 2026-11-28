@@ -11,6 +11,6 @@ pub use realm_town::{Trade, TradeError};
 pub use difficulty::Difficulty;
 pub use rules::Rules;
 pub use session::{
-    experience_for_level, owner_of, BattleReport, GameError, GameSession, MapSize, NewGame, Opponent,
+    experience_for_level, owner_of, BattleReport, Forecast, GameError, GameSession, MapSize, NewGame, Opponent,
     PendingBattle, PlayerSetup,
 };

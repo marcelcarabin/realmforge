@@ -70,6 +70,8 @@ pub enum GameError {
     Trade(realm_town::TradeError),
     /// The hero has no level-up choice waiting, or the choice is not on offer.
     NoSkillChoice,
+    /// The hero has no opened chest to settle.
+    NoChest,
 }
 
 impl std::fmt::Display for GameError {
@@ -87,6 +89,7 @@ impl std::fmt::Display for GameError {
             GameError::Transfer(why) => write!(f, "cannot move troops: {why}"),
             GameError::Battle(e) => write!(f, "battle: {e}"),
             GameError::NoSkillChoice => f.write_str("no such skill to choose"),
+            GameError::NoChest => f.write_str("no chest to open"),
             GameError::Trade(e) => f.write_str(match e {
                 realm_town::TradeError::NoMarket => "you need a market to trade",
                 realm_town::TradeError::SameResource => "choose two different resources",
@@ -126,6 +129,15 @@ pub struct BattleReport {
     pub experience: u64,
     pub captured_town: Option<TownId>,
     pub level_ups: u32,
+}
+
+/// How a battle would go if fought by the computer for both sides.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Forecast {
+    pub attacker_won: bool,
+    /// The attacker's dead, per creature.
+    pub losses: Vec<(UnitId, u32)>,
+    pub experience: u64,
 }
 
 /// Everything in a save file. Content is not saved: it is embedded in the app.
@@ -311,6 +323,7 @@ impl GameSession {
             artifacts: Vec::new(),
             skills: Vec::new(),
             skill_offers: Vec::new(),
+            chest: None,
         };
         self.difficulty.boost(&mut hero.attributes, human);
         hero.focus = hero.max_focus();
@@ -390,8 +403,19 @@ impl GameSession {
     fn handle_event(&mut self, hero: HeroId, event: &AdventureEvent) {
         match event {
             AdventureEvent::PileCollected { kind, amount, .. } => self.log(format!("Picked up {amount} {kind:?}.")),
-            AdventureEvent::ChestOpened { gold, .. } => {
-                self.log(format!("Found a chest with {gold} gold."));
+            AdventureEvent::ChestOpened { player, gold } => {
+                if self.controller(*player) == Controller::Human {
+                    // The player decides: keep the gold, or share it out for experience.
+                    if let Some(p) = self.world.player_mut(*player) {
+                        p.resources.gold -= gold;
+                    }
+                    if let Some(h) = self.world.hero_mut(hero) {
+                        *h.chest.get_or_insert(0) += gold;
+                    }
+                    self.log(format!("Found a chest with {gold} gold."));
+                } else {
+                    self.log(format!("Found a chest with {gold} gold."));
+                }
                 // One chest in three also holds a treasure.
                 if self.roll(3) == 0 {
                     let rarity = self.roll_rarity(0);
@@ -1045,6 +1069,54 @@ impl GameSession {
         self.log(format!("{name} {} {}.", if rank == 1 { "learns" } else { "improves" }, kind.name()));
     }
 
+    /// Experience a chest of `gold` is worth instead.
+    pub fn chest_experience(gold: i64) -> u64 {
+        u64::try_from(gold.max(0)).unwrap_or(0) * 4 / 5
+    }
+
+    /// Settles an opened chest: keep the gold, or turn it into experience for the hero.
+    pub fn open_chest(&mut self, hero: HeroId, keep_gold: bool) -> Result<u32, GameError> {
+        let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;
+        if h.owner != self.world.current_player {
+            return Err(GameError::NotYourTurn);
+        }
+        let owner = h.owner;
+        let gold = self.world.hero_mut(hero).and_then(|h| h.chest.take()).ok_or(GameError::NoChest)?;
+        if keep_gold {
+            if let Some(p) = self.world.player_mut(owner) {
+                p.resources.gold += gold;
+            }
+            return Ok(0);
+        }
+        let name = self.hero_name(hero);
+        let experience = Self::chest_experience(gold);
+        self.log(format!("{name} shares out the gold and gains {experience} experience."));
+        Ok(self.grant_experience(hero, experience))
+    }
+
+    /// What the pending battle will end like if the computer plays both sides: the same
+    /// result a quick battle gives. `None` without a battle.
+    pub fn forecast(&self) -> Option<Forecast> {
+        let pending = self.battle.as_ref()?;
+        let mut battle = pending.battle.clone();
+        let mut steps = 0;
+        while battle.outcome().is_none() && steps < 100_000 {
+            battle.apply(choose_action(&battle)).ok()?;
+            steps += 1;
+        }
+        let outcome = battle.outcome()?;
+        let before = self.world.hero(pending.attacker)?.army.clone();
+        let mut losses = Vec::new();
+        for stack in before.stacks() {
+            let left: u32 = outcome.survivors[0].stacks().filter(|s| s.unit == stack.unit).map(|s| s.count).sum();
+            if left < stack.count && !losses.iter().any(|(u, _)| u == &stack.unit) {
+                let had: u32 = before.stacks().filter(|s| s.unit == stack.unit).map(|s| s.count).sum();
+                losses.push((stack.unit.clone(), had.saturating_sub(left)));
+            }
+        }
+        Some(Forecast { attacker_won: outcome.winner == Side::Attacker, losses, experience: outcome.experience })
+    }
+
     /// Settles the hero's oldest level-up choice with `kind`, which must be on offer.
     pub fn choose_skill(&mut self, hero: HeroId, kind: SkillKind) -> Result<(), GameError> {
         let h = self.world.hero(hero).ok_or(GameError::UnknownHero)?;
@@ -1284,6 +1356,44 @@ mod tests {
         assert_eq!(h.skill_offers.len(), 1, "the second choice is still owed");
         assert!(!h.skill_offers[0].contains(&SkillKind::Swordcraft), "re-rolled without the capped skill");
         assert!(h.skill_offers[0].iter().all(|k| h.learnable().contains(k)));
+    }
+
+    #[test]
+    fn humans_choose_gold_or_experience_from_a_chest() {
+        let mut s = two_player([Controller::Human, Controller::Computer]);
+        let red = s.world.heroes[0].id;
+        let gold = s.current_player().resources.gold;
+        s.handle_event(red, &AdventureEvent::ChestOpened { player: PlayerId(0), gold: 1000 });
+        // The adventure crate pays the gold before the session hears of it; here it did not.
+        assert_eq!(s.current_player().resources.gold, gold - 1000);
+        assert_eq!(s.world.hero(red).unwrap().chest, Some(1000));
+        assert_eq!(s.open_chest(red, false), Ok(0));
+        assert_eq!(s.world.hero(red).unwrap().experience, 800);
+        assert_eq!(s.open_chest(red, true), Err(GameError::NoChest));
+
+        s.world.hero_mut(red).unwrap().chest = Some(500);
+        s.open_chest(red, true).unwrap();
+        assert_eq!(s.current_player().resources.gold, gold - 500);
+        assert!(s.world.hero(red).unwrap().chest.is_none());
+    }
+
+    #[test]
+    fn the_forecast_is_what_a_quick_battle_gives() {
+        let mut s = two_player([Controller::Human, Controller::Computer]);
+        let hero = s.world.heroes[0].id;
+        let guard = *s.world.objects.iter().find(|(_, o)| matches!(o, MapObject::Guard { .. })).unwrap().0;
+        s.start_battle(hero, Opponent::Guard(guard)).unwrap();
+        let forecast = s.forecast().unwrap();
+        let before = s.world.hero(hero).unwrap().army.clone();
+        let report = s.auto_resolve().unwrap();
+        assert_eq!(forecast.attacker_won, report.attacker_won);
+        assert_eq!(forecast.experience, report.experience);
+        if let Some(after) = s.world.hero(hero) {
+            for (unit, lost) in &forecast.losses {
+                let count = |a: &Army| a.stacks().filter(|st| &st.unit == unit).map(|st| st.count).sum::<u32>();
+                assert_eq!(count(&before) - count(&after.army), *lost);
+            }
+        }
     }
 
     #[test]

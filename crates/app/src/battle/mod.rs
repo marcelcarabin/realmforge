@@ -198,6 +198,10 @@ fn step_stage(app: &mut App, stage: Option<Stage>) -> Option<Stage> {
             cheered: false,
         }),
     };
+    // A quick battle chosen on the map is played out before anything is shown.
+    if std::mem::take(&mut app.quick_battle) {
+        fight.auto_resolve(session);
+    }
     let fonts = Fonts::load();
     let pictures = Pictures {
         art: &app.art,

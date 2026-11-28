@@ -6,6 +6,7 @@ mod backdrop;
 mod camera;
 mod flow;
 mod fog;
+mod choice;
 mod form;
 mod levelup;
 mod format;
@@ -52,6 +53,7 @@ struct Game<'a> {
     screen: &'a mut Screen,
     notice: &'a mut Option<String>,
     quit: &'a mut bool,
+    quick_battle: &'a mut bool,
 }
 
 /// Draws and handles input for every screen except `Screen::Battle`, one frame.
@@ -61,11 +63,11 @@ pub fn frame(app: &mut App) {
 
 fn draw_frame(app: &mut App, state: &mut State) {
     clear_background(BACKDROP);
-    let App { session, screen, notice, quit, art, .. } = app;
+    let App { session, screen, notice, quit, art, quick_battle, .. } = app;
     let material = |key| art.texture(key).map(|sprite| (**sprite).clone());
     style::set_materials(material("wood"), material("parchment"));
     let mut ui = Ui::gather(art);
-    let mut game = Game { session, screen, notice, quit };
+    let mut game = Game { session, screen, notice, quit, quick_battle };
     let app = &mut game;
 
     // The notice is drawn last but must see the mouse first.

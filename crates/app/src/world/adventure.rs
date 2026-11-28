@@ -1,7 +1,7 @@
 //! The adventure map: camera, selection, planning and making moves.
 
 use super::adventure_panel::{self, PanelAction};
-use super::levelup;
+use super::{choice, levelup};
 use super::camera::{edge_scroll, Camera, Drag, TapOrHold};
 use super::minimap::{Minimap, Overview};
 use super::theme::resource_strip;
@@ -59,6 +59,8 @@ pub struct AdventureState {
     reading: bool,
     /// The realm overview is open over the map.
     surveying: bool,
+    /// The briefing for the pending battle: its forecast, worked out once.
+    briefing: Option<realm_game::Forecast>,
 }
 
 impl AdventureState {
@@ -527,7 +529,9 @@ fn describe(session: &GameSession, tile: Tile) -> Vec<String> {
             vec![format!("{} mine", format::resource_name(*kind)), owner_text(session, *owner)]
         }
         MapObject::Pile { kind, amount } => vec![format!("{amount} {}", format::resource_name(*kind))],
-        MapObject::Chest { .. } => vec!["Treasure chest".to_string()],
+        MapObject::Chest { gold } => {
+            vec!["Treasure chest".to_string(), format!("{gold} gold, or {} experience", GameSession::chest_experience(*gold))]
+        }
         MapObject::Shrine { attribute, amount } => {
             vec![format!("Shrine of {attribute:?}"), format!("+{amount} {attribute:?}, once per hero")]
         }
@@ -656,6 +660,95 @@ fn read_spellbook(ui: &mut Ui, session: &GameSession, state: &mut AdventureState
     }
 }
 
+/// Draws the map at rest under a dialog: nothing beneath answers.
+fn still_map(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
+    let pointer = ui.shield();
+    let view = map_view(ui.scale);
+    let px = state.camera.tile_px(ui.scale);
+    draw_map(ui, session, state, view, px);
+    draw_veil(session, state, view, px);
+    draw_surround(ui, session, state, view, px);
+    compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
+    ui.unshield(pointer);
+}
+
+/// An opened chest: keep the gold, or share it out for experience.
+fn open_chest(ui: &mut Ui, session: &mut GameSession, state: &mut AdventureState, hero: realm_core::HeroId) {
+    still_map(ui, session, state);
+    let Some(h) = session.world.hero(hero) else { return };
+    let gold = h.chest.unwrap_or(0);
+    let experience = GameSession::chest_experience(gold);
+    let name = session.hero_name(hero);
+    let first = name.split_whitespace().next().unwrap_or(&name).to_string();
+    let cards = [
+        choice::Card {
+            title: "Keep the gold",
+            lines: vec![format!("+{gold} gold for the treasury.")],
+            key: KeyCode::Key1,
+            key_name: "1",
+        },
+        choice::Card {
+            title: "Share it out",
+            lines: vec![format!("+{experience} experience for {first}."), "Gold won goodwill and lessons.".into()],
+            key: KeyCode::Key2,
+            key_name: "2",
+        },
+    ];
+    let def = h.def.clone();
+    let picked = choice::two_cards(ui, Some(&def), "A treasure chest", &format!("{first} pries open a chest holding {gold} gold."), cards);
+    if let Some(i) = picked {
+        if session.open_chest(hero, i == 0).is_ok() {
+            cue(if i == 0 { Sfx::Gold } else { Sfx::Spell });
+        }
+    }
+}
+
+/// The briefing before a battle the player started; returns whether to play it out quickly.
+fn brief(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) -> Option<bool> {
+    still_map(ui, session, state);
+    let pending = session.battle.as_ref()?;
+    let name = session.hero_name(pending.attacker);
+    let first = name.split_whitespace().next().unwrap_or(&name).to_string();
+    let foe = match pending.opponent {
+        realm_game::Opponent::Guard(_) => "the guards".to_string(),
+        realm_game::Opponent::Hero(id) => session.hero_name(id),
+        realm_game::Opponent::Town(id) => session.town(id).map_or("the town".into(), |t| t.name.split(" (").next().unwrap_or(&t.name).to_string()),
+    };
+    let forecast = state.briefing.as_ref();
+    let mut lines = Vec::new();
+    match forecast {
+        Some(f) if f.attacker_won => {
+            lines.push("Expected: victory.".to_string());
+            if f.losses.is_empty() {
+                lines.push("No losses.".into());
+            } else {
+                let lost: Vec<String> = f
+                    .losses
+                    .iter()
+                    .map(|(unit, n)| format!("{n} {}", session.content.unit(unit).map_or(unit.to_string(), |u| u.name.clone())))
+                    .collect();
+                lines.push(format!("Losses: {}", lost.join(", ")));
+            }
+            lines.push(format!("+{} experience", f.experience));
+        }
+        Some(_) => {
+            lines.push("Expected: defeat.".into());
+            lines.push("Fight it yourself, or retreat.".into());
+        }
+        None => lines.push("Played out by the computer.".into()),
+    }
+    let cards = [
+        choice::Card { title: "Fight", lines: vec!["Command every move".into(), "on the battlefield.".into()], key: KeyCode::F, key_name: "F" },
+        choice::Card { title: "Quick battle", lines, key: KeyCode::Q, key_name: "Q" },
+    ];
+    let def = session.world.hero(pending.attacker).map(|h| h.def.clone());
+    let picked = choice::two_cards(ui, def.as_ref(), &format!("{first} meets {foe}"), "Fight the battle, or let it play out and see the result.", cards);
+    if is_key_pressed(KeyCode::Enter) {
+        return Some(false);
+    }
+    picked.map(|i| i == 1)
+}
+
 /// The map at rest with a hero's level-up choice over it.
 fn choose_skill(ui: &mut Ui, session: &mut GameSession, state: &mut AdventureState, hero: realm_core::HeroId) {
     let pointer = ui.shield();
@@ -682,6 +775,23 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         return;
     };
     if session.battle.is_some() {
+        // A battle the player started is briefed first: fight it, or let it play out.
+        // Not against another human, who gets no say in a quick battle.
+        let mine = session.battle.as_ref().is_some_and(|b| b.human[0] && !b.human[1]) && session.is_human_turn();
+        if mine && !*app.quick_battle {
+            state.sync(session);
+            if state.briefing.is_none() {
+                state.briefing = session.forecast();
+            }
+            match brief(ui, session, state) {
+                Some(quick) => {
+                    *app.quick_battle = quick;
+                    state.briefing = None;
+                }
+                None => return,
+            }
+        }
+        state.briefing = None;
         go(app, Screen::Battle);
         return;
     }
@@ -710,6 +820,11 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         return;
     }
     let me = session.current_player().id;
+    let chest = session.world.heroes.iter().find(|h| h.owner == me && h.chest.is_some()).map(|h| h.id);
+    if let Some(hero) = chest.filter(|_| session.is_human_turn()) {
+        open_chest(ui, session, state, hero);
+        return;
+    }
     let waiting = session.world.heroes.iter().find(|h| h.owner == me && !h.skill_offers.is_empty()).map(|h| h.id);
     if let Some(hero) = waiting.filter(|_| session.is_human_turn()) {
         choose_skill(ui, session, state, hero);

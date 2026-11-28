@@ -435,6 +435,9 @@ pub struct Hero {
     /// Level-up choices still to be made, oldest first: pick one skill of each pair.
     #[serde(default)]
     pub skill_offers: Vec<Vec<SkillKind>>,
+    /// Gold in a chest the hero has opened, still to be kept or traded for experience.
+    #[serde(default)]
+    pub chest: Option<i64>,
 }
 
 impl Hero {
@@ -566,6 +569,7 @@ mod tests {
             artifacts: vec![Artifact { id: ArtifactId::new("a"), bonus: Bonus { might: 2, lore: 1, ..Bonus::default() } }],
             skills: vec![],
             skill_offers: vec![],
+            chest: None,
         };
         assert!(h.learn(SkillKind::Swordcraft));
         assert!(h.learn(SkillKind::Swordcraft));

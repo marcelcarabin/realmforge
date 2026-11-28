@@ -32,7 +32,7 @@ fn window_conf() -> Conf {
 async fn main() {
     let mut app = App::new();
     // Self-check hooks, used by the build checks; normal launches ignore them.
-    //   REALMFORGE_DEMO=adventure|town|battle|hero|levelup  start a seeded game on that screen
+    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup  start a seeded game on that screen
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -149,7 +149,12 @@ mod demo {
                     app.screen = Screen::Town(t.id);
                 }
             }
-            "battle" => {
+            "chest" => {
+                if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner == me) {
+                    h.chest = Some(1000);
+                }
+            }
+            "battle" | "brief" | "quick" => {
                 let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
                 let pos = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
                 let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
@@ -157,7 +162,8 @@ mod demo {
                 for _ in 0..15 {
                     let _ = s.move_hero(hero, guards[0]);
                     if s.battle.is_some() {
-                        app.screen = Screen::Battle;
+                        app.screen = if which == "brief" { Screen::Adventure } else { Screen::Battle };
+                        app.quick_battle = which == "quick";
                         break;
                     }
                     while { s.end_turn()?; s.world.current_player != me } {}

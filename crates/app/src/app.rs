@@ -37,12 +37,14 @@ pub struct App {
     pub art: Art,
     /// Sound and music; updated once a frame by the main loop.
     pub audio: Audio,
+    /// The player chose a quick battle: the battle screen plays it out at once.
+    pub quick_battle: bool,
 }
 
 impl App {
     /// Call after the window exists: loading the art creates GPU textures.
     pub fn new() -> Self {
-        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false, art: Art::load(), audio: Audio::load() }
+        Self { session: None, screen: Screen::MainMenu, notice: None, quit: false, art: Art::load(), audio: Audio::load(), quick_battle: false }
     }
 
     /// Where to go after a battle finishes (the battle module calls this).
