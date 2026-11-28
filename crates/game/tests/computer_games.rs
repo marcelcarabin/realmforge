@@ -24,6 +24,7 @@ fn play_out(players: usize, seed: u64) {
             .collect(),
         size: MapSize::Small,
         seed,
+        difficulty: Default::default(),
     };
     let mut s = GameSession::new_game(content, &setup).expect("starts");
     while s.winner().is_none() {

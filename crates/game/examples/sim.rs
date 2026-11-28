@@ -123,6 +123,7 @@ fn play(content: &Content, spec: &Spec, max_day: u32, trace: bool) -> Record {
         players,
         size: spec.size,
         seed: spec.seed,
+        difficulty: Default::default(),
     };
     let mut s = match GameSession::new_game(content.clone(), &setup) {
         Ok(s) => s,

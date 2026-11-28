@@ -1,7 +1,7 @@
 //! The New Game choices, before they become a game.
 
 use realm_core::{Controller, FactionId};
-use realm_game::{MapSize, NewGame, PlayerSetup};
+use realm_game::{Difficulty, MapSize, NewGame, PlayerSetup};
 
 pub const MIN_SEATS: usize = 2;
 pub const MAX_SEATS: usize = 4;
@@ -20,6 +20,7 @@ pub struct Seat {
 pub struct NewGameForm {
     pub seats: Vec<Seat>,
     pub size: MapSize,
+    pub difficulty: Difficulty,
     /// Digits only; empty means a random seed.
     pub seed: String,
 }
@@ -32,6 +33,7 @@ impl Default for NewGameForm {
                 Seat { controller: Controller::Computer, faction: 1 },
             ],
             size: MapSize::Small,
+            difficulty: Difficulty::Normal,
             seed: String::new(),
         }
     }
@@ -78,7 +80,7 @@ impl NewGameForm {
                 controller: seat.controller,
             })
             .collect();
-        Ok(NewGame { players, size: self.size, seed })
+        Ok(NewGame { players, size: self.size, seed, difficulty: self.difficulty })
     }
 }
 

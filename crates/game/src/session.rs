@@ -3,6 +3,7 @@
 //! This is the one place where the rule crates meet. The UI and the computer players drive
 //! the game only through [`GameSession`]'s methods.
 
+use crate::difficulty::{percent_of, scale_count, Difficulty};
 use crate::rules::Rules;
 use realm_adventure::{daily_movement, generate, AdventureEvent, Foe, MapObject, MapParams, World};
 use realm_combat::{choose_action, Battle, BattleEvent, HeroSetup, Side, SideSetup};
@@ -45,6 +46,7 @@ pub struct NewGame {
     pub players: Vec<PlayerSetup>,
     pub size: MapSize,
     pub seed: u64,
+    pub difficulty: Difficulty,
 }
 
 /// Why a command was refused. A refused command changes nothing.
@@ -131,6 +133,9 @@ struct SaveData {
     next_hero: u32,
     seed: u64,
     log: Vec<String>,
+    /// Saves from before difficulty levels load as Normal.
+    #[serde(default)]
+    difficulty: Difficulty,
 }
 
 /// Experience needed to go from `level` to `level + 1`.
@@ -153,6 +158,7 @@ pub struct GameSession {
     pub log: Vec<String>,
     next_hero: u32,
     seed: u64,
+    pub difficulty: Difficulty,
 }
 
 impl GameSession {
@@ -176,14 +182,10 @@ impl GameSession {
                 name: p.name.clone(),
                 faction: p.faction.clone(),
                 controller: p.controller,
-                resources: Resources {
-                    gold: STARTING_GOLD,
-                    timber: 20,
-                    stone: 20,
-                    aether: 5,
-                    glimmer: 5,
-                    brimsalt: 5,
-                },
+                resources: percent_of(
+                    Resources { gold: STARTING_GOLD, timber: 20, stone: 20, aether: 5, glimmer: 5, brimsalt: 5 },
+                    setup.difficulty.start_percent(p.controller == Controller::Human),
+                ),
                 defeated: false,
             });
         }
@@ -195,8 +197,15 @@ impl GameSession {
             log: Vec::new(),
             next_hero: 0,
             seed: setup.seed,
+            difficulty: setup.difficulty,
             content,
         };
+        let guards = setup.difficulty.guard_percent();
+        for object in session.world.objects.values_mut() {
+            if let MapObject::Guard { count, .. } = object {
+                *count = scale_count(*count, guards);
+            }
+        }
 
         for (i, tile) in generated.town_tiles.iter().enumerate() {
             let player = setup.players.get(i);
@@ -211,7 +220,7 @@ impl GameSession {
             if owner.is_none() {
                 // Unowned towns defend themselves with their first week of recruits.
                 for (unit, count) in std::mem::take(&mut town.available) {
-                    town.garrison.add(&unit, count);
+                    town.garrison.add(&unit, scale_count(count, setup.difficulty.guard_percent()));
                 }
             }
             session.towns.push(town);
@@ -271,14 +280,16 @@ impl GameSession {
             .or_else(|| self.content.heroes.iter().find(|h| &h.faction == faction))
             .ok_or_else(|| GameError::Setup(format!("no heroes for {faction}")))?
             .clone();
+        let human = self.world.player(owner).is_some_and(|p| p.controller == Controller::Human);
+        let army_percent = self.difficulty.army_percent(human);
         let mut army = Army::default();
         let mut units: Vec<_> = self.content.units_of(faction).collect();
         units.sort_by_key(|u| u.tier);
         if let Some(u) = units.first() {
-            army.add(&u.id, if starter { 14 } else { HIRE_ESCORT });
+            army.add(&u.id, scale_count(if starter { 14 } else { HIRE_ESCORT }, army_percent));
         }
         if let Some(u) = units.get(1).filter(|_| starter) {
-            army.add(&u.id, 6);
+            army.add(&u.id, scale_count(6, army_percent));
         }
         let id = HeroId(self.next_hero);
         self.next_hero += 1;
@@ -295,6 +306,7 @@ impl GameSession {
             army,
             spells: def.starting_spells.clone(),
         };
+        self.difficulty.boost(&mut hero.attributes, human);
         hero.movement = daily_movement(&hero);
         if !self.world.add_hero(hero) {
             return Err(GameError::Setup("hero tile is blocked".into()));
@@ -605,7 +617,9 @@ impl GameSession {
         for t in &mut self.towns {
             realm_town::start_of_day(t);
             if let Some(owner) = t.owner {
-                income.push((owner, realm_town::daily_income(t, &rules)));
+                let human = self.world.player(owner).is_some_and(|p| p.controller == Controller::Human);
+                let r = percent_of(realm_town::daily_income(t, &rules), self.difficulty.income_percent(human));
+                income.push((owner, r));
             }
         }
         for (owner, r) in income {
@@ -841,13 +855,13 @@ impl GameSession {
         if self.battle.is_some() {
             return Err(GameError::BattleInProgress);
         }
-        let data = SaveData { world: self.world.clone(), towns: self.towns.clone(), next_hero: self.next_hero, seed: self.seed, log: self.log.clone() };
+        let data = SaveData { world: self.world.clone(), towns: self.towns.clone(), next_hero: self.next_hero, seed: self.seed, log: self.log.clone(), difficulty: self.difficulty };
         serde_json::to_string(&data).map_err(|e| GameError::Setup(e.to_string()))
     }
 
     pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
         let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
-        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed })
+        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty })
     }
 }
 
@@ -861,6 +875,10 @@ mod tests {
     use super::*;
 
     fn two_player(controllers: [Controller; 2]) -> GameSession {
+        at_level(controllers, Difficulty::Normal)
+    }
+
+    fn at_level(controllers: [Controller; 2], level: Difficulty) -> GameSession {
         let content = Content::load_embedded().expect("content");
         let factions: Vec<_> = content.factions.iter().map(|f| f.id.clone()).collect();
         let setup = NewGame {
@@ -870,8 +888,40 @@ mod tests {
             ],
             size: MapSize::Small,
             seed: 7,
+            difficulty: level,
         };
         GameSession::new_game(content, &setup).expect("game starts")
+    }
+
+    fn guard_total(s: &GameSession) -> u32 {
+        s.world.objects.values().map(|o| if let MapObject::Guard { count, .. } = o { *count } else { 0 }).sum()
+    }
+
+    fn army_size(s: &GameSession, owner: PlayerId) -> u32 {
+        s.world.heroes.iter().filter(|h| h.owner == owner).flat_map(|h| h.army.stacks()).map(|st| st.count).sum()
+    }
+
+    #[test]
+    fn easy_favours_the_human_and_hard_the_computer() {
+        let seats = [Controller::Human, Controller::Computer];
+        let normal = at_level(seats, Difficulty::Normal);
+        let easy = at_level(seats, Difficulty::Easy);
+        let hard = at_level(seats, Difficulty::Hard);
+        let gold = |s: &GameSession, p: u8| s.world.player(PlayerId(p)).unwrap().resources.gold;
+        assert_eq!(gold(&easy, 0), 2 * gold(&normal, 0));
+        assert!(gold(&easy, 1) < gold(&normal, 1));
+        assert!(gold(&hard, 1) > gold(&normal, 1));
+        assert!(guard_total(&easy) < guard_total(&normal));
+        assert!(guard_total(&hard) > guard_total(&normal));
+        assert!(army_size(&easy, PlayerId(0)) > army_size(&normal, PlayerId(0)));
+        assert!(army_size(&easy, PlayerId(1)) < army_size(&normal, PlayerId(1)));
+    }
+
+    #[test]
+    fn difficulty_survives_a_save() {
+        let s = at_level([Controller::Human, Controller::Computer], Difficulty::Easy);
+        let loaded = GameSession::load_json(Content::load_embedded().unwrap(), &s.save_json().unwrap()).unwrap();
+        assert_eq!(loaded.difficulty, Difficulty::Easy);
     }
 
     #[test]

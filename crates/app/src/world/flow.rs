@@ -83,7 +83,7 @@ pub mod tests {
                 controller,
             })
             .collect();
-        GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7 }).expect("game")
+        GameSession::new_game(content, &NewGame { players, size: MapSize::Small, seed: 7, difficulty: Default::default() }).expect("game")
     }
 
     use Controller::{Computer, Human};
