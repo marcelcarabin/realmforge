@@ -1345,13 +1345,16 @@ mod tests {
         let mut s = two_player([Controller::Computer, Controller::Computer]);
         let hero = s.world.heroes[0].id;
         // Walk towards every guard until one battle happens.
-        let guards: Vec<Tile> = s
+        let mut guards: Vec<Tile> = s
             .world
             .objects
             .iter()
             .filter(|(_, o)| matches!(o, MapObject::Guard { .. }))
             .map(|(t, _)| *t)
             .collect();
+        // The objects are a hash map: walk to the guards in a fixed order, nearest first.
+        let from = s.world.hero(hero).unwrap().position;
+        guards.sort_by_key(|g| ((g.x - from.x).abs().max((g.y - from.y).abs()), g.y, g.x));
         let mut fought = false;
         'outer: for _day in 0..20 {
             for g in &guards {
