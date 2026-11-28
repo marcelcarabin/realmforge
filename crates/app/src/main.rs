@@ -52,6 +52,7 @@ async fn main() {
         if frames == 3 && shot.is_none() {
             set_fullscreen(true);
         }
+        keep_bars_hidden();
         if let Some(path) = &shot {
             if frames == 120 {
                 get_screen_data().export_png(path);
@@ -59,6 +60,35 @@ async fn main() {
             }
         }
         next_frame().await;
+    }
+}
+
+/// In macOS full screen, keeps the menu bar and Dock hidden. By default macOS slides the menu
+/// bar and title bar in over the top of the game whenever the mouse nears the screen's top edge.
+fn keep_bars_hidden() {
+    use macroquad::miniquad::native::apple::frameworks::*;
+    const FULL_SCREEN_MASK: u64 = 1 << 14; // NSWindowStyleMaskFullScreen
+    // NSApplicationPresentationFullScreen | HideDock | HideMenuBar
+    const WANTED: u64 = (1 << 10) | (1 << 1) | (1 << 3);
+    // SAFETY: plain AppKit messages to the live window and app, on the main thread.
+    unsafe {
+        let view = macroquad::miniquad::window::apple_view();
+        if view.is_null() {
+            return;
+        }
+        let window: ObjcId = msg_send![view, window];
+        if window.is_null() {
+            return;
+        }
+        let mask: u64 = msg_send![window, styleMask];
+        if mask & FULL_SCREEN_MASK == 0 {
+            return;
+        }
+        let app: ObjcId = msg_send![class!(NSApplication), sharedApplication];
+        let options: u64 = msg_send![app, presentationOptions];
+        if options != WANTED {
+            let () = msg_send![app, setPresentationOptions: WANTED];
+        }
     }
 }
 
