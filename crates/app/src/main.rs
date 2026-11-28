@@ -4,6 +4,7 @@ mod app;
 mod art;
 mod audio;
 mod battle;
+mod opaque;
 mod style;
 mod world;
 
@@ -51,6 +52,7 @@ async fn main() {
         }
         sound(&mut app);
         app.audio.update(get_frame_time()).await;
+        opaque::seal();
         frames += 1;
         if frames == 3 && shot.is_none() {
             set_fullscreen(true);
