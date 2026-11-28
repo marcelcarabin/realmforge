@@ -22,6 +22,12 @@ pub enum PanelAction {
     Save,
     Menu,
     EndTurn,
+    /// Select the next hero who can still move (Tab), or the one before (Shift+Tab).
+    NextHero { back: bool },
+    /// Put the chosen hero to sleep, or wake them (Z).
+    Sleep,
+    /// Take back the last walk (U).
+    Undo,
 }
 
 /// A box of the panel in design units, measured from the panel's top-left corner.
@@ -73,7 +79,7 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
 
     let heroes: Vec<_> = session.world.heroes.iter().filter(|h| h.owner == me).collect();
     // As many rows as fit above the commands.
-    let rows = (((area.h / ui.scale - 92.0 - 686.0) / 34.0).floor().max(1.0) as usize).min(LIST_ROWS);
+    let rows = (((area.h / ui.scale - 128.0 - 686.0) / 34.0).floor().max(1.0) as usize).min(LIST_ROWS);
     // With more heroes than rows, the list follows the selection.
     let selected_at = heroes.iter().position(|h| Some(h.id) == state.selected).unwrap_or(0);
     let first = selected_at.saturating_sub(rows - 1);
@@ -88,6 +94,9 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
         };
         if ui.entry(r, short, state.selected == Some(hero.id), face) {
             picked = Some(hero.id);
+        }
+        if session.is_asleep(hero.id) {
+            super::hero_orders::sleeping_badge(ui, r);
         }
     }
     if let Some(id) = picked {
@@ -105,6 +114,10 @@ pub fn draw(ui: &mut Ui, session: &GameSession, state: &mut AdventureState, area
     }
 
     let bottom = (area.h / ui.scale).round();
+    let orders_row = |ui: &Ui, x: f32, w: f32| at(ui, area, left + x, bottom - 124.0, w, 30.0);
+    if let Some(order) = super::hero_orders::buttons(ui, session, state.selected, orders_row) {
+        action = Some(order);
+    }
     if ui.button(at(ui, area, left, bottom - 88.0, 100.0, 30.0), "Save", true) {
         action = Some(PanelAction::Save);
     }

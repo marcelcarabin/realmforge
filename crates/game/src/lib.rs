@@ -4,11 +4,13 @@
 
 mod buildings;
 pub mod difficulty;
+mod orders;
 pub mod rules;
 pub mod session;
 
 pub use realm_town::{Trade, TradeError};
 pub use difficulty::Difficulty;
+pub use orders::can_still_move;
 pub use rules::Rules;
 pub use session::{
     experience_for_level, owner_of, BattleReport, Forecast, GameError, GameSession, MapSize, NewGame, Opponent,

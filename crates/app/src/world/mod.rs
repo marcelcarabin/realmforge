@@ -8,6 +8,7 @@ mod flow;
 mod fog;
 mod choice;
 mod form;
+mod hero_orders;
 mod levelup;
 mod format;
 mod map_draw;

@@ -151,6 +151,9 @@ struct SaveData {
     /// Saves from before difficulty levels load as Normal.
     #[serde(default)]
     difficulty: Difficulty,
+    /// Heroes put to sleep; saves from before sleeping load with everyone awake.
+    #[serde(default)]
+    sleeping: std::collections::BTreeSet<HeroId>,
 }
 
 /// Experience needed to go from `level` to `level + 1`.
@@ -174,6 +177,8 @@ pub struct GameSession {
     next_hero: u32,
     seed: u64,
     pub difficulty: Difficulty,
+    /// Sleeping heroes and the undo offer (see `orders`).
+    pub(crate) orders: crate::orders::Orders,
 }
 
 impl GameSession {
@@ -214,6 +219,7 @@ impl GameSession {
             seed: setup.seed,
             difficulty: setup.difficulty,
             content,
+            orders: Default::default(),
         };
         let guards = setup.difficulty.guard_percent();
         for object in session.world.objects.values_mut() {
@@ -393,10 +399,12 @@ impl GameSession {
             return Err(GameError::NotYourTurn);
         }
         let path = realm_adventure::path(&self.world, h.position, to, hero).ok_or(GameError::NoPath)?;
+        let before = self.before_move(hero);
         let events = self.world.move_hero(hero, &path);
         for event in &events {
             self.handle_event(hero, event);
         }
+        self.after_move(before, &events);
         Ok(events)
     }
 
@@ -627,6 +635,7 @@ impl GameSession {
         if self.battle.is_some() {
             return Err(GameError::BattleInProgress);
         }
+        self.orders.undo = None;
         let towns = self.towns.clone();
         let events = self.world.end_turn(|id| owner_of(&towns, id));
         for event in &events {
@@ -1150,13 +1159,13 @@ impl GameSession {
         if self.battle.is_some() {
             return Err(GameError::BattleInProgress);
         }
-        let data = SaveData { world: self.world.clone(), towns: self.towns.clone(), next_hero: self.next_hero, seed: self.seed, log: self.log.clone(), difficulty: self.difficulty };
+        let data = SaveData { world: self.world.clone(), towns: self.towns.clone(), next_hero: self.next_hero, seed: self.seed, log: self.log.clone(), difficulty: self.difficulty, sleeping: self.orders.sleeping.clone() };
         serde_json::to_string(&data).map_err(|e| GameError::Setup(e.to_string()))
     }
 
     pub fn load_json(content: Content, json: &str) -> Result<GameSession, GameError> {
         let data: SaveData = serde_json::from_str(json).map_err(|e| GameError::Setup(e.to_string()))?;
-        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty })
+        Ok(GameSession { content, world: data.world, towns: data.towns, battle: None, log: data.log, next_hero: data.next_hero, seed: data.seed, difficulty: data.difficulty, orders: crate::orders::Orders { sleeping: data.sleeping, ..Default::default() } })
     }
 }
 

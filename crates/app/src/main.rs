@@ -32,7 +32,7 @@ fn window_conf() -> Conf {
 async fn main() {
     let mut app = App::new();
     // Self-check hooks, used by the build checks; normal launches ignore them.
-    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup  start a seeded game on that screen
+    //   REALMFORGE_DEMO=adventure|town|battle|brief|quick|chest|hero|levelup|route|walk|orders start a seeded game on that screen
     //   REALMFORGE_SHOT=/path/file.png         save one frame (after ~2 s) and quit
     if let Ok(which) = std::env::var("REALMFORGE_DEMO") {
         if let Err(e) = demo::start(&mut app, &which) {
@@ -167,6 +167,30 @@ mod demo {
                         break;
                     }
                     while { s.end_turn()?; s.world.current_player != me } {}
+                }
+            }
+            "route" => {
+                // Little movement left today, so that the planned walk takes two days.
+                if let Some(h) = s.world.heroes.iter_mut().find(|h| h.owner == me) {
+                    h.movement = 400;
+                }
+            }
+            "orders" => {
+                // Three heroes, the second asleep; the first has just taken a step that can be
+                // undone.
+                let first = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
+                let at = s.world.hero(first).map(|h| h.position).ok_or(GameError::UnknownHero)?;
+                let faction = f[0].clone();
+                let free = |s: &GameSession, t: Tile| s.world.map.step_cost(at, t).is_some() && !s.world.objects.contains_key(&t) && s.world.hero_at(t).is_none();
+                let spots: Vec<Tile> = at.neighbors().into_iter().filter(|&t| free(&s, t)).collect();
+                for &t in spots.iter().skip(1).take(2) {
+                    s.spawn_hero(me, &faction, t, false)?;
+                }
+                if let Some(second) = s.world.heroes.iter().filter(|h| h.owner == me).nth(1).map(|h| h.id) {
+                    s.set_asleep(second, true)?;
+                }
+                if let Some(&step) = spots.first() {
+                    s.move_hero(first, step)?;
                 }
             }
             "hero" | "levelup" => {

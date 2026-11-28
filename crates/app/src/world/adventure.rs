@@ -8,7 +8,7 @@ use super::theme::resource_strip;
 use super::fog::{self, FogLayer};
 use super::realm::{self, RealmAction};
 use super::widgets::{layout_scale, snap, Ui, BODY, HEADING, TINY};
-use super::{flow, format, go, map_draw, paint, route, saves, spells, terrain, Game};
+use super::{flow, format, go, hero_orders, map_draw, paint, route, saves, spells, terrain, Game};
 use crate::style::{self, CREAM, TAN};
 use crate::app::{save_dir, Screen};
 use crate::audio::{cue, Sfx};
@@ -61,6 +61,8 @@ pub struct AdventureState {
     surveying: bool,
     /// The briefing for the pending battle: its forecast, worked out once.
     briefing: Option<realm_game::Forecast>,
+    /// The player was reminded that heroes can still move; the next End Turn goes ahead.
+    asked_end: bool,
 }
 
 impl AdventureState {
@@ -79,6 +81,10 @@ impl AdventureState {
             *self = AdventureState { viewer: Some(me), camera: Camera { zoom: self.camera.zoom, ..self.camera }, ..Default::default() };
             if let Some(hero) = session.world.heroes.iter().find(|h| h.owner == me) {
                 self.select(session, hero.id);
+                if let Some(to) = hero_orders::demo_route(session) {
+                    self.plan_to(session, to);
+                    self.camera.zoom_by(2);
+                }
             } else if let Some(town) = session.towns.iter().find(|t| t.owner == Some(me)) {
                 self.camera.center_on(town.position);
             }
@@ -496,7 +502,7 @@ fn draw_map(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Re
 }
 
 /// The mist over the unexplored, and the flag at the end of the planned walk.
-fn draw_veil(session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
+fn draw_veil(ui: &Ui, session: &GameSession, state: &mut AdventureState, view: Rect, px: f32) {
     let world = &session.world;
     state.fog.draw(world, state.camera.origin(view, px), px);
     let selected = state.selected.and_then(|id| world.hero(id));
@@ -504,6 +510,8 @@ fn draw_veil(session: &GameSession, state: &mut AdventureState, view: Rect, px: 
         let today = route::today_steps(&world.map, hero.position, &path.tiles, hero.movement);
         let r = state.camera.tile_rect(*to, view, px);
         map_draw::destination(r, today.last().copied().unwrap_or(false), get_time() as f32);
+        let camera = state.camera;
+        hero_orders::route_marks(ui, hero, path, session, view, |t| camera.tile_rect(t, view, px));
     }
 }
 
@@ -593,8 +601,8 @@ fn chronicle(ui: &Ui, session: &GameSession, r: Rect) {
     ui.heading("Chronicle", r.x + ui.s(20.0), r.y + ui.s(34.0), BODY, ui.s(104.0));
     const HINTS: [&str; 4] = [
         "Click a tile to plan, again to march",
-        "Drag, arrow keys or edges to scroll",
-        "Wheel or +/- to zoom, minimap jumps",
+        "Drag, arrows or edges scroll; wheel zooms",
+        "Tab next hero, Z sleep, U undo a walk",
         "E ends the turn, S saves, R realm",
     ];
     let hints_w = HINTS.iter().map(|h| ui.width_of(h, TINY)).fold(0.0, f32::max);
@@ -623,7 +631,7 @@ fn survey_realm(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) 
     let view = map_view(ui.scale);
     let px = state.camera.tile_px(ui.scale);
     draw_map(ui, session, state, view, px);
-    draw_veil(session, state, view, px);
+    draw_veil(ui, session, state, view, px);
     draw_surround(ui, session, state, view, px);
     compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
     ui.unshield(pointer);
@@ -646,7 +654,7 @@ fn read_spellbook(ui: &mut Ui, session: &GameSession, state: &mut AdventureState
     let view = map_view(ui.scale);
     let px = state.camera.tile_px(ui.scale);
     draw_map(ui, session, state, view, px);
-    draw_veil(session, state, view, px);
+    draw_veil(ui, session, state, view, px);
     draw_surround(ui, session, state, view, px);
     compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
     ui.unshield(pointer);
@@ -666,7 +674,7 @@ fn still_map(ui: &mut Ui, session: &GameSession, state: &mut AdventureState) {
     let view = map_view(ui.scale);
     let px = state.camera.tile_px(ui.scale);
     draw_map(ui, session, state, view, px);
-    draw_veil(session, state, view, px);
+    draw_veil(ui, session, state, view, px);
     draw_surround(ui, session, state, view, px);
     compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
     ui.unshield(pointer);
@@ -755,7 +763,7 @@ fn choose_skill(ui: &mut Ui, session: &mut GameSession, state: &mut AdventureSta
     let view = map_view(ui.scale);
     let px = state.camera.tile_px(ui.scale);
     draw_map(ui, session, state, view, px);
-    draw_veil(session, state, view, px);
+    draw_veil(ui, session, state, view, px);
     draw_surround(ui, session, state, view, px);
     compact(ui, |ui| adventure_panel::draw(ui, session, state, Rect::new(view.w, view.y, screen_width() - view.w, screen_height() - view.y)));
     ui.unshield(pointer);
@@ -838,7 +846,7 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
     let (width, height) = (session.world.map.width, session.world.map.height);
     state.camera.clamp_over(view, px, width, height, covered(ui.scale));
     draw_map(ui, session, state, view, px);
-    draw_veil(session, state, view, px);
+    draw_veil(ui, session, state, view, px);
     draw_surround(ui, session, state, view, px);
     map_tooltip(ui, session, state, view, px);
     draw_zoom_buttons(ui, view);
@@ -857,14 +865,33 @@ pub fn frame(app: &mut Game, state: &mut AdventureState, ui: &mut Ui) {
         } else if save_tapped {
             Some(PanelAction::Save)
         } else {
-            None
+            hero_orders::keys()
         }
     });
+    if action.is_some_and(|a| a != PanelAction::EndTurn) || clicked.is_some() {
+        state.asked_end = false;
+    }
     if action.is_some_and(|a| a != PanelAction::Menu) {
         state.leaving = false;
     }
     match action {
-        Some(PanelAction::EndTurn) => end_turn(app, state),
+        Some(PanelAction::EndTurn) => match hero_orders::end_turn_question(session, state.asked_end) {
+            Some(question) => {
+                state.asked_end = true;
+                cue(Sfx::Page);
+                *app.notice = Some(question);
+            }
+            None => {
+                state.asked_end = false;
+                end_turn(app, state);
+            }
+        },
+        Some(order @ (PanelAction::NextHero { .. } | PanelAction::Sleep | PanelAction::Undo)) => {
+            if let Some(text) = hero_orders::order(session, state, order) {
+                *app.notice = Some(text);
+            }
+            state.replan(session);
+        }
         Some(PanelAction::Save) => save_game(app),
         Some(PanelAction::OpenTown(id)) => go(app, Screen::Town(id)),
         Some(PanelAction::Realm) => {
