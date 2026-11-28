@@ -10,7 +10,7 @@ use super::paint;
 use super::widgets::{snap, Ui, BODY, HEADING, SMALL, TINY};
 use crate::style::{self, BAD, CREAM, GOLD, GOOD, TAN};
 use macroquad::prelude::*;
-use realm_core::{Bonus, FactionId, HeroDefId, ResourceKind, UnitId};
+use realm_core::{ArtifactId, Bonus, FactionId, HeroDefId, ResourceKind, UnitId};
 use std::cell::RefCell;
 
 /// What the card shows in its picture box.
@@ -20,7 +20,7 @@ pub enum Picture {
     None,
     Unit(UnitId),
     Hero(HeroDefId),
-    Artifact { bonus: Bonus, rarity: u8 },
+    Artifact { id: ArtifactId, bonus: Bonus, rarity: u8 },
     Town(FactionId),
     /// A painted map object by its art key.
     Object(String),
@@ -336,7 +336,7 @@ fn picture(ui: &Ui, picture: &Picture, r: Rect) {
             paint::unit(ui, id, r);
         }
         Picture::Hero(def) => paint::portrait(ui, def, r),
-        Picture::Artifact { bonus, rarity } => paint_artifact(ui, *bonus, *rarity, r),
+        Picture::Artifact { id, bonus, rarity } => paint_artifact(ui, id, *bonus, *rarity, r),
         Picture::Town(faction) => paint::town_icon(ui, faction, r),
         Picture::Object(key) => paint::fit(ui, ui.art.object(key), key, r),
         Picture::Resource(kind) => paint::resource(ui, *kind, r.center(), r.w * 0.8),

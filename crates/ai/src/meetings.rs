@@ -1,5 +1,6 @@
 //! Heroes that meet on the map hand their troops and treasures to the army's carrier.
 
+use crate::gear::place_of;
 use crate::strength::stack_strength;
 use crate::targets::main_hero;
 use realm_core::{HeroId, ARMY_SLOTS};
@@ -45,10 +46,12 @@ fn hand_over(session: &mut GameSession, from: HeroId, to: HeroId) {
             let _ = session.swap_stack(from, slot, to, target);
         }
     }
-    let carried = session.world.hero(from).map_or(0, |h| h.artifacts.len());
-    for index in (0..carried).rev() {
+    let carried: Vec<_> = session.world.hero(from).map_or_else(Vec::new, |h| h.gear.carried().map(|a| a.id.clone()).collect());
+    for id in carried {
         // Full packs or a duplicate refuse, and the treasure stays.
-        let _ = session.move_artifact(from, index, to);
+        if let Some(place) = session.world.hero(from).and_then(|h| place_of(&h.gear, &id)) {
+            let _ = session.give_gear(from, place, to);
+        }
     }
 }
 

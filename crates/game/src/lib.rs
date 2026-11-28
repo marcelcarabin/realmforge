@@ -7,6 +7,7 @@ pub mod machines;
 pub mod difficulty;
 mod orders;
 pub mod events;
+mod gear;
 pub mod goals;
 mod ledger;
 mod mapspells;

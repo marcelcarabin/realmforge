@@ -2,7 +2,7 @@
 
 use super::{GameError, GameSession};
 use realm_adventure::{AdventureEvent, MapObject};
-use realm_core::{Artifact, ArtifactId, HeroId, ResourceKind, Resources, Tile, UnitId, MAX_ARTIFACTS};
+use realm_core::{ArtifactId, HeroId, ResourceKind, Resources, Tile, UnitId};
 use realm_town::market::{self, TRADING_POST_MARKUP};
 use realm_town::{RecruitError, Trade, TradeError};
 
@@ -155,7 +155,8 @@ impl GameSession {
         let Some(def) = self.content.artifact(id).cloned() else { return };
         let Some(h) = self.world.hero(hero) else { return };
         let owner = h.owner;
-        let keeps = h.artifacts.len() < MAX_ARTIFACTS && !h.artifacts.iter().any(|a| &a.id == id);
+        let item = self.content.make_artifact(&def);
+        let keeps = h.gear.can_receive(&item);
         let hero_name = self.hero_name(hero);
         if !keeps {
             let gold = RELIC_SALE_GOLD * i64::from(def.rarity);
@@ -166,7 +167,8 @@ impl GameSession {
             return;
         }
         if let Some(h) = self.world.hero_mut(hero) {
-            h.artifacts.push(Artifact { id: def.id.clone(), bonus: def.bonus });
+            // Room was checked above.
+            let _ = h.gear.receive(item);
         }
         self.log(format!("{hero_name} finds the {}!", def.name));
     }

@@ -18,7 +18,7 @@ use std::path::{Component, Path, PathBuf};
 
 use macroquad::prelude::*;
 use realm_adventure::Terrain;
-use realm_core::{FactionId, HeroDefId, UnitId};
+use realm_core::{ArtifactId, FactionId, HeroDefId, UnitId};
 
 const MANIFEST: &str = "manifest.txt";
 /// No half-size copy is made of a picture whose shorter side is already this small.
@@ -443,6 +443,16 @@ impl Art {
     /// A hero's square portrait.
     pub fn portrait(&self, id: &HeroDefId) -> Option<&Sprite> {
         self.get(&portrait_id(id))
+    }
+
+    /// A treasure's inventory icon, if one has been painted.
+    pub fn artifact(&self, id: &ArtifactId) -> Option<&Sprite> {
+        self.get(&format!("artifact/{id}"))
+    }
+
+    /// The armour stand behind the hero screen's slots.
+    pub fn doll(&self) -> Option<&Sprite> {
+        self.get("doll/mannequin")
     }
 
     /// A faction's town building; `key` is `keep`, `hall`, `fort`, `market`, `tavern`, `mage`, `forge`

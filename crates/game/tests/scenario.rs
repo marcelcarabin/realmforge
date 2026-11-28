@@ -235,16 +235,21 @@ fn holding_the_capital_for_a_week_wins() {
 #[test]
 fn carrying_enough_treasures_wins_a_treasure_hunt() {
     let mut s = game(Goal::TreasureHunt);
-    let picks: Vec<Artifact> = s.content.artifacts.iter().take(TREASURES).map(|a| Artifact { id: a.id.clone(), bonus: a.bonus }).collect();
+    let picks: Vec<Artifact> = s.content.artifacts.iter().take(TREASURES).map(|a| s.content.make_artifact(a)).collect();
     let hero = s.world.heroes.iter().find(|h| h.owner == PlayerId(1)).unwrap().id;
-    s.world.hero_mut(hero).unwrap().artifacts = picks[..TREASURES - 1].to_vec();
+    let carry = |s: &mut realm_game::GameSession, hero, items: &[Artifact]| {
+        let gear = &mut s.world.hero_mut(hero).unwrap().gear;
+        gear.take_all();
+        gear.absorb(items.to_vec());
+    };
+    carry(&mut s, hero, &picks[..TREASURES - 1]);
     assert!(s.winner().is_none());
-    s.world.hero_mut(hero).unwrap().artifacts = picks;
-    assert_eq!(s.winner(), Some(PlayerId(1)));
+    carry(&mut s, hero, &picks);
+    assert_eq!(s.winner(), Some(PlayerId(1)), "worn and packed treasures both count");
     // In a Conquest game treasures do not win.
     let mut c = game(Goal::Conquest);
     let hero = c.world.heroes[0].id;
-    c.world.hero_mut(hero).unwrap().artifacts = s.world.heroes.iter().flat_map(|h| h.artifacts.clone()).collect();
+    carry(&mut c, hero, &picks);
     assert!(c.winner().is_none());
 }
 

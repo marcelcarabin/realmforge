@@ -1,8 +1,8 @@
 //! Two of the player's heroes meet: their armies and treasures side by side, to trade.
 //! The rules live in [`GameSession`]; this is what a click asks of them.
 
-use super::adventure_panel::{bonus_text, paint_artifact};
 use super::cards::{self, Count};
+use super::gear_slot;
 use super::inspect;
 use super::paint;
 use super::theme::player_color;
@@ -10,7 +10,7 @@ use super::widgets::{snap, Ui, BODY, HEADING, SMALL, TINY};
 use crate::audio::{cue, Sfx};
 use crate::style::{self, CREAM, GOLD, TAN};
 use macroquad::prelude::*;
-use realm_core::{HeroId, MAX_ARTIFACTS};
+use realm_core::{HeroId, Place, Slot, PACK_SLOTS};
 use realm_game::{GameError, GameSession};
 
 /// An open meeting: the two heroes, and the stack picked up to move, if any.
@@ -34,6 +34,17 @@ pub enum Move {
     Drop,
     /// The picked stack, all of it, to `(side, slot)`; `half` moves half of it.
     Stack { from: (usize, usize), to: (usize, usize), half: bool },
+}
+
+/// The boxes of one side's treasures: a row of the nine slots, then the backpack.
+fn treasure_boxes(ui: &Ui, x: f32, top: f32, width: f32) -> Vec<(Place, Rect)> {
+    let row = |i: usize, n: usize, y: f32, side: f32| {
+        let gap = ((width - side * n as f32) / (n - 1) as f32).min(8.0);
+        ui.rect(x + i as f32 * (side + gap), top + y, side, side)
+    };
+    let worn = Slot::ALL.into_iter().enumerate().map(|(i, s)| (Place::Worn(s), row(i, Slot::ALL.len(), 468.0, 45.0)));
+    let pack = (0..PACK_SLOTS).map(|i| (Place::Pack(i), row(i, PACK_SLOTS, 558.0, 33.0)));
+    worn.chain(pack).collect()
 }
 
 /// A click on `slot` of `side`, which holds a stack when `occupied`.
@@ -66,7 +77,7 @@ pub fn apply(session: &mut GameSession, meeting: &mut Meeting, m: Move) -> Resul
 }
 
 const W: f32 = 980.0;
-const H: f32 = 560.0;
+const H: f32 = 614.0;
 
 /// Draws the meeting over the map. Returns `Some(notice)` to show, and whether it closed.
 pub fn draw(ui: &mut Ui, session: &mut GameSession, meeting: &mut Meeting) -> (bool, Option<String>) {
@@ -94,7 +105,7 @@ pub fn draw(ui: &mut Ui, session: &mut GameSession, meeting: &mut Meeting) -> (b
     let half_held = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
     let column_w = (W - 28.0 * 2.0 - 30.0) / 2.0;
     let mut wanted: Option<Move> = None;
-    let mut give: Option<(usize, usize)> = None;
+    let mut give: Option<(usize, Place)> = None;
     let mut tip: Option<Vec<String>> = None;
     for side in 0..2 {
         let x = left + 28.0 + side as f32 * (column_w + 30.0);
@@ -154,25 +165,29 @@ pub fn draw(ui: &mut Ui, session: &mut GameSession, meeting: &mut Meeting) -> (b
             }
         }
 
-        // Treasures.
+        // Treasures: what is worn above, the backpack below.
         let heading = ui.rect(x, top + 456.0, 0.0, 0.0);
-        ui.heading("Treasures", heading.x, heading.y, BODY, ui.s(column_w));
-        let gem_side = 56.0;
-        let gap = (column_w - gem_side * MAX_ARTIFACTS as f32) / (MAX_ARTIFACTS - 1) as f32;
-        for i in 0..MAX_ARTIFACTS {
-            let r = ui.rect(x + i as f32 * (gem_side + gap), top + 468.0, gem_side, gem_side);
-            ui.row(r);
-            let Some(item) = hero.artifacts.get(i) else { continue };
-            let def = session.content.artifact(&item.id);
-            paint_artifact(ui, item.bonus, def.map_or(1, |d| d.rarity), r);
-            inspect::offer(ui, r, || Some(cards::artifact(&session.content, &item.id, item.bonus)));
-            if ui.hovered(r) {
-                style::gold_edge(r, ui.line(1.6));
-                let name = def.map_or_else(|| item.id.to_string(), |d| d.name.clone());
-                tip = Some(vec![name, bonus_text(item.bonus), format!("Click to give to {}", first_name(&names[1 - side]))]);
+        ui.heading("Treasures worn", heading.x, heading.y, BODY, ui.s(column_w));
+        let heading = ui.rect(x, top + 546.0, 0.0, 0.0);
+        ui.heading("Backpack", heading.x, heading.y, BODY, ui.s(column_w));
+        for (place, r) in treasure_boxes(ui, x, top, column_w) {
+            let item = hero.gear.get(place);
+            gear_slot::paint(ui, session, item, None, r);
+            if let Some(item) = item {
+                inspect::offer(ui, r, || Some(cards::artifact(&session.content, &item.id, item.bonus)));
             }
-            if ui.take_click(r) {
-                give = Some((side, i));
+            if ui.hovered(r) {
+                if let Some(item) = item {
+                    style::gold_edge(r, ui.line(1.6));
+                    let mut lines = gear_slot::lines(session, hero, item);
+                    lines.push(format!("Click to give to {}", first_name(&names[1 - side])));
+                    tip = Some(lines);
+                } else if let Place::Worn(slot) = place {
+                    tip = Some(vec![format!("{}: nothing worn", slot.name())]);
+                }
+            }
+            if ui.take_click(r) && item.is_some() {
+                give = Some((side, place));
             }
         }
     }
@@ -195,8 +210,8 @@ pub fn draw(ui: &mut Ui, session: &mut GameSession, meeting: &mut Meeting) -> (b
             }
         }
     }
-    if let Some((side, index)) = give {
-        match session.move_artifact(meeting.heroes[side], index, meeting.heroes[1 - side]) {
+    if let Some((side, place)) = give {
+        match session.give_gear(meeting.heroes[side], place, meeting.heroes[1 - side]) {
             Ok(()) => cue(Sfx::Gold),
             Err(e) => {
                 cue(Sfx::Error);

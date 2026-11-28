@@ -158,7 +158,7 @@ impl GameSession {
 
     /// Treasures carried by `player`'s heroes.
     pub fn treasures_of(&self, player: PlayerId) -> usize {
-        self.world.heroes.iter().filter(|h| h.owner == player).map(|h| h.artifacts.len()).sum()
+        self.world.heroes.iter().filter(|h| h.owner == player).map(|h| h.gear.len()).sum()
     }
 
     /// Survival score: three per town, one per hero.

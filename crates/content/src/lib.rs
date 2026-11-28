@@ -11,7 +11,7 @@ mod scenarios;
 mod validate;
 
 pub use content::{Content, RonSources};
-pub use defs::{BuildingDef, BuildingEffect, ClassDef, FactionDef, UpgradeDef, DEFAULT_SKILL_WEIGHT};
+pub use defs::{ArtifactSetDef, BuildingDef, BuildingEffect, ClassDef, FactionDef, UpgradeDef, DEFAULT_SKILL_WEIGHT};
 pub use error::ContentError;
 pub use scenarios::{load_scenarios, parse_scenario, Defeat, ScenarioDef, ScenarioPlayer, ScenarioTown, Site, Victory, SCENARIO_SIDES, TERRAIN_KEY};
 pub use validate::{MAX_SPELL_LEVEL, MAX_TIER};
