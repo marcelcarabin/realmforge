@@ -19,6 +19,7 @@ fn window_conf() -> Conf {
         window_height: 900,
         high_dpi: true,
         window_resizable: true,
+        fullscreen: true,
         // No engine icon: macOS then shows the bundle's Realmforge.icns, also while running.
         icon: None,
         ..Default::default()
