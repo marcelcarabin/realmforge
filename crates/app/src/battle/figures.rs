@@ -8,7 +8,7 @@ use super::theme::{bust_raise, creature_height, head_crop};
 use crate::art::{self, Art, Sprite};
 use macroquad::prelude::*;
 use realm_combat::Side;
-use realm_core::{HeroDefId, UnitId};
+use realm_core::{HeroDefId, MachineKind, UnitId};
 
 /// What the battle is drawn with.
 #[derive(Clone, Copy)]
@@ -55,11 +55,19 @@ pub struct Figure<'a> {
     pub large: bool,
     /// Width of a hex, which sets the creature's size.
     pub hex_width: f32,
+    /// Set for a war machine, which is drawn rather than painted.
+    pub machine: Option<MachineKind>,
 }
 
 impl Figure<'_> {
     /// Draws the creature with its foot point on `foot`.
     pub fn draw(&self, pictures: Pictures, foot: Vec2, effect: Effect) {
+        if let Some(kind) = self.machine {
+            let height = self.hex_width * 0.95;
+            let mirrored = painted_flip(self.side);
+            fx::with(effect, || crate::machine_art::draw(kind, foot, height, mirrored));
+            return;
+        }
         match pictures.art.unit(self.id) {
             Some(sprite) => {
                 let height = creature_height(sprite.size(), self.hex_width, self.large);
@@ -78,6 +86,13 @@ impl Figure<'_> {
 /// A creature's head and shoulders inside the circle at `centre` of `radius`.
 pub fn creature_bust(pictures: Pictures, id: &UnitId, side: Side, centre: Vec2, radius: f32) {
     let clip = Effect::clipped(centre, radius);
+    if let Some(kind) = machine_of(id) {
+        let foot = centre + vec2(0.0, radius * 0.62);
+        fx::with(clip, || {
+            crate::machine_art::draw(kind, foot, radius * 1.5, painted_flip(side));
+        });
+        return;
+    }
     match pictures.art.unit(id) {
         Some(sprite) => {
             let flip = painted_flip(side);
@@ -98,6 +113,13 @@ pub fn creature_bust(pictures: Pictures, id: &UnitId, side: Side, centre: Vec2, 
         }
         None => stand_in(centre + vec2(0.0, radius * 0.72), radius * 1.6, clip),
     }
+}
+
+/// The machine a battle unit id names, for pictures that only have the id.
+fn machine_of(id: &UnitId) -> Option<MachineKind> {
+    MachineKind::ALL
+        .into_iter()
+        .find(|&k| &realm_combat::machine_stats(k).id == id)
 }
 
 /// A square portrait filling the circle at `centre` of `radius`.

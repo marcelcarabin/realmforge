@@ -284,7 +284,7 @@ fn champion_of(battle: &Battle, side: Side) -> Option<UnitId> {
     battle
         .stacks()
         .iter()
-        .filter(|s| s.side == side)
+        .filter(|s| s.side == side && !s.is_machine())
         .max_by_key(|s| (s.stats.tier, s.initial_count))
         .map(|s| s.stats.id.clone())
 }

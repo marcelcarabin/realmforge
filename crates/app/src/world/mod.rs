@@ -164,6 +164,11 @@ pub fn pointer() -> Vec2 {
     inspect::pointer()
 }
 
+/// Opens the town's Forge Yard tab (for the self-check demos).
+pub fn open_forge(town: realm_core::TownId) {
+    STATE.with_borrow_mut(|state| state.town = town::TownState::forging(town));
+}
+
 /// Draws and handles input for every screen except `Screen::Battle`, one frame.
 pub fn frame(app: &mut App) {
     STATE.with_borrow_mut(|state| draw_frame(app, state));

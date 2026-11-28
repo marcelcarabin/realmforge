@@ -3,11 +3,13 @@
 use crate::field::{
     from_offset, random_obstacles, to_offset, wall_hexes, CLEARED_FOR_WALLS, WIDTH,
 };
+use crate::luck::{clamp_luck, clamp_morale};
+use crate::machines::{machine_hex, machine_stats};
 use crate::state::{Battle, BattleStack, HeroState, Side, StackId};
 use crate::UnitLookup;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use realm_core::{Ability, Army, Attributes, SpellDef, UnitId};
+use realm_core::{Ability, Army, Attributes, MachineKind, SpellDef, UnitId};
 use std::collections::VecDeque;
 
 /// The hero leading one side.
@@ -35,6 +37,12 @@ pub struct CreatureBonus {
 pub struct SideSetup {
     pub army: Army,
     pub hero: Option<HeroSetup>,
+    /// Morale of every creature stack, clamped to -3..=3.
+    pub morale: i32,
+    /// Luck of every creature stack, clamped to 0..=3.
+    pub luck: i32,
+    /// War machines deployed at the side's back edge; duplicates are ignored.
+    pub machines: Vec<MachineKind>,
 }
 
 /// Why a battle could not be built.
@@ -76,6 +84,7 @@ impl Battle {
         let obstacles = random_obstacles(&mut rng);
         let mut stacks = Vec::new();
         let mut heroes = [None, None];
+        let mut machines = Vec::new();
         for (side, setup) in [(Side::Attacker, attacker), (Side::Defender, defender)] {
             let before = stacks.len();
             for (slot, entry) in setup.army.slots.iter().enumerate() {
@@ -121,17 +130,52 @@ impl Battle {
                     waited: false,
                     retaliated: false,
                     regenerated: false,
+                    morale: clamp_morale(setup.morale),
+                    luck: clamp_luck(setup.luck),
+                    machine: None,
+                    morale_checked: false,
                 });
             }
             if stacks.len() == before {
                 return Err(SetupError::EmptyArmy(side));
             }
+            let mut kinds = setup.machines.clone();
+            kinds.sort();
+            kinds.dedup();
+            machines.extend(kinds.into_iter().map(|k| (side, k)));
             heroes[side.index()] = setup.hero.map(|h| HeroState {
                 attributes: h.attributes,
                 focus: h.focus,
                 spells: h.spells,
                 has_cast: false,
             });
+        }
+        // Machines come after every creature stack, so creature ids follow army slots.
+        for (side, kind) in machines {
+            {
+                let stats = machine_stats(kind);
+                stacks.push(BattleStack {
+                    id: StackId(stacks.len()),
+                    side,
+                    slot: 0,
+                    count: 1,
+                    initial_count: 1,
+                    top_hp: stats.hit_points,
+                    position: machine_hex(kind, side),
+                    shots_left: stats.shots,
+                    stats,
+                    buffs: Vec::new(),
+                    stunned: false,
+                    defending: false,
+                    waited: false,
+                    retaliated: false,
+                    regenerated: false,
+                    morale: 0,
+                    luck: 0,
+                    machine: Some(kind),
+                    morale_checked: false,
+                });
+            }
         }
         let mut battle = Battle {
             stacks,

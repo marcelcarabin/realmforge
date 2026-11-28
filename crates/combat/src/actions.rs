@@ -10,7 +10,7 @@
 
 use crate::event::{AttackKind, BattleEvent};
 use crate::state::{Battle, Ending, StackId};
-use realm_core::{Ability, Hex, SpellId};
+use realm_core::{Ability, Hex, MachineKind, SpellId};
 use serde::{Deserialize, Serialize};
 
 /// What a spell is aimed at; must match the spell's [`realm_core::SpellTarget`].
@@ -133,7 +133,7 @@ impl Battle {
                     return Err(ActionError::Unreachable);
                 }
                 self.move_stack(id, to, &mut events);
-                self.advance_turn(&mut events);
+                self.end_turn(id, &mut events);
             }
             Action::Attack { target, from } => {
                 let victim = self.enemy_of(id, target)?;
@@ -155,7 +155,10 @@ impl Battle {
                     return Err(ActionError::CannotShoot);
                 }
                 let half = self.shot_is_weakened(stack, victim);
-                self.stacks[id.0].shots_left -= 1;
+                // A quiver wagon keeps every shooter on its side supplied.
+                if !self.has_machine(side, MachineKind::QuiverWagon) {
+                    self.stacks[id.0].shots_left -= 1;
+                }
                 self.strike(id, target, AttackKind::Shot, half, &mut events);
                 self.end_attack(id, &mut events);
             }
@@ -171,7 +174,7 @@ impl Battle {
             Action::Defend => {
                 self.stacks[id.0].defending = true;
                 events.push(BattleEvent::Defended { stack: id });
-                self.advance_turn(&mut events);
+                self.end_turn(id, &mut events);
             }
             Action::Cast { spell, target } => {
                 self.cast(side, &spell, target, &mut events)?;
@@ -217,6 +220,7 @@ impl Battle {
         }
         let defender = &self.stacks[target.0];
         let answers = defender.alive()
+            && !defender.is_machine()
             && !self.stacks[id.0].stats.has(Ability::Unanswerable)
             && (!defender.retaliated || defender.stats.has(Ability::Vigilant));
         if answers {
@@ -241,7 +245,7 @@ impl Battle {
             .map(|s| s.id)
     }
 
-    fn strike(
+    pub(crate) fn strike(
         &mut self,
         attacker: StackId,
         target: StackId,
@@ -249,7 +253,11 @@ impl Battle {
         half: bool,
         events: &mut Vec<BattleEvent>,
     ) {
-        let damage = self.roll_damage(attacker.0, target.0, half);
+        let mut damage = self.roll_damage(attacker.0, target.0, half);
+        if self.lucky(attacker) {
+            damage = damage.saturating_mul(2);
+            events.push(BattleEvent::LuckyStrike { stack: attacker });
+        }
         events.push(BattleEvent::Attacked {
             attacker,
             target,
@@ -275,7 +283,7 @@ impl Battle {
         // A single blow cannot wipe out both sides: retaliation needs a living defender.
         self.check_elimination(self.stacks[actor.0].side, events);
         if self.outcome.is_none() {
-            self.advance_turn(events);
+            self.end_turn(actor, events);
         }
     }
 }

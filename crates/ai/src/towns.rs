@@ -4,7 +4,9 @@ use crate::strength::{army_strength, stack_strength};
 use crate::targets::main_hero;
 use crate::threats::Threats;
 use realm_content::{BuildingDef, BuildingEffect, Content};
-use realm_core::{Army, BuildingId, HeroId, PlayerId, ResourceKind, Resources, TownId, UnitId};
+use realm_core::{
+    Army, BuildingId, HeroId, MachineKind, PlayerId, ResourceKind, Resources, TownId, UnitId,
+};
 use realm_game::GameSession;
 use realm_town::Town;
 
@@ -55,6 +57,38 @@ pub(crate) fn manage(session: &mut GameSession, town: TownId, threats: &Threats)
     recruit(session, town, false);
     gather(session, town);
     crate::upgrades::upgrade_troops(session, town);
+    buy_machines(session, town);
+}
+
+/// War machines are bought only with gold this far beyond their price.
+const MACHINES_ABOVE_GOLD: i64 = 8000;
+
+/// A rich player equips the hero standing in a town with a Forge Yard: the Thornbow first,
+/// then the tent, and the wagon only for an army with shooters.
+fn buy_machines(session: &mut GameSession, town: TownId) {
+    let Some(hero) = visitor(session, town) else {
+        return;
+    };
+    for kind in session.machines_for_sale(town, hero) {
+        let gold = session.current_player().resources.gold;
+        if gold < kind.cost() + MACHINES_ABOVE_GOLD {
+            return;
+        }
+        if kind == MachineKind::QuiverWagon && !has_shooters(session, hero) {
+            continue;
+        }
+        // `machines_for_sale` only lists what the hero may buy; a refusal changes nothing.
+        let _ = session.buy_machine(hero, kind);
+    }
+}
+
+fn has_shooters(session: &GameSession, hero: HeroId) -> bool {
+    session.world.hero(hero).is_some_and(|h| {
+        h.army
+            .stacks()
+            .filter_map(|s| session.content.unit(&s.unit))
+            .any(|u| u.shots > 0)
+    })
 }
 
 /// How many heroes the player should have, given its gold. One whenever it can pay, two
@@ -386,6 +420,7 @@ fn priority(building: &BuildingDef) -> (u8, i64) {
         BuildingEffect::Tavern => (4, 0),
         BuildingEffect::SpellGuild { level } => (5, i64::from(level)),
         BuildingEffect::Market => (6, 0),
+        BuildingEffect::ForgeYard => (7, 0),
     }
 }
 

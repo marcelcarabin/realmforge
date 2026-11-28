@@ -36,6 +36,7 @@ pub fn hero(id: u32, owner: u8, at: Tile) -> Hero {
         chest: None,
         perk: None,
         cast_today: Vec::new(),
+        machines: Vec::new(),
     }
 }
 

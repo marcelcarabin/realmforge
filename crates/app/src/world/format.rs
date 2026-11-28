@@ -61,6 +61,7 @@ pub fn error_text(content: &Content, error: &GameError) -> String {
         },
         GameError::Setup(why) => sentence(why),
         GameError::Transfer(why) => sentence(why),
+        GameError::Machine(why) => sentence(why),
         other => sentence(&other.to_string()),
     }
 }

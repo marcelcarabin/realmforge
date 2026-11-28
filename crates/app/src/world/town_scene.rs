@@ -53,7 +53,8 @@ pub fn plot_key(effect: &BuildingEffect) -> Option<String> {
         BuildingEffect::Fort { .. } => "fort".into(),
         BuildingEffect::Market => "market".into(),
         BuildingEffect::Tavern => "tavern".into(),
-        BuildingEffect::DwellingUpgrade { .. } => return None,
+        // The Forge Yard has no painted plot of its own yet.
+        BuildingEffect::DwellingUpgrade { .. } | BuildingEffect::ForgeYard => return None,
     })
 }
 

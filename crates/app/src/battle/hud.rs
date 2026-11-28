@@ -58,6 +58,11 @@ fn header(view: &View) {
         };
         boss(vec2(boss_x, middle), 14.0 * u, color, u);
         name_pen.shadowed(line, name_x, middle + 11.0 * u, skin::IVORY);
+        // Plates run outwards from the name, towards the middle of the bar.
+        let mut edge = match side {
+            Side::Attacker => name_x + width,
+            Side::Defender => name_x,
+        };
         if let Some(focus) = view.battle.focus(side) {
             let pen = Pen::new(pictures.fonts, Face::Body, 18.0 * u);
             let label = format!("Focus {focus}");
@@ -65,6 +70,10 @@ fn header(view: &View) {
             let x = match side {
                 Side::Attacker => name_x + width + 18.0 * u,
                 Side::Defender => name_x - 18.0 * u - w,
+            };
+            edge = match side {
+                Side::Attacker => x + w,
+                Side::Defender => x,
             };
             let plate = Rect::new(x, middle - 14.0 * u, w, 28.0 * u);
             skin::lacquer(plate, 12.0 * u, u, skin::BRASS);
@@ -76,6 +85,7 @@ fn header(view: &View) {
             );
             pen.shadowed(&label, plate.x + 25.0 * u, middle + 6.0 * u, skin::IVORY);
         }
+        spirit_plate(view, side, edge, middle);
     }
     let middle = area.x + area.w * 0.5;
     let turn = match view.active() {
@@ -113,6 +123,34 @@ fn header(view: &View) {
             skin::BRASS_DEEP,
         );
     }
+}
+
+/// Morale and luck of a side's creatures (they all share them), on a plate beside `edge`.
+fn spirit_plate(view: &View, side: Side, edge: f32, middle: f32) {
+    let u = view.screen.unit;
+    let Some(first) = view
+        .battle
+        .stacks()
+        .iter()
+        .find(|s| s.side == side && !s.is_machine())
+    else {
+        return;
+    };
+    let pen = Pen::new(view.pictures.fonts, Face::Body, 18.0 * u);
+    let label = format!("Morale {}   Luck {}", signed(first.morale), signed(first.luck));
+    let w = pen.width(&label) + 24.0 * u;
+    let x = match side {
+        Side::Attacker => edge + 12.0 * u,
+        Side::Defender => edge - 12.0 * u - w,
+    };
+    let plate = Rect::new(x, middle - 14.0 * u, w, 28.0 * u);
+    let tint = match first.morale.signum() {
+        1 => rgb(150, 220, 120),
+        -1 => rgb(240, 130, 110),
+        _ => skin::IVORY,
+    };
+    skin::lacquer(plate, 12.0 * u, u, skin::BRASS);
+    pen.shadowed(&label, plate.x + 12.0 * u, middle + 6.0 * u, tint);
 }
 
 /// One entry of the turn order: the creature's head in a ring of its owner's colour, with
@@ -292,9 +330,23 @@ fn stack_lines(view: &View, stack: &BattleStack) -> (String, String, Vec<(&'stat
         ("Damage", format!("{}-{}", s.damage_min, s.damage_max)),
         ("Speed", stack.speed().to_string()),
     ];
-    if s.has(realm_core::Ability::Ranged) {
-        numbers.push(("Shots", stack.shots_left.to_string()));
+    if let Some(kind) = stack.machine {
+        // A machine's work is its whole description.
+        let numbers = vec![
+            ("Health", format!("{}/{}", stack.top_hp, s.hit_points)),
+            ("Defense", s.defense.to_string()),
+        ];
+        return (stack_label(view.battle, stack.id, view.names), kind.effect().to_owned(), numbers);
     }
+    if s.has(realm_core::Ability::Ranged) {
+        let supplied = view
+            .battle
+            .has_machine(stack.side, realm_core::MachineKind::QuiverWagon);
+        let shots = if supplied { "no end".to_owned() } else { stack.shots_left.to_string() };
+        numbers.push(("Shots", shots));
+    }
+    numbers.push(("Morale", signed(stack.morale)));
+    numbers.push(("Luck", signed(stack.luck)));
     let mut traits: Vec<String> = s.abilities.iter().map(|a| format!("{a:?}")).collect();
     traits.extend(stack.buffs.iter().map(|b| {
         format!(
@@ -311,6 +363,15 @@ fn stack_lines(view: &View, stack: &BattleStack) -> (String, String, Vec<(&'stat
         traits.push("stunned".to_owned());
     }
     (name, traits.join(", "), numbers)
+}
+
+/// "+2", "-1", "0".
+pub fn signed(n: i32) -> String {
+    if n == 0 {
+        "0".to_owned()
+    } else {
+        format!("{n:+}")
+    }
 }
 
 fn hint(view: &View) -> String {

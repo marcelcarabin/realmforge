@@ -359,6 +359,10 @@ pub struct Bonus {
     pub movement: i32,
     /// Extra gold each day.
     pub gold: i64,
+    /// Battle morale for the hero's creatures (chance of an extra action or a lost turn).
+    pub morale: i32,
+    /// Battle luck for the hero's creatures (chance of a blow doing double damage).
+    pub luck: i32,
 }
 
 impl AddAssign for Bonus {
@@ -369,8 +373,57 @@ impl AddAssign for Bonus {
         self.lore += o.lore;
         self.movement += o.movement;
         self.gold += o.gold;
+        self.morale += o.morale;
+        self.luck += o.luck;
     }
 }
+
+/// A battlefield engine a hero can buy and take into battle. It stands at its side's back
+/// edge, never moves, and can be destroyed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum MachineKind {
+    /// A heavy crossbow on a frame: shoots the enemy once each round.
+    Thornbow,
+    /// Patches up the side's front creature stack each round.
+    MendersTent,
+    /// Carries spare arrows and stones: the side's shooters never run out of shots.
+    QuiverWagon,
+}
+
+impl MachineKind {
+    pub const ALL: [MachineKind; 3] = [Self::Thornbow, Self::MendersTent, Self::QuiverWagon];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Thornbow => "Thornbow",
+            Self::MendersTent => "Mender's Tent",
+            Self::QuiverWagon => "Quiver Wagon",
+        }
+    }
+
+    /// What it does, for the UI.
+    pub fn effect(self) -> &'static str {
+        match self {
+            Self::Thornbow => "Shoots an enemy stack each round",
+            Self::MendersTent => "Heals the front stack each round",
+            Self::QuiverWagon => "Shooters never run out of shots",
+        }
+    }
+
+    /// Price in gold.
+    pub fn cost(self) -> i64 {
+        match self {
+            Self::Thornbow => 1500,
+            Self::MendersTent => 1000,
+            Self::QuiverWagon => 750,
+        }
+    }
+}
+
+/// Lowest and highest battle morale.
+pub const MORALE_RANGE: (i32, i32) = (-3, 3);
+/// Highest battle luck (luck is never negative).
+pub const MAX_LUCK: i32 = 3;
 
 /// A treasure as content defines it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -443,11 +496,11 @@ impl SkillKind {
     /// What one rank does, for the UI.
     pub fn effect(self) -> &'static str {
         match self {
-            Self::Swordcraft => "+1 Might",
+            Self::Swordcraft => "+1 Might; +1 morale at rank 3",
             Self::Bulwark => "+1 Ward",
             Self::Sorcery => "+1 Arcana",
             Self::Pathfinding => "+150 movement a day",
-            Self::Scouting => "+2 sight on the map",
+            Self::Scouting => "+2 sight on the map; +1 luck from rank 2",
             Self::Estates => "+250 gold a day",
             Self::Mysticism => "+2 focus a day",
             Self::Learning => "+15% experience",
@@ -458,12 +511,13 @@ impl SkillKind {
     pub fn bonus(self, rank: u8) -> Bonus {
         let r = i32::from(rank);
         match self {
-            Self::Swordcraft => Bonus { might: r, ..Bonus::default() },
+            Self::Swordcraft => Bonus { might: r, morale: i32::from(rank >= 3), ..Bonus::default() },
             Self::Bulwark => Bonus { ward: r, ..Bonus::default() },
             Self::Sorcery => Bonus { arcana: r, ..Bonus::default() },
             Self::Pathfinding => Bonus { movement: 150 * r, ..Bonus::default() },
             Self::Estates => Bonus { gold: 250 * i64::from(rank), ..Bonus::default() },
-            Self::Scouting | Self::Mysticism | Self::Learning => Bonus::default(),
+            Self::Scouting => Bonus { luck: i32::from(rank >= 2), ..Bonus::default() },
+            Self::Mysticism | Self::Learning => Bonus::default(),
         }
     }
 }
@@ -509,6 +563,9 @@ pub struct Hero {
     /// Adventure-map spells cast since the owner's turn began: each once a day.
     #[serde(default)]
     pub cast_today: Vec<SpellId>,
+    /// War machines the hero brings to battle, at most one of each kind.
+    #[serde(default)]
+    pub machines: Vec<MachineKind>,
 }
 
 impl Hero {
@@ -654,6 +711,7 @@ mod tests {
             chest: None,
             perk: Some(Perk::Gold(100)),
             cast_today: Vec::new(),
+            machines: Vec::new(),
         };
         assert!(h.learn(SkillKind::Swordcraft));
         assert!(h.learn(SkillKind::Swordcraft));

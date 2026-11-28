@@ -1,7 +1,7 @@
 //! Battle state and read-only queries.
 
 use rand_chacha::ChaCha8Rng;
-use realm_core::{Ability, Army, Attributes, Hex, SpellDef, SpellId, UnitStats};
+use realm_core::{Ability, Army, Attributes, Hex, MachineKind, SpellDef, SpellId, UnitStats};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -82,12 +82,26 @@ pub struct BattleStack {
     pub waited: bool,
     pub retaliated: bool,
     pub(crate) regenerated: bool,
+    /// -3..=3: positive gives a chance of an extra action after acting, negative a chance of
+    /// losing the turn. Each chance is `|morale|` in 24, checked once per round.
+    pub morale: i32,
+    /// 0..=3: each blow has a `luck` in 24 chance of doing double damage.
+    pub luck: i32,
+    /// Set for a war machine; machines never take turns and do not count as creatures.
+    pub machine: Option<MachineKind>,
+    /// Morale has already been tried this round.
+    pub(crate) morale_checked: bool,
 }
 
 impl BattleStack {
     /// True while at least one creature lives.
     pub fn alive(&self) -> bool {
         self.count > 0
+    }
+
+    /// True for a war machine.
+    pub fn is_machine(&self) -> bool {
+        self.machine.is_some()
     }
 
     /// Hexes covered when the front is at `front`. Large creatures also cover the hex behind
@@ -181,6 +195,9 @@ pub struct BattleOutcome {
     pub survivors: [Army; 2],
     /// For the winner: total hit points of the loser's creatures that died.
     pub experience: u64,
+    /// War machines still standing per side ([`Side::index`]).
+    #[serde(default)]
+    pub machines_left: [Vec<MachineKind>; 2],
     /// Focus each hero has left; `None` for a side without a hero.
     pub focus_left: [Option<i32>; 2],
 }
@@ -274,6 +291,16 @@ impl Battle {
         self.stacks
             .iter()
             .filter(move |s| s.side == side && s.alive())
+    }
+
+    /// Living creature stacks of a side, war machines left out.
+    pub(crate) fn creatures(&self, side: Side) -> impl Iterator<Item = &BattleStack> {
+        self.living(side).filter(|s| !s.is_machine())
+    }
+
+    /// True if `side` has this war machine standing.
+    pub fn has_machine(&self, side: Side, kind: MachineKind) -> bool {
+        self.living(side).any(|s| s.machine == Some(kind))
     }
 
     pub(crate) fn has_adjacent_enemy(&self, stack: &BattleStack) -> bool {

@@ -87,6 +87,10 @@ fn duration(event: &BattleEvent) -> f32 {
         BattleEvent::SpellCast { .. } => 0.45,
         BattleEvent::Retreated { .. } => 0.4,
         BattleEvent::Attacked { .. } => 0.3,
+        // Long enough for the label to be read before the next step moves things on.
+        BattleEvent::Spirited { .. } | BattleEvent::Shaken { .. } => 0.45,
+        BattleEvent::LuckyStrike { .. } => 0.3,
+        BattleEvent::MachineWorked { .. } => 0.2,
         BattleEvent::Damaged { .. } => 0.3,
         BattleEvent::RoundStarted { .. }
         | BattleEvent::Healed { .. }
@@ -245,6 +249,11 @@ impl Animator {
             }
             BattleEvent::Waited { stack } => self.float(stack, "Waits".into(), Tone::Info),
             BattleEvent::Defended { stack } => self.float(stack, "Defends".into(), Tone::Info),
+            BattleEvent::Spirited { stack } => self.float(stack, "Spirited!".into(), Tone::Help),
+            BattleEvent::Shaken { stack } => self.float(stack, "Shaken".into(), Tone::Harm),
+            BattleEvent::LuckyStrike { stack } => {
+                self.float(stack, "Lucky strike!".into(), Tone::Help)
+            }
             _ => {}
         }
     }

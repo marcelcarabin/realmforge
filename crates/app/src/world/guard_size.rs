@@ -114,6 +114,7 @@ mod tests {
             skill_offers: vec![],
             chest: None,
             cast_today: Default::default(),
+            machines: Vec::new(),
             perk: None,
         };
         for _ in 0..scouting {

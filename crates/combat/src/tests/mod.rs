@@ -3,6 +3,8 @@
 mod ai;
 mod combat;
 mod fort;
+mod machines;
+mod morale;
 mod setup;
 mod spells;
 mod turns;
@@ -56,7 +58,11 @@ pub(crate) fn side(stacks: &[(&UnitStats, u32)], hero: Option<HeroSetup>) -> Sid
             count: *count,
         });
     }
-    SideSetup { army, hero }
+    SideSetup {
+        army,
+        hero,
+        ..SideSetup::default()
+    }
 }
 
 pub(crate) fn lookup(stats: &[&UnitStats]) -> Units {

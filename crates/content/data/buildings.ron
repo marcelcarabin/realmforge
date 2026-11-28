@@ -43,6 +43,14 @@
         effect: Market,
     ),
     (
+        id: "common.forge_yard",
+        name: "Forge Yard",
+        faction: None,
+        cost: (gold: 800, timber: 5, stone: 5),
+        requires: ["common.fort"],
+        effect: ForgeYard,
+    ),
+    (
         id: "common.tavern",
         name: "Drover's Tavern",
         faction: None,

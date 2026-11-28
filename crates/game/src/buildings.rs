@@ -100,6 +100,12 @@ impl GameSession {
         .unwrap_or(0)
     }
 
+    /// True if the town has a Forge Yard, where heroes buy war machines.
+    pub fn has_forge_yard(&self, town: TownId) -> bool {
+        self.best_effect(town, |e| (e == BuildingEffect::ForgeYard).then_some(()))
+            .is_some()
+    }
+
     /// The highest value `pick` finds among the town's buildings.
     fn best_effect<T: Ord>(
         &self,

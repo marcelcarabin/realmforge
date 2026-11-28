@@ -1,5 +1,6 @@
 // Treasures heroes find in chests and win from guards. Rarity 1 (common) to 3 (rare).
-// A bonus adds to might, ward, arcana, lore, daily movement or daily gold while carried.
+// A bonus adds to might, ward, arcana, lore, daily movement, daily gold, battle morale or
+// battle luck while carried.
 [
     (id: "tin_gorget", name: "Tin Gorget", rarity: 1, bonus: (ward: 1),
      description: "A dented throat-guard that has turned more blades than it looks."),
@@ -11,9 +12,9 @@
      description: "Whoever writes with it remembers what they wrote."),
     (id: "drovers_boots", name: "Drover's Boots", rarity: 1, bonus: (movement: 200),
      description: "Broken in by a lifetime of cattle roads."),
-    (id: "copper_tithe_box", name: "Copper Tithe Box", rarity: 1, bonus: (gold: 200),
+    (id: "copper_tithe_box", name: "Copper Tithe Box", rarity: 1, bonus: (gold: 150, luck: 1),
      description: "Somehow there is always a little more in it by morning."),
-    (id: "ember_signet", name: "Ember Signet", rarity: 2, bonus: (might: 2),
+    (id: "ember_signet", name: "Ember Signet", rarity: 2, bonus: (might: 1, morale: 1),
      description: "A ring with a coal that never cools. Soldiers follow its glow."),
     (id: "saltglass_buckler", name: "Saltglass Buckler", rarity: 2, bonus: (ward: 2),
      description: "Fused from storm-beach sand. Arrows skid off its milky face."),
@@ -25,11 +26,11 @@
      description: "Every debt in three provinces, owed to whoever holds it."),
     (id: "thornbound_grimoire", name: "Thornbound Grimoire", rarity: 2, bonus: (arcana: 2),
      description: "The briars on its cover tighten when it is opened by the wrong hand."),
-    (id: "crown_of_cinders", name: "Crown of Cinders", rarity: 3, bonus: (might: 2, ward: 2),
+    (id: "crown_of_cinders", name: "Crown of Cinders", rarity: 3, bonus: (might: 2, ward: 2, morale: 1),
      description: "Worn by a warlord whose name burned away with his keep."),
     (id: "tidecallers_conch", name: "Tidecaller's Conch", rarity: 3, bonus: (arcana: 3, lore: 1),
      description: "Hold it to your ear and hear spells instead of the sea."),
-    (id: "sevenleague_saddle", name: "Seven-league Saddle", rarity: 3, bonus: (movement: 500, ward: 1),
+    (id: "sevenleague_saddle", name: "Seven-league Saddle", rarity: 3, bonus: (movement: 500, luck: 1),
      description: "No horse tires under it, and no road seems long."),
     (id: "heart_of_the_mountain", name: "Heart of the Mountain", rarity: 3, bonus: (ward: 3, gold: 250),
      description: "A fist of raw ore that beats, very slowly, like a heart."),

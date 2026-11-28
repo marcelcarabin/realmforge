@@ -3,6 +3,7 @@
 //! Pure logic (no rendering, no file I/O): the app saves the JSON this crate produces.
 
 mod buildings;
+pub mod machines;
 pub mod difficulty;
 mod orders;
 pub mod events;

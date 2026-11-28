@@ -1,7 +1,7 @@
 //! The battle screen's words: log lines, damage estimates and casualty lists.
 
 use realm_combat::{Action, AttackKind, Battle, BattleEvent, BuffKind, Side, StackId};
-use realm_core::SpellId;
+use realm_core::{MachineKind, SpellId};
 
 /// What each side is called, indexed by [`Side::index`].
 #[derive(Clone, Debug, Default)]
@@ -93,6 +93,21 @@ pub fn describe(event: &BattleEvent, battle: &Battle, names: &Names) -> String {
         BattleEvent::Waited { stack } => format!("{} waits", who(stack)),
         BattleEvent::Defended { stack } => format!("{} takes a defensive stance", who(stack)),
         BattleEvent::Retreated { side } => format!("{} retreats", names.side(*side)),
+        BattleEvent::Spirited { stack } => {
+            format!("{} is spirited and acts again", who(stack))
+        }
+        BattleEvent::Shaken { stack } => format!("{} is shaken and loses its turn", who(stack)),
+        BattleEvent::LuckyStrike { stack } => {
+            format!("Lucky strike! {} hits for double damage", who(stack))
+        }
+        BattleEvent::MachineWorked { stack } => {
+            let work = match battle.stack(*stack).and_then(|s| s.machine) {
+                Some(MachineKind::Thornbow) => "looses a bolt",
+                Some(MachineKind::MendersTent) => "tends the wounded",
+                _ => "is at work",
+            };
+            format!("{} {work}", who(stack))
+        }
         BattleEvent::BattleEnded { winner, .. } => {
             format!("The battle goes to {}", names.side(*winner))
         }
@@ -163,11 +178,16 @@ pub fn casualties(battle: &Battle, side: Side) -> Vec<Loss> {
         .iter()
         .filter(|s| s.side == side)
         .map(|s| {
-            let left = survivors
-                .slots
-                .get(s.slot)
-                .and_then(Option::as_ref)
-                .map_or(0, |x| x.count);
+            let left = if s.is_machine() {
+                // Machines are not in the army: standing or wrecked is all there is.
+                u32::from(s.alive())
+            } else {
+                survivors
+                    .slots
+                    .get(s.slot)
+                    .and_then(Option::as_ref)
+                    .map_or(0, |x| x.count)
+            };
             Loss {
                 name: s.stats.name.clone(),
                 lost: s.initial_count.saturating_sub(left),
