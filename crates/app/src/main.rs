@@ -51,6 +51,8 @@ async fn main() {
     //   REALMFORGE_DEMO=mapspells-cast  the same hero after casting far sight and a tailwind
     //   REALMFORGE_DEMO=machines|machines-auto  a battle with all three war machines and
     //                                           morale and luck; -auto lets the computer play
+    //   REALMFORGE_DEMO=battlefx  the computer plays a battle with spells, shooters and war
+    //                             machines, so its effects and blows play out on screen
     //   REALMFORGE_DEMO=forge  a town with a Forge Yard and a hero to equip
     //   REALMFORGE_DEMO=shipyard|sail-shore|sail  a shipyard in town; a hero beside its new boat;
     //                                           the hero at sea with a course set for an island
@@ -516,10 +518,19 @@ mod demo {
                     h.chest = Some(1000);
                 }
             }
-            "battle" | "aim" | "brief" | "quick" | "inspect_battle" | "machines" | "machines-auto" => {
+            "battle" | "aim" | "brief" | "quick" | "inspect_battle" | "machines" | "machines-auto" | "battlefx" => {
                 let hero = s.world.heroes.iter().find(|h| h.owner == me).map(|h| h.id).ok_or(GameError::UnknownHero)?;
-                if which.starts_with("machines") {
+                if which.starts_with("machines") || which == "battlefx" {
                     equip_for_war(&mut s, hero);
+                }
+                if which == "battlefx" {
+                    // Spells of fire, water, thorns and growth, so every kind of effect shows.
+                    if let Some(h) = s.world.hero_mut(hero) {
+                        h.spells = ["ember_spark", "undertow", "thorn_snare", "tidal_salve", "cinder_surge"]
+                            .into_iter()
+                            .map(realm_core::SpellId::new)
+                            .collect();
+                    }
                 }
                 let pos = s.world.hero(hero).map(|h| h.position).ok_or(GameError::UnknownHero)?;
                 let mut guards: Vec<Tile> = s.world.objects.iter().filter(|(_, o)| matches!(o, MapObject::Guard { .. })).map(|(t, _)| *t).collect();
@@ -532,7 +543,7 @@ mod demo {
                     if s.battle.is_some() {
                         app.screen = if which == "brief" { Screen::Adventure } else { Screen::Battle };
                         app.quick_battle = which == "quick";
-                        if which == "machines-auto" {
+                        if which == "machines-auto" || which == "battlefx" {
                             if let Some(pending) = s.battle.as_mut() {
                                 pending.human = [false, false];
                             }

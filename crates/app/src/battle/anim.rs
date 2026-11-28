@@ -4,9 +4,10 @@
 //! which only change when the event that changes them is played.
 
 use super::layout::HexLayout;
+use super::particles::BURST_SECONDS;
 use macroquad::math::Vec2;
-use realm_combat::{Battle, BattleEvent, StackId};
-use realm_core::Hex;
+use realm_combat::{Battle, BattleEvent, Side, StackId};
+use realm_core::{Hex, SpellId};
 use std::collections::VecDeque;
 
 /// A stack as currently shown.
@@ -67,6 +68,26 @@ pub struct Floating {
 /// How long a floating label lasts, in seconds.
 pub const FLOAT_SECONDS: f32 = 1.2;
 
+/// A spell's effect shown on one stack it landed on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Burst {
+    /// The hex of the stack.
+    pub at: Hex,
+    /// The caster's side and the spell, to look up how it appears.
+    pub side: Side,
+    pub spell: SpellId,
+    /// Varies from one burst to the next, so that their particles differ.
+    pub seed: u32,
+    age: f32,
+}
+
+impl Burst {
+    /// 0 when the effect lands, 1 when it has faded.
+    pub fn progress(&self) -> f32 {
+        (self.age / BURST_SECONDS).clamp(0.0, 1.0)
+    }
+}
+
 /// The playback queue.
 #[derive(Debug, Default)]
 pub struct Animator {
@@ -77,6 +98,11 @@ pub struct Animator {
     queue: VecDeque<BattleEvent>,
     current: Option<Playing>,
     floats: Vec<Floating>,
+    /// The spell being cast: its effects that follow land on their stacks as bursts.
+    casting: Option<(Side, SpellId)>,
+    bursts: Vec<Burst>,
+    /// How many bursts have been made, for their seeds.
+    made: u32,
 }
 
 /// Seconds each event stays on screen.
@@ -179,6 +205,10 @@ impl Animator {
             float.age += seconds;
         }
         self.floats.retain(|f| f.age < FLOAT_SECONDS);
+        for burst in &mut self.bursts {
+            burst.age += seconds;
+        }
+        self.bursts.retain(|b| b.age < BURST_SECONDS);
         let started = self.advance(seconds);
         if self.idle() {
             self.views = snapshot(battle);
@@ -219,8 +249,50 @@ impl Animator {
         started
     }
 
+    /// Turns the effects of a spell being cast into bursts on the stacks they land on. Any other
+    /// event ends the cast, except a death, which can come between the effects of one spell.
+    fn cast(&mut self, event: &BattleEvent) {
+        if let BattleEvent::SpellCast { side, spell } = event {
+            self.casting = Some((*side, spell.clone()));
+            return;
+        }
+        let lands_on = match *event {
+            BattleEvent::Damaged { stack, .. }
+            | BattleEvent::Healed { stack, .. }
+            | BattleEvent::BuffApplied { stack, .. }
+            | BattleEvent::Stunned { stack }
+            | BattleEvent::SpellResisted { stack } => Some(stack),
+            _ => None,
+        };
+        match (lands_on, self.casting.clone()) {
+            (Some(stack), Some((side, spell))) => self.burst(stack, side, spell),
+            (Some(_), None) => {}
+            (None, _) if matches!(event, BattleEvent::Died { .. }) => {}
+            (None, _) => self.casting = None,
+        }
+    }
+
+    fn burst(&mut self, stack: StackId, side: Side, spell: SpellId) {
+        if let Some(view) = self.views.get(stack.0) {
+            self.bursts.push(Burst {
+                at: view.position,
+                side,
+                spell,
+                seed: self.made,
+                age: 0.0,
+            });
+            self.made += 1;
+        }
+    }
+
+    /// The spell effects on screen.
+    pub fn bursts(&self) -> &[Burst] {
+        &self.bursts
+    }
+
     /// Changes that show as soon as an event starts.
     fn begin(&mut self, event: &BattleEvent) {
+        self.cast(event);
         match *event {
             BattleEvent::Battered { segment, damage, .. } => self.knock(segment, damage),
             BattleEvent::Breached { segment } => self.wall_float(segment, "Breach!".into(), Tone::Info),
@@ -347,6 +419,14 @@ impl Animator {
         Some(layout.center(view.position))
     }
 
+    /// How far a stack has sunk into the ground as it dies: 0 while alive, 1 when gone.
+    pub fn sinking(&self, id: StackId) -> f32 {
+        match &self.current {
+            Some(p) if p.event == (BattleEvent::Died { stack: id }) => p.progress(),
+            _ => 0.0,
+        }
+    }
+
     /// How red a stack shows: 1 as damage lands on it, fading to 0.
     pub fn flash(&self, id: StackId) -> f32 {
         match &self.current {
@@ -371,8 +451,8 @@ mod tests {
     use super::*;
     use crate::battle::testkit::*;
     use macroquad::math::Rect;
-    use realm_combat::{choose_action, Action};
-    use realm_core::{Ability, SpellTarget};
+    use realm_combat::{choose_action, Action, AttackKind, Side};
+    use realm_core::{Ability, SpellId, SpellTarget};
 
     fn layout() -> HexLayout {
         HexLayout::fit(Rect::new(0.0, 0.0, 1400.0, 700.0))
@@ -497,6 +577,75 @@ mod tests {
         assert!(animator.flash(StackId(0)) < early);
         animator.update(10.0, &b);
         assert_eq!(animator.flash(StackId(0)), 0.0);
+    }
+
+    #[test]
+    fn a_spell_leaves_a_burst_on_each_stack_it_lands_on() {
+        let b = skirmish();
+        let mut animator = Animator::new(&b);
+        animator.push(vec![
+            BattleEvent::SpellCast {
+                side: Side::Attacker,
+                spell: SpellId::new("bolt"),
+            },
+            BattleEvent::Damaged {
+                stack: StackId(1),
+                damage: 3,
+                killed: 0,
+            },
+        ]);
+        animator.update(0.01, &b);
+        assert!(animator.bursts().is_empty(), "the cast comes first");
+        animator.update(0.46, &b);
+        let bursts = animator.bursts();
+        assert_eq!(bursts.len(), 1);
+        assert_eq!(bursts[0].spell, SpellId::new("bolt"));
+        assert_eq!(bursts[0].side, Side::Attacker);
+        assert_eq!(Some(bursts[0].at), animator.view(StackId(1)).map(|v| v.position));
+        animator.update(10.0, &b);
+        assert!(animator.bursts().is_empty());
+    }
+
+    #[test]
+    fn a_blow_after_a_spell_makes_no_burst() {
+        let b = skirmish();
+        let mut animator = Animator::new(&b);
+        animator.push(vec![
+            BattleEvent::SpellCast {
+                side: Side::Attacker,
+                spell: SpellId::new("bolt"),
+            },
+            BattleEvent::Attacked {
+                attacker: StackId(0),
+                target: StackId(1),
+                kind: AttackKind::Melee,
+            },
+            BattleEvent::Damaged {
+                stack: StackId(1),
+                damage: 3,
+                killed: 0,
+            },
+        ]);
+        let mut ever = false;
+        while !animator.idle() {
+            animator.update(0.05, &b);
+            ever |= !animator.bursts().is_empty();
+        }
+        assert!(!ever, "only spell effects leave bursts");
+    }
+
+    #[test]
+    fn a_dying_stack_sinks_as_it_fades() {
+        let b = skirmish();
+        let mut animator = Animator::new(&b);
+        assert_eq!(animator.sinking(StackId(1)), 0.0);
+        animator.push(vec![BattleEvent::Died { stack: StackId(1) }]);
+        animator.update(0.1, &b);
+        let early = animator.sinking(StackId(1));
+        assert!(early > 0.0 && early < 1.0);
+        assert_eq!(animator.sinking(StackId(0)), 0.0);
+        animator.update(10.0, &b);
+        assert_eq!(animator.sinking(StackId(1)), 0.0);
     }
 
     #[test]
