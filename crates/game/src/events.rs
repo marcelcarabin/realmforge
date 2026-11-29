@@ -204,8 +204,13 @@ pub fn grown_guard(count: u32, percent: u32) -> u32 {
     (count + step).min(GUARD_CAP)
 }
 
-/// Chebyshev distance: the number of steps a hero needs, diagonals included.
-fn steps(a: Tile, b: Tile) -> i32 {
+/// Chebyshev distance within one layer: the number of steps a hero needs, diagonals
+/// included. Tiles on different layers are never near each other.
+fn steps(map: &realm_adventure::Map, a: Tile, b: Tile) -> i32 {
+    if map.layer_of(a) != map.layer_of(b) {
+        return i32::MAX;
+    }
+    let (a, b) = (map.local(a), map.local(b));
     (a.x - b.x).abs().max((a.y - b.y).abs())
 }
 
@@ -290,7 +295,7 @@ impl GameSession {
         for y in 0..map.height as i32 {
             for x in 0..map.width as i32 {
                 let at = Tile::new(x, y);
-                if map.passable(at) && !self.world.objects.contains_key(&at) && anchors.iter().all(|a| steps(*a, at) >= WANDERING_CLEARANCE) {
+                if map.passable(at) && !self.world.objects.contains_key(&at) && anchors.iter().all(|a| steps(map, *a, at) >= WANDERING_CLEARANCE) {
                     free.push(at);
                 }
             }
@@ -519,7 +524,7 @@ mod tests {
                     continue;
                 }
                 assert!(s.world.map.passable(*tile));
-                assert!(anchors.iter().all(|a| steps(*a, *tile) >= WANDERING_CLEARANCE));
+                assert!(anchors.iter().all(|a| steps(&s.world.map, *a, *tile) >= WANDERING_CLEARANCE));
             }
         }
         let again = game(7);

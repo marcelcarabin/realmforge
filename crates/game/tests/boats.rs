@@ -203,3 +203,14 @@ fn a_hero_beside_a_boat_can_still_move() {
     s.world.objects.insert(boat, MapObject::Boat);
     assert!(realm_game::can_still_move(&s.world, &h));
 }
+
+#[test]
+fn a_hero_lost_at_sea_leaves_the_boat_afloat() {
+    let mut s = game();
+    let sea = near(&s, 3, 3);
+    flood(&mut s, &[sea]);
+    let hero = s.world.heroes.iter().find(|h| h.owner == PlayerId(0)).map(|h| h.id).expect("hero");
+    s.world.hero_mut(hero).expect("hero").position = sea;
+    assert!(s.world.remove_hero(hero).is_some());
+    assert_eq!(s.world.objects.get(&sea), Some(&MapObject::Boat));
+}

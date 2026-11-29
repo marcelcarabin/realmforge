@@ -109,7 +109,10 @@ impl World {
     /// Takes a hero off the map, e.g. after losing a battle.
     pub fn remove_hero(&mut self, id: HeroId) -> Option<Hero> {
         let index = self.heroes.iter().position(|h| h.id == id)?;
-        Some(self.heroes.remove(index))
+        let hero = self.heroes.remove(index);
+        // A hero lost at sea leaves the boat afloat where it was.
+        self.leave_boat(hero.position);
+        Some(hero)
     }
 
     /// Clears a beaten guard. Returns false if there is no guard on `at`.

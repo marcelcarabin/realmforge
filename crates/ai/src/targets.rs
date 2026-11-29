@@ -244,7 +244,13 @@ fn prizes(session: &GameSession, chooser: &Chooser) -> Vec<(Tile, u64)> {
 
 /// Whether `at` lies nearer one of `me`'s towns than any rival's town.
 fn on_our_ground(session: &GameSession, me: PlayerId, at: Tile) -> bool {
-    let far = |t: &realm_town::Town| t.position.x.abs_diff(at.x).max(t.position.y.abs_diff(at.y));
+    // Measured within a layer: a hero below stands under whichever town is above it.
+    let map = &session.world.map;
+    let at = map.local(at);
+    let far = |t: &realm_town::Town| {
+        let p = map.local(t.position);
+        p.x.abs_diff(at.x).max(p.y.abs_diff(at.y))
+    };
     session
         .towns
         .iter()
