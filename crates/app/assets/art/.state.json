@@ -19,6 +19,46 @@
   "source": "4:True:isnet-general-use:8aebff52eb0128a4fdfbb0d068351b79e759ff17",
   "width": 177
  },
+ "artifact/chalk_charm": {
+  "file": "artifact/chalk_charm.png",
+  "width": 180,
+  "height": 256,
+  "anchor": [
+   95.5,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:fa704016645e4c444dbec06812a0471d9c26df10"
+ },
+ "artifact/copper_tithe_box": {
+  "file": "artifact/copper_tithe_box.png",
+  "width": 256,
+  "height": 250,
+  "anchor": [
+   73.0,
+   245.0
+  ],
+  "source": "4:True:isnet-general-use:1af0efc91e36d5820283368a5941eab4bfc1b891"
+ },
+ "artifact/crown_of_cinders": {
+  "file": "artifact/crown_of_cinders.png",
+  "width": 256,
+  "height": 196,
+  "anchor": [
+   128.0,
+   191.0
+  ],
+  "source": "4:True:isnet-general-use:f53e4effcd8bd6495c637e273a7b7037e9d26751"
+ },
+ "artifact/drovers_boots": {
+  "file": "artifact/drovers_boots.png",
+  "width": 248,
+  "height": 256,
+  "anchor": [
+   113.0,
+   250.0
+  ],
+  "source": "4:True:isnet-general-use:073a182310652cf56467d61bda39555a7074af35"
+ },
  "artifact/drowned_reeves_sabre": {
   "anchor": [
    96.8,
@@ -49,6 +89,16 @@
   "source": "4:True:isnet-general-use:f32679dfae86b96418c1232ddbee3ec0dee98db1",
   "width": 224
  },
+ "artifact/ember_signet": {
+  "file": "artifact/ember_signet.png",
+  "width": 212,
+  "height": 256,
+  "anchor": [
+   117.5,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:ca7f9e8745a10ef35fc135bad185c15ebd08b4e4"
+ },
  "artifact/gamblers_knot": {
   "anchor": [
    147.5,
@@ -59,6 +109,26 @@
   "source": "4:True:isnet-general-use:c8efb33f0ffb9fc6d9be7bd9e58aeb9ad5789ba3",
   "width": 247
  },
+ "artifact/guildmasters_ledger": {
+  "file": "artifact/guildmasters_ledger.png",
+  "width": 256,
+  "height": 227,
+  "anchor": [
+   129.5,
+   222.0
+  ],
+  "source": "4:True:isnet-general-use:e30ecb9d5abaaebfecb515fd3ea3cdcfeb355df2"
+ },
+ "artifact/heart_of_the_mountain": {
+  "file": "artifact/heart_of_the_mountain.png",
+  "width": 256,
+  "height": 229,
+  "anchor": [
+   129.5,
+   224.0
+  ],
+  "source": "4:True:isnet-general-use:f03917042c2a6c4119fd7b516732cf48c50399b2"
+ },
  "artifact/heronbone_ring": {
   "anchor": [
    115.5,
@@ -68,6 +138,16 @@
   "height": 256,
   "source": "4:True:isnet-general-use:5507ab461810a730cbae806190b1ea18bd807efc",
   "width": 237
+ },
+ "artifact/inkstained_quill": {
+  "file": "artifact/inkstained_quill.png",
+  "width": 164,
+  "height": 256,
+  "anchor": [
+   84.2,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:665823d37e1667f614f96d1187430321aa00c0b6"
  },
  "artifact/millpond_pendant": {
   "anchor": [
@@ -109,6 +189,16 @@
   "source": "4:True:isnet-general-use:e4cb87b62c1fac853184f8ea9f65bb116246d62e",
   "width": 158
  },
+ "artifact/owl_feather_cloak": {
+  "file": "artifact/owl_feather_cloak.png",
+  "width": 249,
+  "height": 256,
+  "anchor": [
+   131.5,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:d68f286dc385d97b5b7f9c0e7d3380f0192b9b96"
+ },
  "artifact/quilted_roadcoat": {
   "anchor": [
    105.0,
@@ -129,6 +219,26 @@
   "source": "4:True:isnet-general-use:9f46be7f2afb5605fbfa90f3fed5459d7f3403bc",
   "width": 198
  },
+ "artifact/saltglass_buckler": {
+  "file": "artifact/saltglass_buckler.png",
+  "width": 256,
+  "height": 253,
+  "anchor": [
+   131.5,
+   248.0
+  ],
+  "source": "4:True:isnet-general-use:fa80e26db95d1223b553a31302d6fabf78b5140c"
+ },
+ "artifact/sevenleague_saddle": {
+  "file": "artifact/sevenleague_saddle.png",
+  "width": 256,
+  "height": 244,
+  "anchor": [
+   140.0,
+   239.0
+  ],
+  "source": "4:True:isnet-general-use:38211b91276b7f483487d1d3a4ee499c1ba347cb"
+ },
  "artifact/signal_hatchet": {
   "anchor": [
    90.0,
@@ -138,6 +248,36 @@
   "height": 256,
   "source": "4:True:isnet-general-use:b819f2944864dfda36edef118ecb8ca70f2e38fc",
   "width": 181
+ },
+ "artifact/thornbound_grimoire": {
+  "file": "artifact/thornbound_grimoire.png",
+  "width": 256,
+  "height": 243,
+  "anchor": [
+   127.0,
+   238.0
+  ],
+  "source": "4:True:isnet-general-use:7807c3dec94a3c9c95542aecd10a509a6cf9b4e5"
+ },
+ "artifact/tidecallers_conch": {
+  "file": "artifact/tidecallers_conch.png",
+  "width": 256,
+  "height": 181,
+  "anchor": [
+   141.5,
+   176.0
+  ],
+  "source": "4:True:isnet-general-use:c73b8ab55b8d2310be62e6630efb9f5007edf360"
+ },
+ "artifact/tin_gorget": {
+  "file": "artifact/tin_gorget.png",
+  "width": 256,
+  "height": 211,
+  "anchor": [
+   136.0,
+   206.0
+  ],
+  "source": "4:True:isnet-general-use:0c2551b04e4266ccd247bdf2668c17bf541d063b"
  },
  "artifact/watchfire_helm": {
   "anchor": [
@@ -158,6 +298,26 @@
   "height": 256,
   "source": "4:True:isnet-general-use:5a698babb2218aecaddd9dd3a27ba38583c5153e",
   "width": 201
+ },
+ "artifact/wayfinders_lantern": {
+  "file": "artifact/wayfinders_lantern.png",
+  "width": 135,
+  "height": 256,
+  "anchor": [
+   68.0,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:2242df005700328a655f26495beb26a71f253749"
+ },
+ "artifact/whetted_spur": {
+  "file": "artifact/whetted_spur.png",
+  "width": 89,
+  "height": 256,
+  "anchor": [
+   28.0,
+   251.0
+  ],
+  "source": "4:True:isnet-general-use:c9088d5b404d4bea70f202929eeaadabbb4fa15e"
  },
  "backdrop/battle.forest": {
   "anchor": [
