@@ -523,6 +523,7 @@ dependencies = [
 name = "realmforge"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "image",
  "macroquad",
  "rand",

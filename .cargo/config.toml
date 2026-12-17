@@ -1,0 +1,5 @@
+# miniquad, quad-snd and `vfs.rs` call into the page's JS (mq_js_bundle.js,
+# web/realm_storage.js) through plain `extern "C"` imports, which recent Rust no longer
+# leaves undefined by default on this target.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]

@@ -93,7 +93,8 @@ pub fn main_menu(app: &mut Game, state: &mut State, ui: &mut Ui) {
     title(ui, "Raise your banner. Take the realm.");
     // Continue picks up the newest save, manual or automatic, and is there only when one is.
     let latest = saves::latest_save(&save_dir());
-    let rows = 4 + usize::from(latest.is_some());
+    let quit_row = usize::from(!cfg!(target_arch = "wasm32"));
+    let rows = 3 + quit_row + usize::from(latest.is_some());
     ui.panel(ui.frame_rect(615.0, 430.0, 210.0, 38.0 + rows as f32 * 42.0));
     let mut row = 0.0;
     let mut next = |ui: &Ui| {
@@ -123,14 +124,15 @@ pub fn main_menu(app: &mut Game, state: &mut State, ui: &mut Ui) {
     if ui.button(next(ui), "Settings", true) {
         state.menu.settings = true;
     }
-    if ui.button(next(ui), "Quit", true) {
+    // A browser tab is closed, not quit.
+    if !cfg!(target_arch = "wasm32") && ui.button(next(ui), "Quit", true) {
         *app.quit = true;
     }
 }
 
 fn load_save(app: &mut Game, state: &mut State, path: &Path) {
     let Some(content) = load_content(app) else { return };
-    let loaded = std::fs::read_to_string(path)
+    let loaded = crate::vfs::read_to_string(path)
         .map_err(|e| e.to_string())
         .and_then(|json| GameSession::load_json(content, &json).map_err(|e| e.to_string()));
     match loaded {
@@ -179,9 +181,7 @@ fn load_list(app: &mut Game, state: &mut State, ui: &mut Ui) {
 }
 
 fn clock_seed() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |d| d.as_nanos() as u64 % 1_000_000_000)
+    (crate::vfs::unix_now().fract() * 1e9) as u64 % 1_000_000_000
 }
 
 /// One seat's row: its colour, who plays it and which people they lead.

@@ -8,6 +8,9 @@ mod machine_art;
 mod opaque;
 mod settings;
 mod style;
+mod vfs;
+#[cfg(target_arch = "wasm32")]
+mod web_random;
 mod world;
 
 use app::{App, Screen};
@@ -33,6 +36,7 @@ fn window_conf() -> Conf {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    vfs::preload_art(std::path::Path::new("art"), art::MANIFEST_FILE).await;
     let mut app = App::new();
     apply_sound_settings(&mut app);
     // Self-check hooks, used by the build checks; normal launches ignore them.
@@ -102,7 +106,8 @@ async fn main() {
         .unwrap_or(120);
     let mut frames = 0u32;
     // Whether the window was last put in full screen; `None` before the first switch.
-    let mut fullscreen: Option<bool> = None;
+    // A browser only goes full screen at a click, so there the saved choice is not replayed.
+    let mut fullscreen: Option<bool> = cfg!(target_arch = "wasm32").then_some(app.settings.fullscreen);
     while !app.quit {
         match app.screen {
             Screen::Battle => battle::frame(&mut app),
@@ -131,8 +136,13 @@ async fn main() {
     }
 }
 
+/// Elsewhere there is no menu bar to hide.
+#[cfg(not(target_os = "macos"))]
+fn keep_bars_hidden() {}
+
 /// In macOS full screen, keeps the menu bar and Dock hidden. By default macOS slides the menu
 /// bar and title bar in over the top of the game whenever the mouse nears the screen's top edge.
+#[cfg(target_os = "macos")]
 fn keep_bars_hidden() {
     use macroquad::miniquad::native::apple::frameworks::*;
     const FULL_SCREEN_MASK: u64 = 1 << 14; // NSWindowStyleMaskFullScreen

@@ -2,4 +2,15 @@ target/
 *.app
 /saves/
 .DS_Store
-/assets-src/
+# Third-party source packs and generation scratch; only the art pipeline scripts stay tracked.
+/assets-src/*
+!/assets-src/gen/
+/assets-src/gen/*
+!/assets-src/gen/manifest.py
+!/assets-src/gen/batch.py
+!/assets-src/gen/post.py
+dist-web/
+dist-web.zip
+.pw/
+__pycache__/
+*.log

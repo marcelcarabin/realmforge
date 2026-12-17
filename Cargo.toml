@@ -6,6 +6,10 @@ members = ["crates/core", "crates/content", "crates/combat", "crates/adventure",
 edition = "2021"
 version = "0.1.0"
 license = "MIT"
+description = "Realmforge: an original turn-based fantasy strategy game"
+repository = "https://github.com/marcelcarabin/realmforge"
+readme = "README.md"
+publish = false
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

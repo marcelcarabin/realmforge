@@ -302,7 +302,7 @@ fn looks_like_sound(bytes: &[u8]) -> bool {
 
 async fn read_sound(root: &Path, file: &str) -> Option<Sound> {
     let path = root.join(file);
-    let loaded = match std::fs::read(&path) {
+    let loaded = match crate::vfs::read_async(&path).await {
         Ok(bytes) if looks_like_sound(&bytes) => load_sound_from_bytes(&bytes)
             .await
             .map_err(|e| e.to_string()),
@@ -336,6 +336,9 @@ pub struct Audio {
 impl Audio {
     /// Finds the audio folder. Quick: nothing is decoded until [`Audio::update`].
     pub fn load() -> Audio {
+        if cfg!(target_arch = "wasm32") {
+            return Audio { root: Some(PathBuf::from("audio")), ..Audio::default() };
+        }
         let exe = std::env::current_exe().ok();
         let root = search_paths(exe.as_deref(), Path::new(env!("CARGO_MANIFEST_DIR")))
             .into_iter()

@@ -56,6 +56,15 @@ fn parse_line(line: &str) -> Option<(String, Info)> {
 }
 
 /// Every well-formed line of a manifest; comments and broken lines are skipped.
+/// The picture files a manifest lists, relative to the art folder.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn manifest_files(text: &str) -> Vec<String> {
+    parse_manifest(text).into_iter().map(|(_, info)| info.file).collect()
+}
+
+/// The manifest's file name inside the art folder.
+pub const MANIFEST_FILE: &str = MANIFEST;
+
 fn parse_manifest(text: &str) -> Vec<(String, Info)> {
     text.lines().filter_map(parse_line).collect()
 }
@@ -374,6 +383,9 @@ pub struct Art {
 impl Art {
     /// Finds the art folder and reads its manifest. Quick: no picture is decoded yet.
     pub fn load() -> Art {
+        if cfg!(target_arch = "wasm32") {
+            return Art::from_root(Some(PathBuf::from("art")));
+        }
         let exe = std::env::current_exe().ok();
         let candidates = search_paths(exe.as_deref(), Path::new(env!("CARGO_MANIFEST_DIR")));
         Art::from_root(find_root(&candidates))
@@ -384,7 +396,7 @@ impl Art {
         let manifest = if root.as_os_str().is_empty() {
             String::new()
         } else {
-            std::fs::read_to_string(root.join(MANIFEST)).unwrap_or_else(|e| {
+            crate::vfs::read_to_string(&root.join(MANIFEST)).unwrap_or_else(|e| {
                 eprintln!("art: cannot read {}: {e}", root.display());
                 String::new()
             })
@@ -417,7 +429,7 @@ impl Art {
 
     fn read(&self, info: &Info) -> Option<Sprite> {
         let path = self.root.join(&info.file);
-        let image = std::fs::read(&path)
+        let image = crate::vfs::read(&path)
             .map_err(|e| e.to_string())
             .and_then(|bytes| Image::from_file_with_format(&bytes, None).map_err(|e| e.to_string()))
             .and_then(|image| {

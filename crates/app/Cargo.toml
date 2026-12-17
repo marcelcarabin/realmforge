@@ -3,6 +3,10 @@ name = "realmforge"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+description.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
 
 [[bin]]
 name = "realmforge"
@@ -23,3 +27,8 @@ rand_chacha.workspace = true
 macroquad = { version = "0.4", features = ["audio"] }
 # Not used directly: switches JPEG decoding on in the `image` crate macroquad loads art with.
 image = { version = "0.24", default-features = false, features = ["jpeg"] }
+
+# In a browser there is no OS randomness for `rand`'s defaults; the game seeds its own
+# `ChaCha8Rng`, so a clock-based source is enough (`src/web_random.rs`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["custom"] }

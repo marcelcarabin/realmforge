@@ -119,9 +119,9 @@ impl Settings {
     /// The settings kept in `dir`: defaults where the file is missing, unreadable or lacks a
     /// field. An older install's mute file is honoured.
     pub fn load(dir: &Path) -> Settings {
-        let mut settings = match std::fs::read_to_string(file_in(dir)) {
+        let mut settings = match crate::vfs::read_to_string(&file_in(dir)) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
-            Err(_) => Settings { muted: old_mute_file(dir).exists(), ..Settings::default() },
+            Err(_) => Settings { muted: crate::vfs::exists(&old_mute_file(dir)), ..Settings::default() },
         };
         settings.clamp();
         settings
@@ -129,10 +129,9 @@ impl Settings {
 
     /// Writes the settings into `dir`, creating it, and drops the old mute file.
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(dir)?;
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(file_in(dir), text)?;
-        let _ = std::fs::remove_file(old_mute_file(dir));
+        crate::vfs::write(&file_in(dir), text.as_bytes())?;
+        let _ = crate::vfs::remove_file(&old_mute_file(dir));
         Ok(())
     }
 

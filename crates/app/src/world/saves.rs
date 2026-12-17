@@ -1,6 +1,6 @@
 //! Save files on disk.
 
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// How many autosaves are kept; older ones are deleted as new ones are written.
@@ -26,7 +26,7 @@ fn stamp(unix_secs: u64, day: u32) -> String {
 
 /// Seconds since the Unix epoch, now.
 pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    crate::vfs::unix_now().max(0.0) as u64
 }
 
 fn is_autosave(path: &Path) -> bool {
@@ -40,7 +40,7 @@ pub fn write_autosave(dir: &Path, stem: &str, json: &str) -> io::Result<PathBuf>
     // The one just written stays, whatever the clock says of the others.
     let older = autosaves.into_iter().filter(|p| *p != path);
     for stale in older.skip(AUTOSAVES_KEPT - 1) {
-        std::fs::remove_file(stale)?;
+        crate::vfs::remove_file(&stale)?;
     }
     Ok(path)
 }
@@ -75,15 +75,11 @@ pub fn label(path: &Path) -> String {
 
 /// Writes `json` as `<stem>.json` in `dir`, creating the directory. Never overwrites.
 pub fn write_save(dir: &Path, stem: &str, json: &str) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
     let mut path = dir.join(format!("{stem}.json"));
     let mut copy = 1;
     loop {
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => {
-                file.write_all(json.as_bytes())?;
-                return Ok(path);
-            }
+        match crate::vfs::write_new(&path, json.as_bytes()) {
+            Ok(()) => return Ok(path),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 copy += 1;
                 path = dir.join(format!("{stem}-{copy}.json"));
@@ -96,15 +92,13 @@ pub fn write_save(dir: &Path, stem: &str, json: &str) -> io::Result<PathBuf> {
 /// Every save (`*.json` but the settings) in `dir`, newest first by when it was written,
 /// then by name. A missing directory has none.
 pub fn list_saves(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let settings = crate::settings::file_in(dir);
-    let mut saves: Vec<(std::time::SystemTime, PathBuf)> = entries
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "json") && *p != settings)
-        .map(|p| (std::fs::metadata(&p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), p))
+    let mut saves: Vec<(f64, PathBuf)> = crate::vfs::list(dir)
+        .into_iter()
+        .filter(|(p, _)| p.extension().is_some_and(|x| x == "json") && *p != settings)
+        .map(|(p, t)| (t, p))
         .collect();
-    saves.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.file_name().cmp(&a.1.file_name())));
+    saves.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.file_name().cmp(&a.1.file_name())));
     saves.into_iter().map(|(_, p)| p).collect()
 }
 

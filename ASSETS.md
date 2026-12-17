@@ -4,7 +4,10 @@
 Every picture in the game (creatures, hero portraits, town buildings, map objects, terrain textures and
 backdrops) was generated for Realmforge on this machine with the Z-Image-Turbo model (Apache 2.0) from the
 prompts in `assets-src/gen/manifest.py`, then cut out and sized by `assets-src/gen/post.py`.
-The processed files are in `crates/app/assets/art/`. No third-party art is used.
+The processed files are in `crates/app/assets/art/`. No third-party art is used: nothing in `crates/app/assets`
+or in the code derives from a third-party image pack. The only third-party asset that ships is the font below.
+The generation scripts (`manifest.py`, `batch.py`, `post.py`) are in `assets-src/gen/`; the raw generated images
+are not kept in the repository.
 
 ## Sound: our own
 All music and sound effects are synthesized from code by `tools/audio/synth.py` (no samples, no models).

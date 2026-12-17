@@ -70,6 +70,9 @@ impl App {
 
 /// Directory for save files: ~/Library/Application Support/Realmforge.
 pub fn save_dir() -> std::path::PathBuf {
+    if cfg!(target_arch = "wasm32") {
+        return std::path::PathBuf::from("/saves");
+    }
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
     home.join("Library/Application Support/Realmforge")
 }
